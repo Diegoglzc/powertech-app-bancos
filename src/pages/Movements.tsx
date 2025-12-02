@@ -1,0 +1,437 @@
+import { useState } from 'react';
+import { MainLayout } from '@/components/layout/MainLayout';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { Textarea } from '@/components/ui/textarea';
+import { 
+  Plus, 
+  Search, 
+  Filter, 
+  Download,
+  Upload,
+  ArrowDownLeft,
+  ArrowUpRight,
+  ArrowLeftRight,
+  CheckCircle2,
+  Clock,
+  Calendar
+} from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { mockMovements, mockAccounts, mockCategories, mockClients, mockSuppliers } from '@/data/mockData';
+import { formatCurrency, formatDateShort, MovementType, Currency, CURRENCIES } from '@/types';
+import { toast } from 'sonner';
+
+const typeConfig = {
+  income: { icon: ArrowDownLeft, label: 'Ingreso', badgeClass: 'badge-income' },
+  expense: { icon: ArrowUpRight, label: 'Egreso', badgeClass: 'badge-expense' },
+  transfer: { icon: ArrowLeftRight, label: 'Traspaso', badgeClass: 'badge-transfer' },
+};
+
+export default function Movements() {
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [filterType, setFilterType] = useState<string>('all');
+  const [filterAccount, setFilterAccount] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  
+  // Form state
+  const [formData, setFormData] = useState({
+    accountId: '',
+    date: new Date().toISOString().split('T')[0],
+    type: 'expense' as MovementType,
+    categoryId: '',
+    amount: '',
+    description: '',
+    reference: '',
+    clientId: '',
+    supplierId: '',
+  });
+
+  const filteredMovements = mockMovements.filter(m => {
+    if (filterType !== 'all' && m.type !== filterType) return false;
+    if (filterAccount !== 'all' && m.accountId !== filterAccount) return false;
+    if (searchQuery) {
+      const query = searchQuery.toLowerCase();
+      return (
+        m.description.toLowerCase().includes(query) ||
+        m.categoryName.toLowerCase().includes(query) ||
+        m.reference?.toLowerCase().includes(query) ||
+        m.clientName?.toLowerCase().includes(query) ||
+        m.supplierName?.toLowerCase().includes(query)
+      );
+    }
+    return true;
+  });
+
+  const filteredCategories = mockCategories.filter(c => c.type === formData.type && c.isActive);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    toast.success('Movimiento registrado correctamente');
+    setIsDialogOpen(false);
+    setFormData({
+      accountId: '',
+      date: new Date().toISOString().split('T')[0],
+      type: 'expense',
+      categoryId: '',
+      amount: '',
+      description: '',
+      reference: '',
+      clientId: '',
+      supplierId: '',
+    });
+  };
+
+  return (
+    <MainLayout title="Movimientos Bancarios" subtitle="Registro y control de transacciones">
+      {/* Toolbar */}
+      <div className="flex flex-col sm:flex-row gap-4 mb-6">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            placeholder="Buscar por descripción, categoría, referencia..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="pl-9 input-focus"
+          />
+        </div>
+        
+        <div className="flex gap-2">
+          <Select value={filterType} onValueChange={setFilterType}>
+            <SelectTrigger className="w-[140px]">
+              <Filter className="h-4 w-4 mr-2" />
+              <SelectValue placeholder="Tipo" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos</SelectItem>
+              <SelectItem value="income">Ingresos</SelectItem>
+              <SelectItem value="expense">Egresos</SelectItem>
+              <SelectItem value="transfer">Traspasos</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <Select value={filterAccount} onValueChange={setFilterAccount}>
+            <SelectTrigger className="w-[180px]">
+              <SelectValue placeholder="Cuenta" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todas las cuentas</SelectItem>
+              {mockAccounts.map(account => (
+                <SelectItem key={account.id} value={account.id}>
+                  {account.accountAlias}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          
+          <Button variant="outline" size="icon" title="Importar estado de cuenta">
+            <Upload className="h-4 w-4" />
+          </Button>
+          
+          <Button variant="outline" size="icon" title="Exportar">
+            <Download className="h-4 w-4" />
+          </Button>
+
+          <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+            <DialogTrigger asChild>
+              <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
+                <Plus className="h-4 w-4 mr-2" />
+                Nuevo Movimiento
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="sm:max-w-[600px]">
+              <DialogHeader>
+                <DialogTitle>Registrar Nuevo Movimiento</DialogTitle>
+                <DialogDescription>
+                  Complete los datos del movimiento bancario
+                </DialogDescription>
+              </DialogHeader>
+              <form onSubmit={handleSubmit}>
+                <div className="grid gap-4 py-4">
+                  {/* Row 1: Account & Date */}
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="account">Cuenta *</Label>
+                      <Select 
+                        value={formData.accountId} 
+                        onValueChange={(v) => setFormData({...formData, accountId: v})}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Seleccionar cuenta" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {mockAccounts.filter(a => a.isActive).map(account => (
+                            <SelectItem key={account.id} value={account.id}>
+                              {account.accountAlias} ({account.currency})
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="date">Fecha *</Label>
+                      <Input
+                        id="date"
+                        type="date"
+                        value={formData.date}
+                        onChange={(e) => setFormData({...formData, date: e.target.value})}
+                        className="input-focus"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Row 2: Type */}
+                  <div className="space-y-2">
+                    <Label>Tipo de Movimiento *</Label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(['income', 'expense', 'transfer'] as MovementType[]).map(type => {
+                        const config = typeConfig[type];
+                        const Icon = config.icon;
+                        return (
+                          <button
+                            key={type}
+                            type="button"
+                            onClick={() => setFormData({...formData, type, categoryId: '', clientId: '', supplierId: ''})}
+                            className={cn(
+                              'flex items-center justify-center gap-2 rounded-lg border-2 p-3 transition-all',
+                              formData.type === type 
+                                ? 'border-primary bg-primary/5' 
+                                : 'border-border hover:border-muted-foreground/30'
+                            )}
+                          >
+                            <Icon className={cn('h-4 w-4', 
+                              type === 'income' && 'text-success',
+                              type === 'expense' && 'text-destructive',
+                              type === 'transfer' && 'text-secondary'
+                            )} />
+                            <span className="text-sm font-medium">{config.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Row 3: Category & Amount */}
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="category">Categoría *</Label>
+                      <Select 
+                        value={formData.categoryId} 
+                        onValueChange={(v) => setFormData({...formData, categoryId: v})}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Seleccionar categoría" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {filteredCategories.map(cat => (
+                            <SelectItem key={cat.id} value={cat.id}>
+                              {cat.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="amount">Monto *</Label>
+                      <Input
+                        id="amount"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        placeholder="0.00"
+                        value={formData.amount}
+                        onChange={(e) => setFormData({...formData, amount: e.target.value})}
+                        className="input-focus"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Row 4: Client/Supplier */}
+                  {formData.type === 'income' && (
+                    <div className="space-y-2">
+                      <Label htmlFor="client">Cliente</Label>
+                      <Select 
+                        value={formData.clientId} 
+                        onValueChange={(v) => setFormData({...formData, clientId: v})}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Seleccionar cliente (opcional)" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {mockClients.filter(c => c.isActive).map(client => (
+                            <SelectItem key={client.id} value={client.id}>
+                              {client.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+
+                  {formData.type === 'expense' && (
+                    <div className="space-y-2">
+                      <Label htmlFor="supplier">Proveedor</Label>
+                      <Select 
+                        value={formData.supplierId} 
+                        onValueChange={(v) => setFormData({...formData, supplierId: v})}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Seleccionar proveedor (opcional)" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {mockSuppliers.filter(s => s.isActive).map(supplier => (
+                            <SelectItem key={supplier.id} value={supplier.id}>
+                              {supplier.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+
+                  {/* Row 5: Description */}
+                  <div className="space-y-2">
+                    <Label htmlFor="description">Descripción *</Label>
+                    <Textarea
+                      id="description"
+                      placeholder="Descripción del movimiento..."
+                      value={formData.description}
+                      onChange={(e) => setFormData({...formData, description: e.target.value})}
+                      className="input-focus resize-none"
+                      rows={2}
+                    />
+                  </div>
+
+                  {/* Row 6: Reference */}
+                  <div className="space-y-2">
+                    <Label htmlFor="reference">Referencia</Label>
+                    <Input
+                      id="reference"
+                      placeholder="Número de referencia, SPEI, etc."
+                      value={formData.reference}
+                      onChange={(e) => setFormData({...formData, reference: e.target.value})}
+                      className="input-focus"
+                    />
+                  </div>
+                </div>
+                <DialogFooter>
+                  <Button type="button" variant="outline" onClick={() => setIsDialogOpen(false)}>
+                    Cancelar
+                  </Button>
+                  <Button type="submit" className="bg-primary text-primary-foreground hover:bg-primary/90">
+                    Guardar Movimiento
+                  </Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
+        </div>
+      </div>
+
+      {/* Table */}
+      <div className="rounded-xl border border-border bg-card overflow-hidden">
+        <Table>
+          <TableHeader>
+            <TableRow className="bg-muted/50">
+              <TableHead className="w-[100px]">Fecha</TableHead>
+              <TableHead>Cuenta</TableHead>
+              <TableHead>Tipo</TableHead>
+              <TableHead>Categoría</TableHead>
+              <TableHead>Descripción</TableHead>
+              <TableHead>Cliente/Proveedor</TableHead>
+              <TableHead className="text-right">Monto</TableHead>
+              <TableHead className="w-[80px] text-center">Estado</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {filteredMovements.map((movement) => {
+              const config = typeConfig[movement.type];
+              const Icon = config.icon;
+              return (
+                <TableRow key={movement.id} className="table-row-hover cursor-pointer">
+                  <TableCell className="font-medium">
+                    <div className="flex items-center gap-2">
+                      <Calendar className="h-4 w-4 text-muted-foreground" />
+                      {formatDateShort(movement.date)}
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    <span className="text-sm">{movement.accountAlias}</span>
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant="outline" className={cn('gap-1', config.badgeClass)}>
+                      <Icon className="h-3 w-3" />
+                      {config.label}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>{movement.categoryName}</TableCell>
+                  <TableCell>
+                    <div>
+                      <p className="text-sm">{movement.description}</p>
+                      {movement.reference && (
+                        <p className="text-xs text-muted-foreground">Ref: {movement.reference}</p>
+                      )}
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    <span className="text-sm text-muted-foreground">
+                      {movement.clientName || movement.supplierName || '-'}
+                    </span>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <span className={cn(
+                      'font-semibold',
+                      movement.type === 'income' && 'text-success',
+                      movement.type === 'expense' && 'text-destructive'
+                    )}>
+                      {movement.type === 'income' ? '+' : movement.type === 'expense' ? '-' : ''}
+                      {formatCurrency(movement.amount, movement.currency)}
+                    </span>
+                  </TableCell>
+                  <TableCell className="text-center">
+                    {movement.isVerified ? (
+                      <CheckCircle2 className="h-5 w-5 text-success mx-auto" />
+                    ) : (
+                      <Clock className="h-5 w-5 text-warning mx-auto" />
+                    )}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+        
+        {filteredMovements.length === 0 && (
+          <div className="p-8 text-center">
+            <p className="text-muted-foreground">No se encontraron movimientos</p>
+          </div>
+        )}
+      </div>
+    </MainLayout>
+  );
+}

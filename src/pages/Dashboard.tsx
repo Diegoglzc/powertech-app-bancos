@@ -1,0 +1,146 @@
+import { MainLayout } from '@/components/layout/MainLayout';
+import { StatCard } from '@/components/dashboard/StatCard';
+import { AccountCard } from '@/components/dashboard/AccountCard';
+import { RecentMovements } from '@/components/dashboard/RecentMovements';
+import { mockAccounts, mockMovements } from '@/data/mockData';
+import { formatCurrency, BankAccount } from '@/types';
+import { Wallet, TrendingUp, TrendingDown, ArrowLeftRight, Calendar } from 'lucide-react';
+
+export default function Dashboard() {
+  // Calcular totales por divisa
+  const totalsByMXN = mockAccounts
+    .filter(a => a.currency === 'MXN' && a.accountType !== 'credit')
+    .reduce((sum, a) => sum + a.currentBalance, 0);
+  
+  const totalsByUSD = mockAccounts
+    .filter(a => a.currency === 'USD')
+    .reduce((sum, a) => sum + a.currentBalance, 0);
+
+  // Movimientos del día
+  const today = new Date();
+  const todayMovements = mockMovements.filter(m => 
+    m.date.toDateString() === today.toDateString()
+  );
+  
+  const todayIncome = todayMovements
+    .filter(m => m.type === 'income')
+    .reduce((sum, m) => sum + m.amount, 0);
+  
+  const todayExpense = todayMovements
+    .filter(m => m.type === 'expense')
+    .reduce((sum, m) => sum + m.amount, 0);
+
+  return (
+    <MainLayout 
+      title="Dashboard" 
+      subtitle={`Resumen del día ${today.toLocaleDateString('es-MX', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}`}
+    >
+      {/* Stats Grid */}
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 mb-6">
+        <StatCard
+          title="Saldo Total MXN"
+          value={formatCurrency(totalsByMXN, 'MXN')}
+          subtitle="Cuentas activas"
+          icon={<Wallet className="h-6 w-6" />}
+          variant="primary"
+          trend={{ value: 5.2, isPositive: true }}
+        />
+        <StatCard
+          title="Saldo Total USD"
+          value={formatCurrency(totalsByUSD, 'USD')}
+          subtitle="Cuentas en dólares"
+          icon={<TrendingUp className="h-6 w-6" />}
+          variant="secondary"
+          trend={{ value: 2.8, isPositive: true }}
+        />
+        <StatCard
+          title="Ingresos Hoy"
+          value={formatCurrency(todayIncome, 'MXN')}
+          subtitle={`${todayMovements.filter(m => m.type === 'income').length} movimientos`}
+          icon={<TrendingUp className="h-6 w-6" />}
+          variant="success"
+        />
+        <StatCard
+          title="Egresos Hoy"
+          value={formatCurrency(todayExpense, 'MXN')}
+          subtitle={`${todayMovements.filter(m => m.type === 'expense').length} movimientos`}
+          icon={<TrendingDown className="h-6 w-6" />}
+          variant="warning"
+        />
+      </div>
+
+      {/* Main Content */}
+      <div className="grid gap-6 lg:grid-cols-3">
+        {/* Accounts */}
+        <div className="lg:col-span-2">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h2 className="text-lg font-semibold text-foreground">Cuentas Bancarias</h2>
+              <p className="text-sm text-muted-foreground">
+                {mockAccounts.filter(a => a.isActive).length} cuentas activas
+              </p>
+            </div>
+            <a 
+              href="/bancos" 
+              className="text-sm font-medium text-secondary hover:text-secondary/80 transition-colors"
+            >
+              Administrar →
+            </a>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {mockAccounts.filter(a => a.isActive).map((account) => (
+              <AccountCard key={account.id} account={account} />
+            ))}
+          </div>
+        </div>
+
+        {/* Recent Movements */}
+        <div className="lg:col-span-1">
+          <RecentMovements movements={mockMovements} />
+        </div>
+      </div>
+
+      {/* Quick Actions */}
+      <div className="mt-6 grid gap-4 sm:grid-cols-3">
+        <a
+          href="/movimientos?action=new"
+          className="flex items-center gap-4 rounded-xl border border-border bg-card p-5 transition-all hover:shadow-md hover:border-primary/30 group"
+        >
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
+            <ArrowLeftRight className="h-6 w-6" />
+          </div>
+          <div>
+            <p className="font-semibold text-foreground">Registrar Movimiento</p>
+            <p className="text-sm text-muted-foreground">Agregar nueva transacción</p>
+          </div>
+        </a>
+        
+        <a
+          href="/reportes"
+          className="flex items-center gap-4 rounded-xl border border-border bg-card p-5 transition-all hover:shadow-md hover:border-secondary/30 group"
+        >
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-secondary/10 text-secondary group-hover:bg-secondary group-hover:text-secondary-foreground transition-colors">
+            <Calendar className="h-6 w-6" />
+          </div>
+          <div>
+            <p className="font-semibold text-foreground">Reporte Diario</p>
+            <p className="text-sm text-muted-foreground">Generar PDF del día</p>
+          </div>
+        </a>
+        
+        <a
+          href="/flujo-efectivo"
+          className="flex items-center gap-4 rounded-xl border border-border bg-card p-5 transition-all hover:shadow-md hover:border-success/30 group"
+        >
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-success/10 text-success group-hover:bg-success group-hover:text-success-foreground transition-colors">
+            <TrendingUp className="h-6 w-6" />
+          </div>
+          <div>
+            <p className="font-semibold text-foreground">Flujo de Efectivo</p>
+            <p className="text-sm text-muted-foreground">Ver proyecciones</p>
+          </div>
+        </a>
+      </div>
+    </MainLayout>
+  );
+}

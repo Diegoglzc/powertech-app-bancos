@@ -35,6 +35,48 @@ export default function Dashboard() {
       title="Dashboard" 
       subtitle={`Resumen del día ${today.toLocaleDateString('es-MX', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}`}
     >
+      {/* Quick Actions */}
+      <div className="grid gap-4 sm:grid-cols-3 mb-6">
+        <a
+          href="/movimientos?action=new"
+          className="flex items-center gap-4 rounded-xl border border-border bg-card p-5 transition-all hover:shadow-md hover:border-primary/30 group"
+        >
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
+            <ArrowLeftRight className="h-6 w-6" />
+          </div>
+          <div>
+            <p className="font-semibold text-foreground">Registrar Movimiento</p>
+            <p className="text-sm text-muted-foreground">Agregar nueva transacción</p>
+          </div>
+        </a>
+        
+        <a
+          href="/reportes"
+          className="flex items-center gap-4 rounded-xl border border-border bg-card p-5 transition-all hover:shadow-md hover:border-secondary/30 group"
+        >
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-secondary/10 text-secondary group-hover:bg-secondary group-hover:text-secondary-foreground transition-colors">
+            <Calendar className="h-6 w-6" />
+          </div>
+          <div>
+            <p className="font-semibold text-foreground">Reporte Diario</p>
+            <p className="text-sm text-muted-foreground">Generar PDF del día</p>
+          </div>
+        </a>
+        
+        <a
+          href="/flujo-efectivo"
+          className="flex items-center gap-4 rounded-xl border border-border bg-card p-5 transition-all hover:shadow-md hover:border-success/30 group"
+        >
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-success/10 text-success group-hover:bg-success group-hover:text-success-foreground transition-colors">
+            <TrendingUp className="h-6 w-6" />
+          </div>
+          <div>
+            <p className="font-semibold text-foreground">Flujo de Efectivo</p>
+            <p className="text-sm text-muted-foreground">Ver proyecciones</p>
+          </div>
+        </a>
+      </div>
+
       {/* Stats Grid */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 mb-6">
         <StatCard
@@ -100,47 +142,6 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* Quick Actions */}
-      <div className="mt-6 grid gap-4 sm:grid-cols-3">
-        <a
-          href="/movimientos?action=new"
-          className="flex items-center gap-4 rounded-xl border border-border bg-card p-5 transition-all hover:shadow-md hover:border-primary/30 group"
-        >
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
-            <ArrowLeftRight className="h-6 w-6" />
-          </div>
-          <div>
-            <p className="font-semibold text-foreground">Registrar Movimiento</p>
-            <p className="text-sm text-muted-foreground">Agregar nueva transacción</p>
-          </div>
-        </a>
-        
-        <a
-          href="/reportes"
-          className="flex items-center gap-4 rounded-xl border border-border bg-card p-5 transition-all hover:shadow-md hover:border-secondary/30 group"
-        >
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-secondary/10 text-secondary group-hover:bg-secondary group-hover:text-secondary-foreground transition-colors">
-            <Calendar className="h-6 w-6" />
-          </div>
-          <div>
-            <p className="font-semibold text-foreground">Reporte Diario</p>
-            <p className="text-sm text-muted-foreground">Generar PDF del día</p>
-          </div>
-        </a>
-        
-        <a
-          href="/flujo-efectivo"
-          className="flex items-center gap-4 rounded-xl border border-border bg-card p-5 transition-all hover:shadow-md hover:border-success/30 group"
-        >
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-success/10 text-success group-hover:bg-success group-hover:text-success-foreground transition-colors">
-            <TrendingUp className="h-6 w-6" />
-          </div>
-          <div>
-            <p className="font-semibold text-foreground">Flujo de Efectivo</p>
-            <p className="text-sm text-muted-foreground">Ver proyecciones</p>
-          </div>
-        </a>
-      </div>
     </MainLayout>
   );
 }

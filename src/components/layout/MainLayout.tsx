@@ -1,6 +1,7 @@
 import { ReactNode } from 'react';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
+import { useAuth } from '@/contexts/AuthContext';
 
 interface MainLayoutProps {
   children: ReactNode;
@@ -9,9 +10,11 @@ interface MainLayoutProps {
 }
 
 export function MainLayout({ children, title, subtitle }: MainLayoutProps) {
+  const { isAdmin } = useAuth();
+  
   return (
     <div className="min-h-screen bg-background">
-      <Sidebar isAdmin={true} />
+      <Sidebar isAdmin={isAdmin} />
       <div className="pl-64">
         <Header title={title} subtitle={subtitle} />
         <main className="p-6">

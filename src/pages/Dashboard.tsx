@@ -2,43 +2,61 @@ import { MainLayout } from '@/components/layout/MainLayout';
 import { StatCard } from '@/components/dashboard/StatCard';
 import { AccountCard } from '@/components/dashboard/AccountCard';
 import { RecentMovements } from '@/components/dashboard/RecentMovements';
-import { mockAccounts, mockMovements } from '@/data/mockData';
-import { formatCurrency, BankAccount } from '@/types';
+import { useBankAccounts } from '@/hooks/useBankAccounts';
+import { useRecentMovements } from '@/hooks/useMovements';
 import { Wallet, TrendingUp, TrendingDown, ArrowLeftRight, Calendar } from 'lucide-react';
+import { Skeleton } from '@/components/ui/skeleton';
+
+const formatCurrency = (amount: number, currency: string) => {
+  return new Intl.NumberFormat('es-MX', {
+    style: 'currency',
+    currency: currency,
+  }).format(amount);
+};
 
 export default function Dashboard() {
-  // Calcular totales por divisa
-  const totalsByMXN = mockAccounts
-    .filter(a => a.currency === 'MXN' && a.accountType !== 'credit')
-    .reduce((sum, a) => sum + a.currentBalance, 0);
+  const { data: accounts = [], isLoading: accountsLoading } = useBankAccounts();
+  const { data: recentMovements = [], isLoading: movementsLoading } = useRecentMovements(10);
+
+  const activeAccounts = accounts.filter(a => a.is_active);
   
-  const totalsByUSD = mockAccounts
+  // Calcular totales por divisa
+  const totalsByMXN = activeAccounts
+    .filter(a => a.currency === 'MXN' && a.account_type !== 'credit')
+    .reduce((sum, a) => sum + Number(a.current_balance), 0);
+  
+  const totalsByUSD = activeAccounts
     .filter(a => a.currency === 'USD')
-    .reduce((sum, a) => sum + a.currentBalance, 0);
+    .reduce((sum, a) => sum + Number(a.current_balance), 0);
 
   // Movimientos del día
-  const today = new Date();
-  const todayMovements = mockMovements.filter(m => 
-    m.date.toDateString() === today.toDateString()
-  );
+  const today = new Date().toISOString().split('T')[0];
+  const todayMovements = recentMovements.filter(m => m.movement_date === today);
   
   const todayIncome = todayMovements
     .filter(m => m.type === 'income')
-    .reduce((sum, m) => sum + m.amount, 0);
+    .reduce((sum, m) => sum + Number(m.amount), 0);
   
   const todayExpense = todayMovements
     .filter(m => m.type === 'expense')
-    .reduce((sum, m) => sum + m.amount, 0);
+    .reduce((sum, m) => sum + Number(m.amount), 0);
+
+  const formattedDate = new Date().toLocaleDateString('es-MX', { 
+    weekday: 'long', 
+    year: 'numeric', 
+    month: 'long', 
+    day: 'numeric' 
+  });
 
   return (
     <MainLayout 
       title="Dashboard" 
-      subtitle={`Resumen del día ${today.toLocaleDateString('es-MX', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}`}
+      subtitle={`Resumen del día ${formattedDate}`}
     >
       {/* Quick Actions */}
       <div className="grid gap-4 sm:grid-cols-3 mb-6">
         <a
-          href="/movimientos?action=new"
+          href="/movimientos"
           className="flex items-center gap-4 rounded-xl border border-border bg-card p-5 transition-all hover:shadow-md hover:border-primary/30 group"
         >
           <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
@@ -79,36 +97,44 @@ export default function Dashboard() {
 
       {/* Stats Grid */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 mb-6">
-        <StatCard
-          title="Saldo Total MXN"
-          value={formatCurrency(totalsByMXN, 'MXN')}
-          subtitle="Cuentas activas"
-          icon={<Wallet className="h-6 w-6" />}
-          variant="primary"
-          trend={{ value: 5.2, isPositive: true }}
-        />
-        <StatCard
-          title="Saldo Total USD"
-          value={formatCurrency(totalsByUSD, 'USD')}
-          subtitle="Cuentas en dólares"
-          icon={<TrendingUp className="h-6 w-6" />}
-          variant="secondary"
-          trend={{ value: 2.8, isPositive: true }}
-        />
-        <StatCard
-          title="Ingresos Hoy"
-          value={formatCurrency(todayIncome, 'MXN')}
-          subtitle={`${todayMovements.filter(m => m.type === 'income').length} movimientos`}
-          icon={<TrendingUp className="h-6 w-6" />}
-          variant="success"
-        />
-        <StatCard
-          title="Egresos Hoy"
-          value={formatCurrency(todayExpense, 'MXN')}
-          subtitle={`${todayMovements.filter(m => m.type === 'expense').length} movimientos`}
-          icon={<TrendingDown className="h-6 w-6" />}
-          variant="warning"
-        />
+        {accountsLoading ? (
+          <>
+            {[1, 2, 3, 4].map((i) => (
+              <Skeleton key={i} className="h-32 w-full rounded-xl" />
+            ))}
+          </>
+        ) : (
+          <>
+            <StatCard
+              title="Saldo Total MXN"
+              value={formatCurrency(totalsByMXN, 'MXN')}
+              subtitle="Cuentas activas"
+              icon={<Wallet className="h-6 w-6" />}
+              variant="primary"
+            />
+            <StatCard
+              title="Saldo Total USD"
+              value={formatCurrency(totalsByUSD, 'USD')}
+              subtitle="Cuentas en dólares"
+              icon={<TrendingUp className="h-6 w-6" />}
+              variant="secondary"
+            />
+            <StatCard
+              title="Ingresos Hoy"
+              value={formatCurrency(todayIncome, 'MXN')}
+              subtitle={`${todayMovements.filter(m => m.type === 'income').length} movimientos`}
+              icon={<TrendingUp className="h-6 w-6" />}
+              variant="success"
+            />
+            <StatCard
+              title="Egresos Hoy"
+              value={formatCurrency(todayExpense, 'MXN')}
+              subtitle={`${todayMovements.filter(m => m.type === 'expense').length} movimientos`}
+              icon={<TrendingDown className="h-6 w-6" />}
+              variant="warning"
+            />
+          </>
+        )}
       </div>
 
       {/* Main Content */}
@@ -119,7 +145,7 @@ export default function Dashboard() {
             <div>
               <h2 className="text-lg font-semibold text-foreground">Cuentas Bancarias</h2>
               <p className="text-sm text-muted-foreground">
-                {mockAccounts.filter(a => a.isActive).length} cuentas activas
+                {activeAccounts.length} cuentas activas
               </p>
             </div>
             <a 
@@ -129,16 +155,47 @@ export default function Dashboard() {
               Administrar →
             </a>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            {mockAccounts.filter(a => a.isActive).map((account) => (
-              <AccountCard key={account.id} account={account} />
-            ))}
-          </div>
+          {accountsLoading ? (
+            <div className="grid gap-4 sm:grid-cols-2">
+              {[1, 2, 3, 4].map((i) => (
+                <Skeleton key={i} className="h-40 w-full rounded-xl" />
+              ))}
+            </div>
+          ) : activeAccounts.length === 0 ? (
+            <div className="rounded-xl border border-border bg-card p-8 text-center">
+              <p className="text-muted-foreground">No hay cuentas bancarias registradas</p>
+              <a href="/bancos" className="text-sm font-medium text-secondary hover:text-secondary/80 mt-2 inline-block">
+                Agregar cuenta →
+              </a>
+            </div>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2">
+              {activeAccounts.map((account) => (
+                <AccountCard 
+                  key={account.id} 
+                  account={{
+                    id: account.id,
+                    bankId: account.bank_id,
+                    bankName: account.banks?.name || 'Sin banco',
+                    accountAlias: account.account_alias,
+                    accountNumber: account.account_number,
+                    currency: account.currency as 'MXN' | 'USD',
+                    accountType: account.account_type as 'checking' | 'savings' | 'credit',
+                    currentBalance: Number(account.current_balance),
+                    initialBalance: Number(account.initial_balance),
+                    creditLimit: account.credit_limit ? Number(account.credit_limit) : undefined,
+                    isActive: account.is_active,
+                    createdAt: new Date(account.created_at),
+                  }} 
+                />
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Recent Movements */}
         <div className="lg:col-span-1">
-          <RecentMovements movements={mockMovements} />
+          <RecentMovements movements={recentMovements} isLoading={movementsLoading} />
         </div>
       </div>
 

@@ -1,0 +1,334 @@
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { supabase } from '@/integrations/supabase/client';
+import { toast } from 'sonner';
+import type { Database } from '@/integrations/supabase/types';
+
+type BankMovement = Database['public']['Tables']['bank_movements']['Row'];
+type BankMovementInsert = Database['public']['Tables']['bank_movements']['Insert'];
+
+export interface MovementWithRelations extends BankMovement {
+  account?: {
+    id: string;
+    account_alias: string;
+    currency: string;
+    bank?: {
+      name: string;
+    };
+  };
+  category?: {
+    id: string;
+    name: string;
+    type: string;
+  };
+  contact?: {
+    id: string;
+    name: string;
+    type: string;
+  };
+}
+
+export const useMovements = (filters?: {
+  accountId?: string;
+  type?: string;
+  startDate?: string;
+  endDate?: string;
+}) => {
+  return useQuery({
+    queryKey: ['bank-movements', filters],
+    queryFn: async () => {
+      let query = supabase
+        .from('bank_movements')
+        .select(`
+          *,
+          account:bank_accounts(
+            id,
+            account_alias,
+            currency,
+            bank:banks(name)
+          ),
+          category:movement_categories(
+            id,
+            name,
+            type
+          ),
+          contact:contacts(
+            id,
+            name,
+            type
+          )
+        `)
+        .order('movement_date', { ascending: false })
+        .order('created_at', { ascending: false });
+
+      if (filters?.accountId && filters.accountId !== 'all') {
+        query = query.eq('account_id', filters.accountId);
+      }
+      if (filters?.type && filters.type !== 'all') {
+        query = query.eq('type', filters.type as 'income' | 'expense' | 'transfer');
+      }
+      if (filters?.startDate) {
+        query = query.gte('movement_date', filters.startDate);
+      }
+      if (filters?.endDate) {
+        query = query.lte('movement_date', filters.endDate);
+      }
+
+      const { data, error } = await query;
+      if (error) throw error;
+      return data as MovementWithRelations[];
+    },
+  });
+};
+
+export const useRecentMovements = (limit: number = 10) => {
+  return useQuery({
+    queryKey: ['recent-movements', limit],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('bank_movements')
+        .select(`
+          *,
+          account:bank_accounts(
+            id,
+            account_alias,
+            currency,
+            bank:banks(name)
+          ),
+          category:movement_categories(
+            id,
+            name,
+            type
+          ),
+          contact:contacts(
+            id,
+            name,
+            type
+          )
+        `)
+        .order('movement_date', { ascending: false })
+        .order('created_at', { ascending: false })
+        .limit(limit);
+
+      if (error) throw error;
+      return data as MovementWithRelations[];
+    },
+  });
+};
+
+export const useCreateMovement = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (movement: Omit<BankMovementInsert, 'id' | 'created_at' | 'updated_at' | 'balance_after'>) => {
+      // Get current account balance
+      const { data: account, error: accountError } = await supabase
+        .from('bank_accounts')
+        .select('current_balance')
+        .eq('id', movement.account_id)
+        .single();
+
+      if (accountError) throw accountError;
+
+      const currentBalance = Number(account.current_balance);
+      const amount = Number(movement.amount);
+      
+      // Calculate new balance
+      let balanceAfter: number;
+      if (movement.type === 'income') {
+        balanceAfter = currentBalance + amount;
+      } else {
+        balanceAfter = currentBalance - amount;
+      }
+
+      // Insert movement
+      const { data, error } = await supabase
+        .from('bank_movements')
+        .insert({
+          ...movement,
+          balance_after: balanceAfter,
+        })
+        .select()
+        .single();
+
+      if (error) throw error;
+
+      // Update account balance
+      const { error: updateError } = await supabase
+        .from('bank_accounts')
+        .update({ current_balance: balanceAfter })
+        .eq('id', movement.account_id);
+
+      if (updateError) throw updateError;
+
+      return data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['bank-movements'] });
+      queryClient.invalidateQueries({ queryKey: ['recent-movements'] });
+      queryClient.invalidateQueries({ queryKey: ['bank-accounts'] });
+      toast.success('Movimiento registrado correctamente');
+    },
+    onError: (error) => {
+      toast.error('Error al registrar el movimiento: ' + error.message);
+    },
+  });
+};
+
+export const useCreateTransfer = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({
+      sourceAccountId,
+      destinationAccountId,
+      sourceAmount,
+      destinationAmount,
+      date,
+      description,
+      reference,
+    }: {
+      sourceAccountId: string;
+      destinationAccountId: string;
+      sourceAmount: number;
+      destinationAmount: number;
+      date: string;
+      description?: string;
+      reference?: string;
+    }) => {
+      // Get source account balance
+      const { data: sourceAccount, error: sourceError } = await supabase
+        .from('bank_accounts')
+        .select('current_balance')
+        .eq('id', sourceAccountId)
+        .single();
+
+      if (sourceError) throw sourceError;
+
+      // Get destination account balance
+      const { data: destAccount, error: destError } = await supabase
+        .from('bank_accounts')
+        .select('current_balance')
+        .eq('id', destinationAccountId)
+        .single();
+
+      if (destError) throw destError;
+
+      const sourceBalanceAfter = Number(sourceAccount.current_balance) - sourceAmount;
+      const destBalanceAfter = Number(destAccount.current_balance) + destinationAmount;
+
+      // Insert expense movement (source)
+      const { error: expenseError } = await supabase
+        .from('bank_movements')
+        .insert({
+          account_id: sourceAccountId,
+          type: 'expense',
+          amount: sourceAmount,
+          movement_date: date,
+          description: description || 'Traspaso saliente',
+          reference,
+          balance_after: sourceBalanceAfter,
+        });
+
+      if (expenseError) throw expenseError;
+
+      // Insert income movement (destination)
+      const { error: incomeError } = await supabase
+        .from('bank_movements')
+        .insert({
+          account_id: destinationAccountId,
+          type: 'income',
+          amount: destinationAmount,
+          movement_date: date,
+          description: description || 'Traspaso entrante',
+          reference,
+          balance_after: destBalanceAfter,
+        });
+
+      if (incomeError) throw incomeError;
+
+      // Update source account balance
+      const { error: updateSourceError } = await supabase
+        .from('bank_accounts')
+        .update({ current_balance: sourceBalanceAfter })
+        .eq('id', sourceAccountId);
+
+      if (updateSourceError) throw updateSourceError;
+
+      // Update destination account balance
+      const { error: updateDestError } = await supabase
+        .from('bank_accounts')
+        .update({ current_balance: destBalanceAfter })
+        .eq('id', destinationAccountId);
+
+      if (updateDestError) throw updateDestError;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['bank-movements'] });
+      queryClient.invalidateQueries({ queryKey: ['recent-movements'] });
+      queryClient.invalidateQueries({ queryKey: ['bank-accounts'] });
+      toast.success('Traspaso registrado correctamente');
+    },
+    onError: (error) => {
+      toast.error('Error al registrar el traspaso: ' + error.message);
+    },
+  });
+};
+
+export const useDeleteMovement = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (movementId: string) => {
+      // Get movement details first
+      const { data: movement, error: getError } = await supabase
+        .from('bank_movements')
+        .select('*')
+        .eq('id', movementId)
+        .single();
+
+      if (getError) throw getError;
+
+      // Get current account balance
+      const { data: account, error: accountError } = await supabase
+        .from('bank_accounts')
+        .select('current_balance')
+        .eq('id', movement.account_id)
+        .single();
+
+      if (accountError) throw accountError;
+
+      // Calculate new balance (reverse the movement)
+      let newBalance: number;
+      if (movement.type === 'income') {
+        newBalance = Number(account.current_balance) - Number(movement.amount);
+      } else {
+        newBalance = Number(account.current_balance) + Number(movement.amount);
+      }
+
+      // Delete movement
+      const { error: deleteError } = await supabase
+        .from('bank_movements')
+        .delete()
+        .eq('id', movementId);
+
+      if (deleteError) throw deleteError;
+
+      // Update account balance
+      const { error: updateError } = await supabase
+        .from('bank_accounts')
+        .update({ current_balance: newBalance })
+        .eq('id', movement.account_id);
+
+      if (updateError) throw updateError;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['bank-movements'] });
+      queryClient.invalidateQueries({ queryKey: ['recent-movements'] });
+      queryClient.invalidateQueries({ queryKey: ['bank-accounts'] });
+      toast.success('Movimiento eliminado correctamente');
+    },
+    onError: (error) => {
+      toast.error('Error al eliminar el movimiento: ' + error.message);
+    },
+  });
+};

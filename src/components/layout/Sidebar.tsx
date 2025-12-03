@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import logo from '@/assets/logo-power-tech.png';
 import { cn } from '@/lib/utils';
+import { useAuth } from '@/contexts/AuthContext';
+import { toast } from 'sonner';
 
 interface SidebarProps {
   isAdmin?: boolean;
@@ -30,8 +32,14 @@ const adminNavigation = [
   { name: 'Reportes', href: '/reportes', icon: FileText },
 ];
 
-export function Sidebar({ isAdmin = true }: SidebarProps) {
+export function Sidebar({ isAdmin = false }: SidebarProps) {
   const location = useLocation();
+  const { signOut } = useAuth();
+
+  const handleSignOut = async () => {
+    await signOut();
+    toast.success('Sesión cerrada correctamente');
+  };
 
   return (
     <aside className="fixed left-0 top-0 z-40 h-screen w-64 bg-sidebar" style={{ background: 'var(--gradient-sidebar)' }}>
@@ -92,17 +100,10 @@ export function Sidebar({ isAdmin = true }: SidebarProps) {
 
         {/* Footer */}
         <div className="border-t border-sidebar-border p-3">
-          <NavLink
-            to="/configuracion"
-            className={cn(
-              'sidebar-link',
-              location.pathname === '/configuracion' && 'active'
-            )}
+          <button 
+            onClick={handleSignOut}
+            className="sidebar-link w-full text-left hover:text-destructive"
           >
-            <Settings className="h-5 w-5" />
-            <span>Configuración</span>
-          </NavLink>
-          <button className="sidebar-link w-full text-left hover:text-destructive">
             <LogOut className="h-5 w-5" />
             <span>Cerrar Sesión</span>
           </button>

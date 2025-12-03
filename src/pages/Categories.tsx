@@ -388,6 +388,7 @@ export default function Categories() {
               <TableRow className="bg-muted/50">
                 <TableHead>Nombre</TableHead>
                 <TableHead>Tipo</TableHead>
+                <TableHead>Modo de Registro</TableHead>
                 <TableHead>Descripción</TableHead>
                 <TableHead className="text-center">Estado</TableHead>
                 <TableHead className="w-[80px]"></TableHead>
@@ -397,6 +398,7 @@ export default function Categories() {
               {filteredCategories.map((category) => {
                 const config = typeConfig[category.type];
                 const Icon = config.icon;
+                const isReferenceMode = category.input_mode === 'reference';
                 return (
                   <TableRow key={category.id} className="table-row-hover">
                     <TableCell className="font-medium">{category.name}</TableCell>
@@ -405,6 +407,33 @@ export default function Categories() {
                         <Icon className="h-3 w-3" />
                         {config.label}
                       </Badge>
+                    </TableCell>
+                    <TableCell>
+                      {category.type !== 'transfer' ? (
+                        <Badge 
+                          variant="outline" 
+                          className={cn(
+                            'gap-1',
+                            isReferenceMode 
+                              ? 'border-primary/30 bg-primary/5 text-primary' 
+                              : 'border-muted-foreground/30 bg-muted/30 text-muted-foreground'
+                          )}
+                        >
+                          {isReferenceMode ? (
+                            <>
+                              <Hash className="h-3 w-3" />
+                              Referencia
+                            </>
+                          ) : (
+                            <>
+                              <FileText className="h-3 w-3" />
+                              Descripción
+                            </>
+                          )}
+                        </Badge>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">N/A</span>
+                      )}
                     </TableCell>
                     <TableCell className="text-muted-foreground">
                       {category.description || '-'}

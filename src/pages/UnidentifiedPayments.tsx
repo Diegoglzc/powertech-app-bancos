@@ -1,0 +1,288 @@
+import { useState } from 'react';
+import { format } from 'date-fns';
+import { es } from 'date-fns/locale';
+import { FileText, CheckCircle, Search, Download, AlertCircle } from 'lucide-react';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useUnidentifiedPayments, useUnidentifiedPaymentCategory, useMarkAsIdentified } from '@/hooks/useUnidentifiedPayments';
+import { useContacts } from '@/hooks/useContacts';
+
+const UnidentifiedPayments = () => {
+  const { data: category, isLoading: categoryLoading } = useUnidentifiedPaymentCategory();
+  const { data: payments, isLoading: paymentsLoading } = useUnidentifiedPayments(category?.id || null);
+  const { data: contacts } = useContacts();
+  const markAsIdentified = useMarkAsIdentified();
+
+  const [identifyDialogOpen, setIdentifyDialogOpen] = useState(false);
+  const [selectedPayment, setSelectedPayment] = useState<typeof payments extends (infer T)[] ? T : never | null>(null);
+  const [selectedContact, setSelectedContact] = useState<string>('');
+  const [newDescription, setNewDescription] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
+
+  const clientContacts = contacts?.filter(c => c.type === 'cliente' && c.is_active) || [];
+
+  const filteredPayments = payments?.filter(payment => {
+    if (!searchTerm) return true;
+    const search = searchTerm.toLowerCase();
+    return (
+      payment.reference?.toLowerCase().includes(search) ||
+      payment.description?.toLowerCase().includes(search) ||
+      payment.amount.toString().includes(search)
+    );
+  });
+
+  const formatCurrency = (amount: number, currency: string) => {
+    return new Intl.NumberFormat('es-MX', {
+      style: 'currency',
+      currency: currency,
+    }).format(amount);
+  };
+
+  const handleOpenIdentifyDialog = (payment: typeof selectedPayment) => {
+    setSelectedPayment(payment);
+    setSelectedContact('');
+    setNewDescription('');
+    setIdentifyDialogOpen(true);
+  };
+
+  const handleMarkAsIdentified = () => {
+    if (!selectedPayment) return;
+    
+    markAsIdentified.mutate({
+      movementId: selectedPayment.id,
+      contactId: selectedContact || undefined,
+      description: newDescription || undefined,
+    }, {
+      onSuccess: () => {
+        setIdentifyDialogOpen(false);
+        setSelectedPayment(null);
+      }
+    });
+  };
+
+  const generateReport = () => {
+    if (!filteredPayments?.length) return;
+    
+    const reportLines = [
+      'REPORTE DE PAGOS NO IDENTIFICADOS',
+      `Generado: ${format(new Date(), "dd 'de' MMMM 'de' yyyy, HH:mm", { locale: es })}`,
+      '',
+      '=' .repeat(80),
+      '',
+    ];
+
+    filteredPayments.forEach((payment, index) => {
+      reportLines.push(`${index + 1}. Fecha: ${format(new Date(payment.movement_date), 'dd/MM/yyyy')}`);
+      reportLines.push(`   Monto: ${formatCurrency(payment.amount, payment.account?.currency || 'MXN')}`);
+      reportLines.push(`   Cuenta: ${payment.account?.account_alias || 'N/A'}`);
+      reportLines.push(`   Banco: ${payment.account?.bank?.name || 'N/A'}`);
+      if (payment.reference) reportLines.push(`   Referencia: ${payment.reference}`);
+      if (payment.description) reportLines.push(`   Descripción: ${payment.description}`);
+      reportLines.push('');
+    });
+
+    reportLines.push('=' .repeat(80));
+    reportLines.push(`Total de pagos no identificados: ${filteredPayments.length}`);
+    reportLines.push(`Monto total: ${formatCurrency(filteredPayments.reduce((sum, p) => sum + Number(p.amount), 0), 'MXN')}`);
+
+    const blob = new Blob([reportLines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `pagos-no-identificados-${format(new Date(), 'yyyy-MM-dd')}.txt`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const isLoading = categoryLoading || paymentsLoading;
+
+  if (!categoryLoading && !category) {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">Pagos No Identificados</h1>
+          <p className="text-muted-foreground">Gestión de pagos recibidos sin identificar</p>
+        </div>
+        <Card>
+          <CardContent className="flex flex-col items-center justify-center py-12">
+            <AlertCircle className="h-12 w-12 text-muted-foreground mb-4" />
+            <p className="text-lg font-medium text-center">Categoría no encontrada</p>
+            <p className="text-muted-foreground text-center mt-2">
+              No se encontró una categoría de ingreso llamada "Pago no identificado".<br />
+              Por favor, crea esta categoría en la sección de Categorías.
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">Pagos No Identificados</h1>
+          <p className="text-muted-foreground">Gestión de pagos recibidos sin identificar</p>
+        </div>
+        <Button onClick={generateReport} disabled={!filteredPayments?.length}>
+          <Download className="h-4 w-4 mr-2" />
+          Generar Reporte
+        </Button>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <FileText className="h-5 w-5" />
+                Listado de Pagos
+              </CardTitle>
+              <CardDescription>
+                {filteredPayments?.length || 0} pagos pendientes de identificar
+              </CardDescription>
+            </div>
+            <div className="relative w-full sm:w-64">
+              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input
+                placeholder="Buscar..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="pl-9"
+              />
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {isLoading ? (
+            <div className="space-y-3">
+              {[1, 2, 3].map((i) => (
+                <Skeleton key={i} className="h-16 w-full" />
+              ))}
+            </div>
+          ) : !filteredPayments?.length ? (
+            <div className="text-center py-12">
+              <CheckCircle className="h-12 w-12 text-green-500 mx-auto mb-4" />
+              <p className="text-lg font-medium">¡Sin pagos pendientes!</p>
+              <p className="text-muted-foreground">Todos los pagos han sido identificados.</p>
+            </div>
+          ) : (
+            <div className="rounded-md border overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Fecha</TableHead>
+                    <TableHead>Monto</TableHead>
+                    <TableHead>Cuenta</TableHead>
+                    <TableHead>Referencia</TableHead>
+                    <TableHead>Descripción</TableHead>
+                    <TableHead className="text-right">Acciones</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredPayments.map((payment) => (
+                    <TableRow key={payment.id}>
+                      <TableCell>
+                        {format(new Date(payment.movement_date), 'dd/MM/yyyy')}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="secondary" className="font-mono">
+                          {formatCurrency(payment.amount, payment.account?.currency || 'MXN')}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-col">
+                          <span className="font-medium">{payment.account?.account_alias}</span>
+                          <span className="text-xs text-muted-foreground">
+                            {payment.account?.bank?.name}
+                          </span>
+                        </div>
+                      </TableCell>
+                      <TableCell>{payment.reference || '-'}</TableCell>
+                      <TableCell className="max-w-xs truncate">
+                        {payment.description || '-'}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          size="sm"
+                          onClick={() => handleOpenIdentifyDialog(payment)}
+                        >
+                          <CheckCircle className="h-4 w-4 mr-1" />
+                          Identificar
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog open={identifyDialogOpen} onOpenChange={setIdentifyDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Identificar Pago</DialogTitle>
+            <DialogDescription>
+              Asigna un cliente y actualiza la descripción del pago.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            {selectedPayment && (
+              <div className="bg-muted p-3 rounded-lg space-y-1 text-sm">
+                <p><strong>Fecha:</strong> {format(new Date(selectedPayment.movement_date), 'dd/MM/yyyy')}</p>
+                <p><strong>Monto:</strong> {formatCurrency(selectedPayment.amount, selectedPayment.account?.currency || 'MXN')}</p>
+                <p><strong>Referencia:</strong> {selectedPayment.reference || 'Sin referencia'}</p>
+              </div>
+            )}
+            <div className="space-y-2">
+              <Label htmlFor="contact">Cliente (opcional)</Label>
+              <Select value={selectedContact} onValueChange={setSelectedContact}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Seleccionar cliente..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {clientContacts.map((contact) => (
+                    <SelectItem key={contact.id} value={contact.id}>
+                      {contact.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="description">Nueva descripción (opcional)</Label>
+              <Textarea
+                id="description"
+                value={newDescription}
+                onChange={(e) => setNewDescription(e.target.value)}
+                placeholder="Actualizar descripción del pago..."
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIdentifyDialogOpen(false)}>
+              Cancelar
+            </Button>
+            <Button onClick={handleMarkAsIdentified} disabled={markAsIdentified.isPending}>
+              {markAsIdentified.isPending ? 'Guardando...' : 'Marcar como Identificado'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+};
+
+export default UnidentifiedPayments;

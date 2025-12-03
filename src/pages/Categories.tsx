@@ -36,12 +36,15 @@ import {
   ArrowUpRight,
   ArrowLeftRight,
   CheckCircle,
-  XCircle
+  XCircle,
+  Loader2
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { mockCategories } from '@/data/mockData';
-import { MovementType } from '@/types';
 import { toast } from 'sonner';
+import { useCategories, useCreateCategory } from '@/hooks/useCategories';
+import type { Database } from '@/integrations/supabase/types';
+
+type MovementType = Database['public']['Enums']['movement_type'];
 
 const typeConfig = {
   income: { icon: ArrowDownLeft, label: 'Ingreso', badgeClass: 'badge-income' },
@@ -59,16 +62,33 @@ export default function Categories() {
     description: '',
   });
 
-  const filteredCategories = mockCategories.filter(c => 
+  const { data: categories = [], isLoading } = useCategories();
+  const createCategory = useCreateCategory();
+
+  const filteredCategories = categories.filter(c => 
     filterType === 'all' || c.type === filterType
   );
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    toast.success('Categoría registrada correctamente');
+    if (!formData.name.trim()) {
+      toast.error('El nombre es requerido');
+      return;
+    }
+    
+    await createCategory.mutateAsync({
+      name: formData.name,
+      type: formData.type,
+      description: formData.description || null,
+    });
+    
     setIsDialogOpen(false);
     setFormData({ name: '', type: 'expense', description: '' });
   };
+
+  const incomeCount = categories.filter(c => c.type === 'income').length;
+  const expenseCount = categories.filter(c => c.type === 'expense').length;
+  const transferCount = categories.filter(c => c.type === 'transfer').length;
 
   return (
     <MainLayout title="Tipos de Movimiento" subtitle="Categorías para clasificar las transacciones">
@@ -161,7 +181,12 @@ export default function Categories() {
                 <Button type="button" variant="outline" onClick={() => setIsDialogOpen(false)}>
                   Cancelar
                 </Button>
-                <Button type="submit" className="bg-primary text-primary-foreground hover:bg-primary/90">
+                <Button 
+                  type="submit" 
+                  className="bg-primary text-primary-foreground hover:bg-primary/90"
+                  disabled={createCategory.isPending}
+                >
+                  {createCategory.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                   Guardar Categoría
                 </Button>
               </DialogFooter>
@@ -176,7 +201,7 @@ export default function Categories() {
           <div className="flex items-center gap-3">
             <ArrowDownLeft className="h-8 w-8 text-success" />
             <div>
-              <p className="text-2xl font-bold">{mockCategories.filter(c => c.type === 'income').length}</p>
+              <p className="text-2xl font-bold">{incomeCount}</p>
               <p className="text-sm text-muted-foreground">Categorías de Ingreso</p>
             </div>
           </div>
@@ -185,7 +210,7 @@ export default function Categories() {
           <div className="flex items-center gap-3">
             <ArrowUpRight className="h-8 w-8 text-destructive" />
             <div>
-              <p className="text-2xl font-bold">{mockCategories.filter(c => c.type === 'expense').length}</p>
+              <p className="text-2xl font-bold">{expenseCount}</p>
               <p className="text-sm text-muted-foreground">Categorías de Egreso</p>
             </div>
           </div>
@@ -194,7 +219,7 @@ export default function Categories() {
           <div className="flex items-center gap-3">
             <ArrowLeftRight className="h-8 w-8 text-secondary" />
             <div>
-              <p className="text-2xl font-bold">{mockCategories.filter(c => c.type === 'transfer').length}</p>
+              <p className="text-2xl font-bold">{transferCount}</p>
               <p className="text-sm text-muted-foreground">Categorías de Traspaso</p>
             </div>
           </div>
@@ -203,55 +228,65 @@ export default function Categories() {
 
       {/* Table */}
       <div className="rounded-xl border border-border bg-card overflow-hidden">
-        <Table>
-          <TableHeader>
-            <TableRow className="bg-muted/50">
-              <TableHead>Nombre</TableHead>
-              <TableHead>Tipo</TableHead>
-              <TableHead>Descripción</TableHead>
-              <TableHead className="text-center">Estado</TableHead>
-              <TableHead className="w-[80px]"></TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {filteredCategories.map((category) => {
-              const config = typeConfig[category.type];
-              const Icon = config.icon;
-              return (
-                <TableRow key={category.id} className="table-row-hover">
-                  <TableCell className="font-medium">{category.name}</TableCell>
-                  <TableCell>
-                    <Badge variant="outline" className={cn('gap-1', config.badgeClass)}>
-                      <Icon className="h-3 w-3" />
-                      {config.label}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {category.description || '-'}
-                  </TableCell>
-                  <TableCell className="text-center">
-                    {category.isActive ? (
-                      <div className="flex items-center justify-center gap-1 text-success">
-                        <CheckCircle className="h-4 w-4" />
-                        <span className="text-sm">Activa</span>
-                      </div>
-                    ) : (
-                      <div className="flex items-center justify-center gap-1 text-muted-foreground">
-                        <XCircle className="h-4 w-4" />
-                        <span className="text-sm">Inactiva</span>
-                      </div>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <Button variant="ghost" size="icon" className="h-8 w-8">
-                      <Edit className="h-4 w-4" />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
+        {isLoading ? (
+          <div className="flex items-center justify-center py-12">
+            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+          </div>
+        ) : filteredCategories.length === 0 ? (
+          <div className="text-center py-12 text-muted-foreground">
+            No hay categorías registradas. Crea una nueva categoría para comenzar.
+          </div>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-muted/50">
+                <TableHead>Nombre</TableHead>
+                <TableHead>Tipo</TableHead>
+                <TableHead>Descripción</TableHead>
+                <TableHead className="text-center">Estado</TableHead>
+                <TableHead className="w-[80px]"></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filteredCategories.map((category) => {
+                const config = typeConfig[category.type];
+                const Icon = config.icon;
+                return (
+                  <TableRow key={category.id} className="table-row-hover">
+                    <TableCell className="font-medium">{category.name}</TableCell>
+                    <TableCell>
+                      <Badge variant="outline" className={cn('gap-1', config.badgeClass)}>
+                        <Icon className="h-3 w-3" />
+                        {config.label}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {category.description || '-'}
+                    </TableCell>
+                    <TableCell className="text-center">
+                      {category.is_active ? (
+                        <div className="flex items-center justify-center gap-1 text-success">
+                          <CheckCircle className="h-4 w-4" />
+                          <span className="text-sm">Activa</span>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-center gap-1 text-muted-foreground">
+                          <XCircle className="h-4 w-4" />
+                          <span className="text-sm">Inactiva</span>
+                        </div>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <Button variant="ghost" size="icon" className="h-8 w-8">
+                        <Edit className="h-4 w-4" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
       </div>
     </MainLayout>
   );

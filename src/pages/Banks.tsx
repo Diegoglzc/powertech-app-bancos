@@ -41,21 +41,24 @@ import {
   TrendingUp,
   Edit,
   MoreVertical,
-  CheckCircle,
-  XCircle
+  Loader2
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { mockBanks, mockAccounts } from '@/data/mockData';
 import { formatCurrency, CURRENCIES, ACCOUNT_TYPES } from '@/types';
-import { toast } from 'sonner';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { useBanks, useCreateBank } from '@/hooks/useBanks';
+import { useBankAccounts, useCreateBankAccount } from '@/hooks/useBankAccounts';
+import type { Database } from '@/integrations/supabase/types';
 
-const accountTypeIcons = {
+type AccountType = Database['public']['Enums']['account_type'];
+type CurrencyType = Database['public']['Enums']['currency_type'];
+
+const accountTypeIcons: Record<AccountType, typeof CreditCard> = {
   checking: CreditCard,
   savings: PiggyBank,
   credit: CreditCard,
@@ -70,29 +73,48 @@ export default function Banks() {
   const [accountForm, setAccountForm] = useState({
     bankId: '',
     accountNumber: '',
-    currency: 'MXN',
-    accountType: 'checking',
+    currency: 'MXN' as CurrencyType,
+    accountType: 'checking' as AccountType,
     initialBalance: '',
     creditLimit: '',
   });
 
+  const { data: banks = [], isLoading: banksLoading } = useBanks();
+  const { data: accounts = [], isLoading: accountsLoading } = useBankAccounts();
+  const createBank = useCreateBank();
+  const createAccount = useCreateBankAccount();
+
   // Auto-generate alias from bank name + last 4 digits
   const getAutoAlias = () => {
-    const bank = mockBanks.find(b => b.id === accountForm.bankId);
+    const bank = banks.find(b => b.id === accountForm.bankId);
     const last4 = accountForm.accountNumber.slice(-4);
     return bank && last4 ? `${bank.name} ${last4}` : '';
   };
 
-  const handleBankSubmit = (e: React.FormEvent) => {
+  const handleBankSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    toast.success('Banco registrado correctamente');
+    if (!bankForm.name.trim()) return;
+    
+    await createBank.mutateAsync(bankForm.name);
     setIsBankDialogOpen(false);
     setBankForm({ name: '' });
   };
 
-  const handleAccountSubmit = (e: React.FormEvent) => {
+  const handleAccountSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    toast.success('Cuenta registrada correctamente');
+    if (!accountForm.bankId || !accountForm.accountNumber || !accountForm.initialBalance) return;
+
+    const alias = getAutoAlias();
+    await createAccount.mutateAsync({
+      bank_id: accountForm.bankId,
+      account_number: accountForm.accountNumber,
+      account_alias: alias,
+      currency: accountForm.currency,
+      account_type: accountForm.accountType,
+      initial_balance: parseFloat(accountForm.initialBalance),
+      credit_limit: accountForm.creditLimit ? parseFloat(accountForm.creditLimit) : null,
+    });
+    
     setIsAccountDialogOpen(false);
     setAccountForm({
       bankId: '',
@@ -103,6 +125,8 @@ export default function Banks() {
       creditLimit: '',
     });
   };
+
+  const isLoading = banksLoading || accountsLoading;
 
   return (
     <MainLayout title="Bancos y Cuentas" subtitle="Administración de instituciones bancarias y cuentas">
@@ -145,7 +169,12 @@ export default function Banks() {
                     <Button type="button" variant="outline" onClick={() => setIsBankDialogOpen(false)}>
                       Cancelar
                     </Button>
-                    <Button type="submit" className="bg-primary text-primary-foreground hover:bg-primary/90">
+                    <Button 
+                      type="submit" 
+                      className="bg-primary text-primary-foreground hover:bg-primary/90"
+                      disabled={createBank.isPending}
+                    >
+                      {createBank.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                       Guardar Banco
                     </Button>
                   </DialogFooter>
@@ -179,7 +208,7 @@ export default function Banks() {
                           <SelectValue placeholder="Seleccionar banco" />
                         </SelectTrigger>
                         <SelectContent>
-                          {mockBanks.map(bank => (
+                          {banks.map(bank => (
                             <SelectItem key={bank.id} value={bank.id}>
                               {bank.name}
                             </SelectItem>
@@ -202,7 +231,7 @@ export default function Banks() {
                         <Label>Divisa *</Label>
                         <Select 
                           value={accountForm.currency} 
-                          onValueChange={(v) => setAccountForm({...accountForm, currency: v})}
+                          onValueChange={(v) => setAccountForm({...accountForm, currency: v as CurrencyType})}
                         >
                           <SelectTrigger>
                             <SelectValue />
@@ -230,7 +259,7 @@ export default function Banks() {
                       <Label>Tipo de Cuenta *</Label>
                       <Select 
                         value={accountForm.accountType} 
-                        onValueChange={(v) => setAccountForm({...accountForm, accountType: v})}
+                        onValueChange={(v) => setAccountForm({...accountForm, accountType: v as AccountType})}
                       >
                         <SelectTrigger>
                           <SelectValue />
@@ -276,7 +305,12 @@ export default function Banks() {
                     <Button type="button" variant="outline" onClick={() => setIsAccountDialogOpen(false)}>
                       Cancelar
                     </Button>
-                    <Button type="submit" className="bg-primary text-primary-foreground hover:bg-primary/90">
+                    <Button 
+                      type="submit" 
+                      className="bg-primary text-primary-foreground hover:bg-primary/90"
+                      disabled={createAccount.isPending}
+                    >
+                      {createAccount.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                       Guardar Cuenta
                     </Button>
                   </DialogFooter>
@@ -287,125 +321,146 @@ export default function Banks() {
         </div>
 
         <TabsContent value="accounts" className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {mockAccounts.map((account) => {
-              const Icon = accountTypeIcons[account.accountType];
-              const isNegative = account.currentBalance < 0;
-              
-              return (
-                <Card key={account.id} className="card-hover">
-                  <CardHeader className="pb-3">
-                    <div className="flex items-start justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-secondary/10">
-                          <Building2 className="h-5 w-5 text-secondary" />
+          {isLoading ? (
+            <div className="flex items-center justify-center py-12">
+              <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+            </div>
+          ) : accounts.length === 0 ? (
+            <div className="text-center py-12 text-muted-foreground">
+              No hay cuentas registradas. Crea una nueva cuenta para comenzar.
+            </div>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {accounts.map((account) => {
+                const Icon = accountTypeIcons[account.account_type];
+                const isNegative = account.current_balance < 0;
+                const bankName = account.banks?.name || 'Sin banco';
+                
+                return (
+                  <Card key={account.id} className="card-hover">
+                    <CardHeader className="pb-3">
+                      <div className="flex items-start justify-between">
+                        <div className="flex items-center gap-3">
+                          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-secondary/10">
+                            <Building2 className="h-5 w-5 text-secondary" />
+                          </div>
+                          <div>
+                            <CardTitle className="text-base">{account.account_alias}</CardTitle>
+                            <CardDescription>{bankName} • {account.account_number}</CardDescription>
+                          </div>
                         </div>
-                        <div>
-                          <CardTitle className="text-base">{account.accountAlias}</CardTitle>
-                          <CardDescription>{account.bankName} • {account.accountNumber}</CardDescription>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="icon" className="h-8 w-8">
+                              <MoreVertical className="h-4 w-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem>
+                              <Edit className="h-4 w-4 mr-2" />
+                              Editar
+                            </DropdownMenuItem>
+                            <DropdownMenuItem className="text-destructive">
+                              Desactivar
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="flex items-center justify-between mb-4">
+                        <div className="flex items-center gap-2">
+                          <Icon className="h-4 w-4 text-muted-foreground" />
+                          <span className="text-sm text-muted-foreground">
+                            {ACCOUNT_TYPES.find(t => t.value === account.account_type)?.label}
+                          </span>
                         </div>
-                      </div>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon" className="h-8 w-8">
-                            <MoreVertical className="h-4 w-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem>
-                            <Edit className="h-4 w-4 mr-2" />
-                            Editar
-                          </DropdownMenuItem>
-                          <DropdownMenuItem className="text-destructive">
-                            Desactivar
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="flex items-center justify-between mb-4">
-                      <div className="flex items-center gap-2">
-                        <Icon className="h-4 w-4 text-muted-foreground" />
-                        <span className="text-sm text-muted-foreground">
-                          {ACCOUNT_TYPES.find(t => t.value === account.accountType)?.label}
-                        </span>
-                      </div>
-                      <Badge variant={account.isActive ? 'default' : 'secondary'} className={cn(
-                        account.isActive ? 'bg-success/10 text-success border-success/20' : ''
-                      )}>
-                        {account.isActive ? 'Activa' : 'Inactiva'}
-                      </Badge>
-                    </div>
-                    
-                    <div className="space-y-2">
-                      <div className="flex justify-between text-sm">
-                        <span className="text-muted-foreground">Saldo Actual</span>
-                        <span className={cn(
-                          'font-semibold',
-                          isNegative ? 'text-destructive' : 'text-foreground'
+                        <Badge variant={account.is_active ? 'default' : 'secondary'} className={cn(
+                          account.is_active ? 'bg-success/10 text-success border-success/20' : ''
                         )}>
-                          {formatCurrency(account.currentBalance, account.currency)}
-                        </span>
+                          {account.is_active ? 'Activa' : 'Inactiva'}
+                        </Badge>
                       </div>
                       
-                      {account.accountType === 'credit' && account.creditLimit && (
-                        <>
-                          <div className="flex justify-between text-sm">
-                            <span className="text-muted-foreground">Límite</span>
-                            <span>{formatCurrency(account.creditLimit, account.currency)}</span>
-                          </div>
-                          <div className="h-2 rounded-full bg-muted overflow-hidden">
-                            <div 
-                              className="h-full rounded-full bg-secondary transition-all"
-                              style={{ width: `${Math.min((Math.abs(account.currentBalance) / account.creditLimit) * 100, 100)}%` }}
-                            />
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  </CardContent>
-                </Card>
-              );
-            })}
-          </div>
+                      <div className="space-y-2">
+                        <div className="flex justify-between text-sm">
+                          <span className="text-muted-foreground">Saldo Actual</span>
+                          <span className={cn(
+                            'font-semibold',
+                            isNegative ? 'text-destructive' : 'text-foreground'
+                          )}>
+                            {formatCurrency(account.current_balance, account.currency)}
+                          </span>
+                        </div>
+                        
+                        {account.account_type === 'credit' && account.credit_limit && (
+                          <>
+                            <div className="flex justify-between text-sm">
+                              <span className="text-muted-foreground">Límite</span>
+                              <span>{formatCurrency(account.credit_limit, account.currency)}</span>
+                            </div>
+                            <div className="h-2 rounded-full bg-muted overflow-hidden">
+                              <div 
+                                className="h-full rounded-full bg-secondary transition-all"
+                                style={{ width: `${Math.min((Math.abs(account.current_balance) / account.credit_limit) * 100, 100)}%` }}
+                              />
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
         </TabsContent>
 
         <TabsContent value="banks" className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-            {mockBanks.map((bank) => {
-              const accountCount = mockAccounts.filter(a => a.bankId === bank.id).length;
-              
-              return (
-                <Card key={bank.id} className="card-hover">
-                  <CardHeader>
-                    <div className="flex items-center justify-between">
-                      <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-secondary/10">
-                        <Building2 className="h-6 w-6 text-secondary" />
+          {banksLoading ? (
+            <div className="flex items-center justify-center py-12">
+              <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+            </div>
+          ) : banks.length === 0 ? (
+            <div className="text-center py-12 text-muted-foreground">
+              No hay bancos registrados. Crea un nuevo banco para comenzar.
+            </div>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+              {banks.map((bank) => {
+                const accountCount = accounts.filter(a => a.bank_id === bank.id).length;
+                
+                return (
+                  <Card key={bank.id} className="card-hover">
+                    <CardHeader>
+                      <div className="flex items-center justify-between">
+                        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-secondary/10">
+                          <Building2 className="h-6 w-6 text-secondary" />
+                        </div>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="icon" className="h-8 w-8">
+                              <MoreVertical className="h-4 w-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem>
+                              <Edit className="h-4 w-4 mr-2" />
+                              Editar
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </div>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon" className="h-8 w-8">
-                            <MoreVertical className="h-4 w-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem>
-                            <Edit className="h-4 w-4 mr-2" />
-                            Editar
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                    <CardTitle className="mt-4">{bank.name}</CardTitle>
-                    <CardDescription>
-                      {accountCount} {accountCount === 1 ? 'cuenta' : 'cuentas'} registradas
-                    </CardDescription>
-                  </CardHeader>
-                </Card>
-              );
-            })}
-          </div>
+                      <CardTitle className="mt-4">{bank.name}</CardTitle>
+                      <CardDescription>
+                        {accountCount} {accountCount === 1 ? 'cuenta' : 'cuentas'} registradas
+                      </CardDescription>
+                    </CardHeader>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
         </TabsContent>
       </Tabs>
     </MainLayout>

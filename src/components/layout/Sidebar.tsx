@@ -53,8 +53,8 @@ export function Sidebar({
   }}>
       <div className="flex h-full flex-col">
         {/* Logo */}
-        <div className="flex h-24 items-center justify-center border-b border-sidebar-border px-4">
-          <img alt="Power Tech" className="h-16 w-auto object-contain" src="/lovable-uploads/81bb1ebb-e90d-4988-860d-4f241f472059.png" />
+        <div className="flex h-16 items-center justify-center border-b border-sidebar-border px-3">
+          <img alt="Power Tech" className="h-10 w-full max-w-[200px] object-contain" src="/lovable-uploads/81bb1ebb-e90d-4988-860d-4f241f472059.png" />
         </div>
 
         {/* Navigation */}

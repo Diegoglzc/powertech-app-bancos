@@ -29,17 +29,32 @@ export default function Dashboard() {
     .filter(a => a.currency === 'USD')
     .reduce((sum, a) => sum + Number(a.current_balance), 0);
 
-  // Movimientos del día
+  // Movimientos del día (excluyendo traspasos del resumen)
   const today = new Date().toISOString().split('T')[0];
   const todayMovements = recentMovements.filter(m => m.movement_date === today);
   
+  // Filtrar traspasos: verificamos si la categoría indica traspaso o compra/venta de divisas
+  const isTransferMovement = (movement: typeof recentMovements[0]) => {
+    const categoryName = movement.category?.name?.toLowerCase() || '';
+    const description = movement.description?.toLowerCase() || '';
+    return categoryName.includes('traspaso') || 
+           categoryName.includes('compra de divisa') || 
+           categoryName.includes('venta de divisa') ||
+           description.includes('traspaso entrante') ||
+           description.includes('traspaso saliente');
+  };
+  
   const todayIncome = todayMovements
-    .filter(m => m.type === 'income')
+    .filter(m => m.type === 'income' && !isTransferMovement(m))
     .reduce((sum, m) => sum + Number(m.amount), 0);
   
   const todayExpense = todayMovements
-    .filter(m => m.type === 'expense')
+    .filter(m => m.type === 'expense' && !isTransferMovement(m))
     .reduce((sum, m) => sum + Number(m.amount), 0);
+  
+  // Conteo sin traspasos para el subtítulo
+  const incomeCount = todayMovements.filter(m => m.type === 'income' && !isTransferMovement(m)).length;
+  const expenseCount = todayMovements.filter(m => m.type === 'expense' && !isTransferMovement(m)).length;
 
   const formattedDate = new Date().toLocaleDateString('es-MX', { 
     weekday: 'long', 
@@ -122,14 +137,14 @@ export default function Dashboard() {
             <StatCard
               title="Ingresos Hoy"
               value={formatCurrency(todayIncome, 'MXN')}
-              subtitle={`${todayMovements.filter(m => m.type === 'income').length} movimientos`}
+              subtitle={`${incomeCount} movimientos`}
               icon={<TrendingUp className="h-6 w-6" />}
               variant="success"
             />
             <StatCard
               title="Egresos Hoy"
               value={formatCurrency(todayExpense, 'MXN')}
-              subtitle={`${todayMovements.filter(m => m.type === 'expense').length} movimientos`}
+              subtitle={`${expenseCount} movimientos`}
               icon={<TrendingDown className="h-6 w-6" />}
               variant="warning"
             />

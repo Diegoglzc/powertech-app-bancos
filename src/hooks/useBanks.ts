@@ -22,9 +22,20 @@ export function useCreateBank() {
   
   return useMutation({
     mutationFn: async (name: string) => {
+      // Check for duplicate bank name
+      const { data: existing } = await supabase
+        .from('banks')
+        .select('id')
+        .ilike('name', name.trim())
+        .maybeSingle();
+      
+      if (existing) {
+        throw new Error('Ya existe un banco con este nombre');
+      }
+
       const { data, error } = await supabase
         .from('banks')
-        .insert({ name })
+        .insert({ name: name.trim() })
         .select()
         .single();
       
@@ -36,7 +47,7 @@ export function useCreateBank() {
       toast.success('Banco registrado correctamente');
     },
     onError: (error) => {
-      toast.error('Error al registrar el banco: ' + error.message);
+      toast.error(error.message);
     },
   });
 }

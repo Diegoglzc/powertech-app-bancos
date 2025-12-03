@@ -59,6 +59,9 @@ export default function Movements() {
   const [filterAccount, setFilterAccount] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   
+  // Transfer types
+  type TransferType = 'same_currency' | 'buy_currency' | 'sell_currency';
+  
   // Form state
   const [formData, setFormData] = useState({
     accountId: '',
@@ -70,6 +73,10 @@ export default function Movements() {
     reference: '',
     clientId: '',
     supplierId: '',
+    // Transfer fields
+    transferType: 'same_currency' as TransferType,
+    destinationAccountId: '',
+    exchangeRate: '',
   });
 
   const filteredMovements = mockMovements.filter(m => {
@@ -90,9 +97,82 @@ export default function Movements() {
 
   const filteredCategories = mockCategories.filter(c => c.type === formData.type && c.isActive);
 
+  // Get selected account info
+  const selectedAccount = mockAccounts.find(a => a.id === formData.accountId);
+  const destinationAccount = mockAccounts.find(a => a.id === formData.destinationAccountId);
+
+  // Filter destination accounts based on transfer type
+  const getAvailableDestinationAccounts = () => {
+    if (!selectedAccount) return [];
+    
+    return mockAccounts.filter(a => {
+      if (!a.isActive || a.id === formData.accountId) return false;
+      
+      switch (formData.transferType) {
+        case 'same_currency':
+          return a.currency === selectedAccount.currency;
+        case 'buy_currency':
+          // Source is MXN, destination is USD
+          return selectedAccount.currency === 'MXN' && a.currency === 'USD';
+        case 'sell_currency':
+          // Source is USD, destination is MXN
+          return selectedAccount.currency === 'USD' && a.currency === 'MXN';
+        default:
+          return false;
+      }
+    });
+  };
+
+  // Calculate amounts for transfers
+  const calculateTransferAmounts = () => {
+    const amount = parseFloat(formData.amount) || 0;
+    const rate = parseFloat(formData.exchangeRate) || 0;
+    
+    switch (formData.transferType) {
+      case 'same_currency':
+        return { sourceAmount: amount, destinationAmount: amount };
+      case 'buy_currency':
+        // Buying USD: source pays MXN (amount * rate), destination receives USD (amount)
+        return { sourceAmount: amount * rate, destinationAmount: amount };
+      case 'sell_currency':
+        // Selling USD: source pays USD (amount), destination receives MXN (amount * rate)
+        return { sourceAmount: amount, destinationAmount: amount * rate };
+      default:
+        return { sourceAmount: amount, destinationAmount: amount };
+    }
+  };
+
+  // Check if transfer type is valid for selected account
+  const isTransferTypeValid = (type: TransferType) => {
+    if (!selectedAccount) return true;
+    
+    switch (type) {
+      case 'same_currency':
+        return true;
+      case 'buy_currency':
+        return selectedAccount.currency === 'MXN';
+      case 'sell_currency':
+        return selectedAccount.currency === 'USD';
+      default:
+        return false;
+    }
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    toast.success('Movimiento registrado correctamente');
+    
+    if (formData.type === 'transfer') {
+      const { sourceAmount, destinationAmount } = calculateTransferAmounts();
+      const transferLabels = {
+        same_currency: 'Traspaso entre cuentas',
+        buy_currency: 'Compra de divisas',
+        sell_currency: 'Venta de divisas'
+      };
+      toast.success(`${transferLabels[formData.transferType]} registrado: ${formatCurrency(sourceAmount, selectedAccount?.currency || 'MXN')} → ${formatCurrency(destinationAmount, destinationAccount?.currency || 'USD')}`);
+    } else {
+      toast.success('Movimiento registrado correctamente');
+    }
+    
     setIsDialogOpen(false);
     setFormData({
       accountId: '',
@@ -104,6 +184,9 @@ export default function Movements() {
       reference: '',
       clientId: '',
       supplierId: '',
+      transferType: 'same_currency',
+      destinationAccountId: '',
+      exchangeRate: '',
     });
   };
 
@@ -216,7 +299,7 @@ export default function Movements() {
                           <button
                             key={type}
                             type="button"
-                            onClick={() => setFormData({...formData, type, categoryId: '', clientId: '', supplierId: ''})}
+                            onClick={() => setFormData({...formData, type, categoryId: '', clientId: '', supplierId: '', transferType: 'same_currency', destinationAccountId: '', exchangeRate: ''})}
                             className={cn(
                               'flex items-center justify-center gap-2 rounded-lg border-2 p-3 transition-all',
                               formData.type === type 
@@ -236,28 +319,143 @@ export default function Movements() {
                     </div>
                   </div>
 
-                  {/* Row 3: Category & Amount */}
-                  <div className="grid grid-cols-2 gap-4">
+                  {/* Transfer Type Selection (only for transfers) */}
+                  {formData.type === 'transfer' && (
                     <div className="space-y-2">
-                      <Label htmlFor="category">Categoría *</Label>
+                      <Label>Tipo de Traspaso *</Label>
+                      <div className="grid grid-cols-3 gap-2">
+                        {([
+                          { value: 'same_currency', label: 'Entre Cuentas', desc: 'Misma moneda' },
+                          { value: 'buy_currency', label: 'Compra Divisas', desc: 'MXN → USD' },
+                          { value: 'sell_currency', label: 'Venta Divisas', desc: 'USD → MXN' },
+                        ] as const).map(option => (
+                          <button
+                            key={option.value}
+                            type="button"
+                            disabled={!isTransferTypeValid(option.value)}
+                            onClick={() => setFormData({...formData, transferType: option.value, destinationAccountId: '', exchangeRate: ''})}
+                            className={cn(
+                              'flex flex-col items-center justify-center gap-1 rounded-lg border-2 p-3 transition-all',
+                              formData.transferType === option.value 
+                                ? 'border-secondary bg-secondary/10' 
+                                : 'border-border hover:border-muted-foreground/30',
+                              !isTransferTypeValid(option.value) && 'opacity-40 cursor-not-allowed'
+                            )}
+                          >
+                            <span className="text-sm font-medium">{option.label}</span>
+                            <span className="text-xs text-muted-foreground">{option.desc}</span>
+                          </button>
+                        ))}
+                      </div>
+                      {selectedAccount && !isTransferTypeValid(formData.transferType) && (
+                        <p className="text-xs text-destructive">
+                          La cuenta seleccionada no es compatible con este tipo de traspaso
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Destination Account (only for transfers) */}
+                  {formData.type === 'transfer' && (
+                    <div className="space-y-2">
+                      <Label htmlFor="destinationAccount">Cuenta Destino *</Label>
                       <Select 
-                        value={formData.categoryId} 
-                        onValueChange={(v) => setFormData({...formData, categoryId: v})}
+                        value={formData.destinationAccountId} 
+                        onValueChange={(v) => setFormData({...formData, destinationAccountId: v})}
+                        disabled={!formData.accountId}
                       >
                         <SelectTrigger>
-                          <SelectValue placeholder="Seleccionar categoría" />
+                          <SelectValue placeholder={formData.accountId ? "Seleccionar cuenta destino" : "Primero selecciona cuenta origen"} />
                         </SelectTrigger>
                         <SelectContent>
-                          {filteredCategories.map(cat => (
-                            <SelectItem key={cat.id} value={cat.id}>
-                              {cat.name}
+                          {getAvailableDestinationAccounts().map(account => (
+                            <SelectItem key={account.id} value={account.id}>
+                              {account.accountAlias} ({account.currency})
                             </SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
+                      {formData.accountId && getAvailableDestinationAccounts().length === 0 && (
+                        <p className="text-xs text-destructive">
+                          No hay cuentas disponibles para este tipo de traspaso
+                        </p>
+                      )}
                     </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="amount">Monto *</Label>
+                  )}
+
+                  {/* Exchange Rate (only for currency transfers) */}
+                  {formData.type === 'transfer' && (formData.transferType === 'buy_currency' || formData.transferType === 'sell_currency') && (
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="space-y-2">
+                        <Label htmlFor="exchangeRate">Tipo de Cambio (MXN/USD) *</Label>
+                        <Input
+                          id="exchangeRate"
+                          type="number"
+                          step="0.0001"
+                          min="0"
+                          placeholder="Ej: 18.50"
+                          value={formData.exchangeRate}
+                          onChange={(e) => setFormData({...formData, exchangeRate: e.target.value})}
+                          className="input-focus"
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label>Resumen del Traspaso</Label>
+                        <div className="rounded-lg border border-border bg-muted/30 p-3 text-sm">
+                          {formData.amount && formData.exchangeRate ? (
+                            <>
+                              {formData.transferType === 'buy_currency' ? (
+                                <div className="space-y-1">
+                                  <p><span className="text-destructive font-medium">Sale:</span> {formatCurrency(parseFloat(formData.amount) * parseFloat(formData.exchangeRate), 'MXN')}</p>
+                                  <p><span className="text-success font-medium">Entra:</span> {formatCurrency(parseFloat(formData.amount), 'USD')}</p>
+                                </div>
+                              ) : (
+                                <div className="space-y-1">
+                                  <p><span className="text-destructive font-medium">Sale:</span> {formatCurrency(parseFloat(formData.amount), 'USD')}</p>
+                                  <p><span className="text-success font-medium">Entra:</span> {formatCurrency(parseFloat(formData.amount) * parseFloat(formData.exchangeRate), 'MXN')}</p>
+                                </div>
+                              )}
+                            </>
+                          ) : (
+                            <p className="text-muted-foreground">Ingresa monto y T.C.</p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Row 3: Category & Amount */}
+                  <div className="grid grid-cols-2 gap-4">
+                    {formData.type !== 'transfer' && (
+                      <div className="space-y-2">
+                        <Label htmlFor="category">Categoría *</Label>
+                        <Select 
+                          value={formData.categoryId} 
+                          onValueChange={(v) => setFormData({...formData, categoryId: v})}
+                        >
+                          <SelectTrigger>
+                            <SelectValue placeholder="Seleccionar categoría" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {filteredCategories.map(cat => (
+                              <SelectItem key={cat.id} value={cat.id}>
+                                {cat.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
+                    <div className={cn("space-y-2", formData.type === 'transfer' && "col-span-2")}>
+                      <Label htmlFor="amount">
+                        {formData.type === 'transfer' 
+                          ? formData.transferType === 'buy_currency' 
+                            ? 'Monto en USD a comprar *' 
+                            : formData.transferType === 'sell_currency'
+                              ? 'Monto en USD a vender *'
+                              : 'Monto a traspasar *'
+                          : 'Monto *'}
+                      </Label>
                       <Input
                         id="amount"
                         type="number"

@@ -28,7 +28,7 @@ const UnidentifiedPayments = () => {
   const [newDescription, setNewDescription] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
 
-  const clientContacts = contacts?.filter(c => c.type === 'cliente' && c.is_active) || [];
+  const clientContacts = contacts?.filter(c => c.type === 'client' && c.is_active) || [];
 
   const filteredPayments = payments?.filter(payment => {
     if (!searchTerm) return true;

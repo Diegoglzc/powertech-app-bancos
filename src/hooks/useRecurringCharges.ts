@@ -241,7 +241,7 @@ export function useUpdateChargeInstance() {
   const { toast } = useToast();
 
   return useMutation({
-    mutationFn: async ({ id, ...data }: { id: string; status?: string; actual_amount?: number; paid_date?: string; notes?: string }) => {
+    mutationFn: async ({ id, ...data }: { id: string; status?: string; actual_amount?: number; paid_date?: string; notes?: string; movement_id?: string }) => {
       const { error } = await supabase
         .from('recurring_charge_instances')
         .update(data)

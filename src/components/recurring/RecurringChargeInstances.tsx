@@ -4,9 +4,11 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Check, X, Edit, AlertCircle } from 'lucide-react';
+import { Check, X, Edit, AlertCircle, Loader2 } from 'lucide-react';
 import { useRecurringChargeInstances, useUpdateChargeInstance, RecurringChargeInstance } from '@/hooks/useRecurringCharges';
+import { useCreateMovement } from '@/hooks/useMovements';
 import { formatCurrency, Currency, formatDate } from '@/types';
+import { toast } from 'sonner';
 
 interface RecurringChargeInstancesProps {
   chargeId: string;
@@ -22,17 +24,50 @@ const STATUS_CONFIG: Record<string, { label: string; variant: 'default' | 'secon
 export function RecurringChargeInstances({ chargeId }: RecurringChargeInstancesProps) {
   const { data: instances = [], isLoading } = useRecurringChargeInstances(chargeId);
   const updateInstance = useUpdateChargeInstance();
+  const createMovement = useCreateMovement();
   const [editingInstance, setEditingInstance] = useState<RecurringChargeInstance | null>(null);
   const [actualAmount, setActualAmount] = useState<number>(0);
+  const [processingInstance, setProcessingInstance] = useState<string | null>(null);
 
   const handleMarkAsPaid = async (instance: RecurringChargeInstance, amount?: number) => {
-    await updateInstance.mutateAsync({
-      id: instance.id,
-      status: 'paid',
-      actual_amount: amount || instance.expected_amount,
-      paid_date: new Date().toISOString().split('T')[0],
-    });
-    setEditingInstance(null);
+    const charge = instance.recurring_charge;
+    if (!charge) {
+      toast.error('No se encontró la información del cargo recurrente');
+      return;
+    }
+
+    const paidAmount = amount || instance.expected_amount;
+    setProcessingInstance(instance.id);
+
+    try {
+      // 1. Create the bank movement
+      const movement = await createMovement.mutateAsync({
+        account_id: charge.account_id,
+        category_id: charge.category_id || undefined,
+        contact_id: charge.contact_id,
+        type: 'expense',
+        amount: paidAmount,
+        movement_date: new Date().toISOString().split('T')[0],
+        description: `Cargo recurrente: ${charge.description}`,
+        reference: `CR-${instance.id.slice(0, 8)}`,
+      });
+
+      // 2. Update the instance with the movement_id
+      await updateInstance.mutateAsync({
+        id: instance.id,
+        status: 'paid',
+        actual_amount: paidAmount,
+        paid_date: new Date().toISOString().split('T')[0],
+        movement_id: movement.id,
+      });
+
+      toast.success('Pago registrado y movimiento creado');
+    } catch (error) {
+      toast.error('Error al procesar el pago');
+    } finally {
+      setProcessingInstance(null);
+      setEditingInstance(null);
+    }
   };
 
   const handleMarkAsSkipped = async (instance: RecurringChargeInstance) => {
@@ -107,14 +142,20 @@ export function RecurringChargeInstances({ chargeId }: RecurringChargeInstancesP
                         size="icon"
                         onClick={() => handleMarkAsPaid(instance)}
                         title="Marcar como pagado"
+                        disabled={processingInstance === instance.id}
                       >
-                        <Check className="h-4 w-4 text-green-600" />
+                        {processingInstance === instance.id ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Check className="h-4 w-4 text-green-600" />
+                        )}
                       </Button>
                       <Button
                         variant="ghost"
                         size="icon"
                         onClick={() => openEditDialog(instance)}
                         title="Pagar con monto diferente"
+                        disabled={processingInstance === instance.id}
                       >
                         <Edit className="h-4 w-4" />
                       </Button>
@@ -123,6 +164,7 @@ export function RecurringChargeInstances({ chargeId }: RecurringChargeInstancesP
                         size="icon"
                         onClick={() => handleMarkAsSkipped(instance)}
                         title="Omitir pago"
+                        disabled={processingInstance === instance.id}
                       >
                         <X className="h-4 w-4 text-muted-foreground" />
                       </Button>
@@ -163,9 +205,9 @@ export function RecurringChargeInstances({ chargeId }: RecurringChargeInstancesP
               </Button>
               <Button
                 onClick={() => editingInstance && handleMarkAsPaid(editingInstance, actualAmount)}
-                disabled={updateInstance.isPending}
+                disabled={!!processingInstance}
               >
-                Confirmar Pago
+                {processingInstance ? 'Procesando...' : 'Confirmar Pago'}
               </Button>
             </div>
           </div>

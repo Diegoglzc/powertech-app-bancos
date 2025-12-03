@@ -1,0 +1,223 @@
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { supabase } from '@/integrations/supabase/client';
+import { toast } from 'sonner';
+
+interface CreateContactData {
+  name: string;
+  type: 'client' | 'supplier';
+  rfc?: string | null;
+  email?: string | null;
+  phone?: string | null;
+}
+
+interface UpdateContactData {
+  id: string;
+  name: string;
+  rfc?: string | null;
+  email?: string | null;
+  phone?: string | null;
+}
+
+export function useContacts() {
+  return useQuery({
+    queryKey: ['contacts'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('contacts')
+        .select('*')
+        .order('name');
+      
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+export function useCreateContact() {
+  const queryClient = useQueryClient();
+  
+  return useMutation({
+    mutationFn: async (contactData: CreateContactData) => {
+      // Check for duplicate name within the same type
+      const { data: existing } = await supabase
+        .from('contacts')
+        .select('id')
+        .eq('type', contactData.type)
+        .ilike('name', contactData.name.trim())
+        .maybeSingle();
+      
+      if (existing) {
+        throw new Error(`Ya existe un ${contactData.type === 'client' ? 'cliente' : 'proveedor'} con ese nombre`);
+      }
+
+      const { data, error } = await supabase
+        .from('contacts')
+        .insert({
+          name: contactData.name.trim(),
+          type: contactData.type,
+          rfc: contactData.rfc?.trim() || null,
+          email: contactData.email?.trim() || null,
+          phone: contactData.phone?.trim() || null,
+        })
+        .select()
+        .single();
+      
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['contacts'] });
+      toast.success(`${variables.type === 'client' ? 'Cliente' : 'Proveedor'} registrado correctamente`);
+    },
+    onError: (error) => {
+      toast.error('Error al registrar: ' + error.message);
+    },
+  });
+}
+
+export function useUpdateContact() {
+  const queryClient = useQueryClient();
+  
+  return useMutation({
+    mutationFn: async (contactData: UpdateContactData) => {
+      // Get current contact to check type
+      const { data: current } = await supabase
+        .from('contacts')
+        .select('type')
+        .eq('id', contactData.id)
+        .single();
+
+      if (!current) throw new Error('Contacto no encontrado');
+
+      // Check for duplicate name (excluding current)
+      const { data: existing } = await supabase
+        .from('contacts')
+        .select('id')
+        .eq('type', current.type)
+        .ilike('name', contactData.name.trim())
+        .neq('id', contactData.id)
+        .maybeSingle();
+      
+      if (existing) {
+        throw new Error(`Ya existe un ${current.type === 'client' ? 'cliente' : 'proveedor'} con ese nombre`);
+      }
+
+      const { data, error } = await supabase
+        .from('contacts')
+        .update({
+          name: contactData.name.trim(),
+          rfc: contactData.rfc?.trim() || null,
+          email: contactData.email?.trim() || null,
+          phone: contactData.phone?.trim() || null,
+        })
+        .eq('id', contactData.id)
+        .select()
+        .single();
+      
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['contacts'] });
+      toast.success('Contacto actualizado correctamente');
+    },
+    onError: (error) => {
+      toast.error('Error al actualizar: ' + error.message);
+    },
+  });
+}
+
+export function useToggleContactStatus() {
+  const queryClient = useQueryClient();
+  
+  return useMutation({
+    mutationFn: async ({ id, isActive }: { id: string; isActive: boolean }) => {
+      const { data, error } = await supabase
+        .from('contacts')
+        .update({ is_active: isActive })
+        .eq('id', id)
+        .select()
+        .single();
+      
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['contacts'] });
+      toast.success(`Contacto ${variables.isActive ? 'activado' : 'desactivado'} correctamente`);
+    },
+    onError: (error) => {
+      toast.error('Error al cambiar estado: ' + error.message);
+    },
+  });
+}
+
+export function useDeleteContact() {
+  const queryClient = useQueryClient();
+  
+  return useMutation({
+    mutationFn: async (id: string) => {
+      // Check if contact has movements
+      const { data: movements } = await supabase
+        .from('bank_movements')
+        .select('id')
+        .eq('contact_id', id)
+        .limit(1);
+      
+      if (movements && movements.length > 0) {
+        throw new Error('No se puede eliminar porque tiene movimientos asociados');
+      }
+
+      // Check if contact has cash flow entries
+      const { data: cashFlow } = await supabase
+        .from('cash_flow_entries')
+        .select('id')
+        .eq('contact_id', id)
+        .limit(1);
+      
+      if (cashFlow && cashFlow.length > 0) {
+        throw new Error('No se puede eliminar porque tiene entradas de flujo de efectivo asociadas');
+      }
+
+      const { error } = await supabase
+        .from('contacts')
+        .delete()
+        .eq('id', id);
+      
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['contacts'] });
+      toast.success('Contacto eliminado correctamente');
+    },
+    onError: (error) => {
+      toast.error('Error al eliminar: ' + error.message);
+    },
+  });
+}
+
+export function useContactHasMovements(contactId: string | null) {
+  return useQuery({
+    queryKey: ['contact-has-movements', contactId],
+    queryFn: async () => {
+      if (!contactId) return false;
+      
+      const { data: movements } = await supabase
+        .from('bank_movements')
+        .select('id')
+        .eq('contact_id', contactId)
+        .limit(1);
+      
+      if (movements && movements.length > 0) return true;
+
+      const { data: cashFlow } = await supabase
+        .from('cash_flow_entries')
+        .select('id')
+        .eq('contact_id', contactId)
+        .limit(1);
+      
+      return cashFlow && cashFlow.length > 0;
+    },
+    enabled: !!contactId,
+  });
+}

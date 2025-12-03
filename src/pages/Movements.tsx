@@ -146,9 +146,9 @@ export default function Movements() {
   // Filter contacts by type (clients for income, suppliers for expense)
   const filteredContacts = useMemo(() => {
     if (formData.type === 'income') {
-      return contacts.filter(c => c.type === 'cliente' && c.is_active);
+      return contacts.filter(c => c.type === 'client' && c.is_active);
     } else if (formData.type === 'expense') {
-      return contacts.filter(c => c.type === 'proveedor' && c.is_active);
+      return contacts.filter(c => c.type === 'supplier' && c.is_active);
     }
     return [];
   }, [contacts, formData.type]);

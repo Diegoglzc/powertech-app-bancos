@@ -39,15 +39,28 @@ export function useCreateContact() {
   return useMutation({
     mutationFn: async (contactData: CreateContactData) => {
       // Check for duplicate name within the same type
-      const { data: existing } = await supabase
+      const { data: existingName } = await supabase
         .from('contacts')
         .select('id')
         .eq('type', contactData.type)
         .ilike('name', contactData.name.trim())
         .maybeSingle();
       
-      if (existing) {
+      if (existingName) {
         throw new Error(`Ya existe un ${contactData.type === 'client' ? 'cliente' : 'proveedor'} con ese nombre`);
+      }
+
+      // Check for duplicate RFC if provided
+      if (contactData.rfc?.trim()) {
+        const { data: existingRfc } = await supabase
+          .from('contacts')
+          .select('id')
+          .ilike('rfc', contactData.rfc.trim())
+          .maybeSingle();
+        
+        if (existingRfc) {
+          throw new Error('Ya existe un contacto con ese RFC');
+        }
       }
 
       const { data, error } = await supabase
@@ -90,7 +103,7 @@ export function useUpdateContact() {
       if (!current) throw new Error('Contacto no encontrado');
 
       // Check for duplicate name (excluding current)
-      const { data: existing } = await supabase
+      const { data: existingName } = await supabase
         .from('contacts')
         .select('id')
         .eq('type', current.type)
@@ -98,8 +111,22 @@ export function useUpdateContact() {
         .neq('id', contactData.id)
         .maybeSingle();
       
-      if (existing) {
+      if (existingName) {
         throw new Error(`Ya existe un ${current.type === 'client' ? 'cliente' : 'proveedor'} con ese nombre`);
+      }
+
+      // Check for duplicate RFC if provided (excluding current)
+      if (contactData.rfc?.trim()) {
+        const { data: existingRfc } = await supabase
+          .from('contacts')
+          .select('id')
+          .ilike('rfc', contactData.rfc.trim())
+          .neq('id', contactData.id)
+          .maybeSingle();
+        
+        if (existingRfc) {
+          throw new Error('Ya existe un contacto con ese RFC');
+        }
       }
 
       const { data, error } = await supabase

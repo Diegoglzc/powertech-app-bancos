@@ -360,7 +360,7 @@ export type Database = {
       account_type: "checking" | "savings" | "credit" | "investment"
       app_role: "admin" | "user"
       currency_type: "MXN" | "USD" | "EUR"
-      movement_type: "income" | "expense"
+      movement_type: "income" | "expense" | "transfer"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -491,7 +491,7 @@ export const Constants = {
       account_type: ["checking", "savings", "credit", "investment"],
       app_role: ["admin", "user"],
       currency_type: ["MXN", "USD", "EUR"],
-      movement_type: ["income", "expense"],
+      movement_type: ["income", "expense", "transfer"],
     },
   },
 } as const

@@ -54,15 +54,18 @@ export const useMarkAsIdentified = () => {
     mutationFn: async ({ 
       movementId, 
       contactId, 
-      description 
+      description,
+      categoryId 
     }: { 
       movementId: string; 
       contactId?: string;
       description?: string;
+      categoryId?: string;
     }) => {
       const updateData: Record<string, unknown> = { is_identified: true };
       if (contactId) updateData.contact_id = contactId;
       if (description) updateData.description = description;
+      if (categoryId) updateData.category_id = categoryId;
       
       const { error } = await supabase
         .from('bank_movements')

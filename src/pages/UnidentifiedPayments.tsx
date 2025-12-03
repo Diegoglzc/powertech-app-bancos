@@ -15,20 +15,24 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useUnidentifiedPayments, useUnidentifiedPaymentCategory, useMarkAsIdentified } from '@/hooks/useUnidentifiedPayments';
 import { useContacts } from '@/hooks/useContacts';
+import { useCategories } from '@/hooks/useCategories';
 
 const UnidentifiedPayments = () => {
   const { data: category, isLoading: categoryLoading } = useUnidentifiedPaymentCategory();
   const { data: payments, isLoading: paymentsLoading } = useUnidentifiedPayments(category?.id || null);
   const { data: contacts } = useContacts();
+  const { data: categories } = useCategories();
   const markAsIdentified = useMarkAsIdentified();
 
   const [identifyDialogOpen, setIdentifyDialogOpen] = useState(false);
   const [selectedPayment, setSelectedPayment] = useState<typeof payments extends (infer T)[] ? T : never | null>(null);
   const [selectedContact, setSelectedContact] = useState<string>('');
+  const [selectedCategory, setSelectedCategory] = useState<string>('');
   const [newDescription, setNewDescription] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
 
   const clientContacts = contacts?.filter(c => c.type === 'client' && c.is_active) || [];
+  const incomeCategories = categories?.filter(c => c.type === 'income' && c.is_active && c.id !== category?.id) || [];
 
   const filteredPayments = payments?.filter(payment => {
     if (!searchTerm) return true;
@@ -50,6 +54,7 @@ const UnidentifiedPayments = () => {
   const handleOpenIdentifyDialog = (payment: typeof selectedPayment) => {
     setSelectedPayment(payment);
     setSelectedContact('');
+    setSelectedCategory('');
     setNewDescription('');
     setIdentifyDialogOpen(true);
   };
@@ -61,6 +66,7 @@ const UnidentifiedPayments = () => {
       movementId: selectedPayment.id,
       contactId: selectedContact || undefined,
       description: newDescription || undefined,
+      categoryId: selectedCategory || undefined,
     }, {
       onSuccess: () => {
         setIdentifyDialogOpen(false);
@@ -240,6 +246,21 @@ const UnidentifiedPayments = () => {
                   <p><strong>Referencia:</strong> {selectedPayment.reference || 'Sin referencia'}</p>
                 </div>
               )}
+              <div className="space-y-2">
+                <Label htmlFor="category">Nueva categoría (opcional)</Label>
+                <Select value={selectedCategory} onValueChange={setSelectedCategory}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Seleccionar categoría..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {incomeCategories.map((cat) => (
+                      <SelectItem key={cat.id} value={cat.id}>
+                        {cat.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
               <div className="space-y-2">
                 <Label htmlFor="contact">Cliente (opcional)</Label>
                 <Select value={selectedContact} onValueChange={setSelectedContact}>

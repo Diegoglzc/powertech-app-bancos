@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { FileText, CheckCircle, Search, Download, AlertCircle } from 'lucide-react';
+import { MainLayout } from '@/components/layout/MainLayout';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
@@ -108,11 +109,7 @@ const UnidentifiedPayments = () => {
 
   if (!categoryLoading && !category) {
     return (
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Pagos No Identificados</h1>
-          <p className="text-muted-foreground">Gestión de pagos recibidos sin identificar</p>
-        </div>
+      <MainLayout title="Pagos No Identificados" subtitle="Gestión de pagos recibidos sin identificar">
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12">
             <AlertCircle className="h-12 w-12 text-muted-foreground mb-4" />
@@ -123,165 +120,163 @@ const UnidentifiedPayments = () => {
             </p>
           </CardContent>
         </Card>
-      </div>
+      </MainLayout>
     );
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Pagos No Identificados</h1>
-          <p className="text-muted-foreground">Gestión de pagos recibidos sin identificar</p>
+    <MainLayout title="Pagos No Identificados" subtitle="Gestión de pagos recibidos sin identificar">
+      <div className="space-y-6">
+        <div className="flex justify-end">
+          <Button onClick={generateReport} disabled={!filteredPayments?.length}>
+            <Download className="h-4 w-4 mr-2" />
+            Generar Reporte
+          </Button>
         </div>
-        <Button onClick={generateReport} disabled={!filteredPayments?.length}>
-          <Download className="h-4 w-4 mr-2" />
-          Generar Reporte
-        </Button>
-      </div>
 
-      <Card>
-        <CardHeader>
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div>
-              <CardTitle className="flex items-center gap-2">
-                <FileText className="h-5 w-5" />
-                Listado de Pagos
-              </CardTitle>
-              <CardDescription>
-                {filteredPayments?.length || 0} pagos pendientes de identificar
-              </CardDescription>
+        <Card>
+          <CardHeader>
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+              <div>
+                <CardTitle className="flex items-center gap-2">
+                  <FileText className="h-5 w-5" />
+                  Listado de Pagos
+                </CardTitle>
+                <CardDescription>
+                  {filteredPayments?.length || 0} pagos pendientes de identificar
+                </CardDescription>
+              </div>
+              <div className="relative w-full sm:w-64">
+                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <Input
+                  placeholder="Buscar..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="pl-9"
+                />
+              </div>
             </div>
-            <div className="relative w-full sm:w-64">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Buscar..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-9"
-              />
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent>
-          {isLoading ? (
-            <div className="space-y-3">
-              {[1, 2, 3].map((i) => (
-                <Skeleton key={i} className="h-16 w-full" />
-              ))}
-            </div>
-          ) : !filteredPayments?.length ? (
-            <div className="text-center py-12">
-              <CheckCircle className="h-12 w-12 text-green-500 mx-auto mb-4" />
-              <p className="text-lg font-medium">¡Sin pagos pendientes!</p>
-              <p className="text-muted-foreground">Todos los pagos han sido identificados.</p>
-            </div>
-          ) : (
-            <div className="rounded-md border overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Fecha</TableHead>
-                    <TableHead>Monto</TableHead>
-                    <TableHead>Cuenta</TableHead>
-                    <TableHead>Referencia</TableHead>
-                    <TableHead>Descripción</TableHead>
-                    <TableHead className="text-right">Acciones</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filteredPayments.map((payment) => (
-                    <TableRow key={payment.id}>
-                      <TableCell>
-                        {format(new Date(payment.movement_date), 'dd/MM/yyyy')}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="secondary" className="font-mono">
-                          {formatCurrency(payment.amount, payment.account?.currency || 'MXN')}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex flex-col">
-                          <span className="font-medium">{payment.account?.account_alias}</span>
-                          <span className="text-xs text-muted-foreground">
-                            {payment.account?.bank?.name}
-                          </span>
-                        </div>
-                      </TableCell>
-                      <TableCell>{payment.reference || '-'}</TableCell>
-                      <TableCell className="max-w-xs truncate">
-                        {payment.description || '-'}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          size="sm"
-                          onClick={() => handleOpenIdentifyDialog(payment)}
-                        >
-                          <CheckCircle className="h-4 w-4 mr-1" />
-                          Identificar
-                        </Button>
-                      </TableCell>
+          </CardHeader>
+          <CardContent>
+            {isLoading ? (
+              <div className="space-y-3">
+                {[1, 2, 3].map((i) => (
+                  <Skeleton key={i} className="h-16 w-full" />
+                ))}
+              </div>
+            ) : !filteredPayments?.length ? (
+              <div className="text-center py-12">
+                <CheckCircle className="h-12 w-12 text-green-500 mx-auto mb-4" />
+                <p className="text-lg font-medium">¡Sin pagos pendientes!</p>
+                <p className="text-muted-foreground">Todos los pagos han sido identificados.</p>
+              </div>
+            ) : (
+              <div className="rounded-md border overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Fecha</TableHead>
+                      <TableHead>Monto</TableHead>
+                      <TableHead>Cuenta</TableHead>
+                      <TableHead>Referencia</TableHead>
+                      <TableHead>Descripción</TableHead>
+                      <TableHead className="text-right">Acciones</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      <Dialog open={identifyDialogOpen} onOpenChange={setIdentifyDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Identificar Pago</DialogTitle>
-            <DialogDescription>
-              Asigna un cliente y actualiza la descripción del pago.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-4">
-            {selectedPayment && (
-              <div className="bg-muted p-3 rounded-lg space-y-1 text-sm">
-                <p><strong>Fecha:</strong> {format(new Date(selectedPayment.movement_date), 'dd/MM/yyyy')}</p>
-                <p><strong>Monto:</strong> {formatCurrency(selectedPayment.amount, selectedPayment.account?.currency || 'MXN')}</p>
-                <p><strong>Referencia:</strong> {selectedPayment.reference || 'Sin referencia'}</p>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredPayments.map((payment) => (
+                      <TableRow key={payment.id}>
+                        <TableCell>
+                          {format(new Date(payment.movement_date), 'dd/MM/yyyy')}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant="secondary" className="font-mono">
+                            {formatCurrency(payment.amount, payment.account?.currency || 'MXN')}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-col">
+                            <span className="font-medium">{payment.account?.account_alias}</span>
+                            <span className="text-xs text-muted-foreground">
+                              {payment.account?.bank?.name}
+                            </span>
+                          </div>
+                        </TableCell>
+                        <TableCell>{payment.reference || '-'}</TableCell>
+                        <TableCell className="max-w-xs truncate">
+                          {payment.description || '-'}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Button
+                            size="sm"
+                            onClick={() => handleOpenIdentifyDialog(payment)}
+                          >
+                            <CheckCircle className="h-4 w-4 mr-1" />
+                            Identificar
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
               </div>
             )}
-            <div className="space-y-2">
-              <Label htmlFor="contact">Cliente (opcional)</Label>
-              <Select value={selectedContact} onValueChange={setSelectedContact}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Seleccionar cliente..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {clientContacts.map((contact) => (
-                    <SelectItem key={contact.id} value={contact.id}>
-                      {contact.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+          </CardContent>
+        </Card>
+
+        <Dialog open={identifyDialogOpen} onOpenChange={setIdentifyDialogOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Identificar Pago</DialogTitle>
+              <DialogDescription>
+                Asigna un cliente y actualiza la descripción del pago.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 py-4">
+              {selectedPayment && (
+                <div className="bg-muted p-3 rounded-lg space-y-1 text-sm">
+                  <p><strong>Fecha:</strong> {format(new Date(selectedPayment.movement_date), 'dd/MM/yyyy')}</p>
+                  <p><strong>Monto:</strong> {formatCurrency(selectedPayment.amount, selectedPayment.account?.currency || 'MXN')}</p>
+                  <p><strong>Referencia:</strong> {selectedPayment.reference || 'Sin referencia'}</p>
+                </div>
+              )}
+              <div className="space-y-2">
+                <Label htmlFor="contact">Cliente (opcional)</Label>
+                <Select value={selectedContact} onValueChange={setSelectedContact}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Seleccionar cliente..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {clientContacts.map((contact) => (
+                      <SelectItem key={contact.id} value={contact.id}>
+                        {contact.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="description">Nueva descripción (opcional)</Label>
+                <Textarea
+                  id="description"
+                  value={newDescription}
+                  onChange={(e) => setNewDescription(e.target.value)}
+                  placeholder="Actualizar descripción del pago..."
+                />
+              </div>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="description">Nueva descripción (opcional)</Label>
-              <Textarea
-                id="description"
-                value={newDescription}
-                onChange={(e) => setNewDescription(e.target.value)}
-                placeholder="Actualizar descripción del pago..."
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIdentifyDialogOpen(false)}>
-              Cancelar
-            </Button>
-            <Button onClick={handleMarkAsIdentified} disabled={markAsIdentified.isPending}>
-              {markAsIdentified.isPending ? 'Guardando...' : 'Marcar como Identificado'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setIdentifyDialogOpen(false)}>
+                Cancelar
+              </Button>
+              <Button onClick={handleMarkAsIdentified} disabled={markAsIdentified.isPending}>
+                {markAsIdentified.isPending ? 'Guardando...' : 'Marcar como Identificado'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </div>
+    </MainLayout>
   );
 };
 

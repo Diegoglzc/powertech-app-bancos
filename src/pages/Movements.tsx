@@ -29,26 +29,39 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
+import { Skeleton } from '@/components/ui/skeleton';
 import { 
   Plus, 
   Search, 
   Filter, 
   Download,
-  Upload,
   ArrowDownLeft,
   ArrowUpRight,
   ArrowLeftRight,
-  CheckCircle2,
-  Clock,
   Calendar,
-  AlertCircle
+  AlertCircle,
+  Trash2
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { mockMovements, mockAccounts } from '@/data/mockData';
-import { formatCurrency, formatDateShort, MovementType, Currency, CURRENCIES } from '@/types';
+import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { useCategories } from '@/hooks/useCategories';
 import { useContacts } from '@/hooks/useContacts';
+import { useBankAccounts } from '@/hooks/useBankAccounts';
+import { useMovements, useCreateMovement, useCreateTransfer, useDeleteMovement } from '@/hooks/useMovements';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+
+type MovementType = 'income' | 'expense' | 'transfer';
+type TransferType = 'same_currency' | 'buy_currency' | 'sell_currency';
 
 const typeConfig = {
   income: { icon: ArrowDownLeft, label: 'Ingreso', badgeClass: 'badge-income' },
@@ -56,18 +69,33 @@ const typeConfig = {
   transfer: { icon: ArrowLeftRight, label: 'Traspaso', badgeClass: 'badge-transfer' },
 };
 
+const formatCurrency = (amount: number, currency: string) => {
+  return new Intl.NumberFormat('es-MX', {
+    style: 'currency',
+    currency: currency,
+  }).format(amount);
+};
+
 export default function Movements() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [filterType, setFilterType] = useState<string>('all');
   const [filterAccount, setFilterAccount] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [movementToDelete, setMovementToDelete] = useState<string | null>(null);
   
   // Fetch real data from Supabase
   const { data: categories = [] } = useCategories();
   const { data: contacts = [] } = useContacts();
+  const { data: accounts = [], isLoading: accountsLoading } = useBankAccounts();
+  const { data: movements = [], isLoading: movementsLoading } = useMovements({
+    accountId: filterAccount,
+    type: filterType,
+  });
   
-  // Transfer types
-  type TransferType = 'same_currency' | 'buy_currency' | 'sell_currency';
+  const createMovement = useCreateMovement();
+  const createTransfer = useCreateTransfer();
+  const deleteMovement = useDeleteMovement();
   
   // Form state
   const [formData, setFormData] = useState({
@@ -85,17 +113,16 @@ export default function Movements() {
     exchangeRate: '',
   });
 
-  const filteredMovements = mockMovements.filter(m => {
-    if (filterType !== 'all' && m.type !== filterType) return false;
-    if (filterAccount !== 'all' && m.accountId !== filterAccount) return false;
+  const activeAccounts = accounts.filter(a => a.is_active);
+
+  const filteredMovements = movements.filter(m => {
     if (searchQuery) {
       const query = searchQuery.toLowerCase();
       return (
-        m.description.toLowerCase().includes(query) ||
-        m.categoryName.toLowerCase().includes(query) ||
+        m.description?.toLowerCase().includes(query) ||
+        m.category?.name?.toLowerCase().includes(query) ||
         m.reference?.toLowerCase().includes(query) ||
-        m.clientName?.toLowerCase().includes(query) ||
-        m.supplierName?.toLowerCase().includes(query)
+        m.contact?.name?.toLowerCase().includes(query)
       );
     }
     return true;
@@ -119,9 +146,9 @@ export default function Movements() {
   // Filter contacts by type (clients for income, suppliers for expense)
   const filteredContacts = useMemo(() => {
     if (formData.type === 'income') {
-      return contacts.filter(c => c.type === 'client' && c.is_active);
+      return contacts.filter(c => c.type === 'cliente' && c.is_active);
     } else if (formData.type === 'expense') {
-      return contacts.filter(c => c.type === 'supplier' && c.is_active);
+      return contacts.filter(c => c.type === 'proveedor' && c.is_active);
     }
     return [];
   }, [contacts, formData.type]);
@@ -147,24 +174,22 @@ export default function Movements() {
   }, [requiresReference, selectedCategory, selectedContact, formData.reference]);
 
   // Get selected account info
-  const selectedAccount = mockAccounts.find(a => a.id === formData.accountId);
-  const destinationAccount = mockAccounts.find(a => a.id === formData.destinationAccountId);
+  const selectedAccount = activeAccounts.find(a => a.id === formData.accountId);
+  const destinationAccount = activeAccounts.find(a => a.id === formData.destinationAccountId);
 
   // Filter destination accounts based on transfer type
   const getAvailableDestinationAccounts = () => {
     if (!selectedAccount) return [];
     
-    return mockAccounts.filter(a => {
-      if (!a.isActive || a.id === formData.accountId) return false;
+    return activeAccounts.filter(a => {
+      if (a.id === formData.accountId) return false;
       
       switch (formData.transferType) {
         case 'same_currency':
           return a.currency === selectedAccount.currency;
         case 'buy_currency':
-          // Source is MXN, destination is USD
           return selectedAccount.currency === 'MXN' && a.currency === 'USD';
         case 'sell_currency':
-          // Source is USD, destination is MXN
           return selectedAccount.currency === 'USD' && a.currency === 'MXN';
         default:
           return false;
@@ -181,10 +206,8 @@ export default function Movements() {
       case 'same_currency':
         return { sourceAmount: amount, destinationAmount: amount };
       case 'buy_currency':
-        // Buying USD: source pays MXN (amount * rate), destination receives USD (amount)
         return { sourceAmount: amount * rate, destinationAmount: amount };
       case 'sell_currency':
-        // Selling USD: source pays USD (amount), destination receives MXN (amount * rate)
         return { sourceAmount: amount, destinationAmount: amount * rate };
       default:
         return { sourceAmount: amount, destinationAmount: amount };
@@ -207,22 +230,7 @@ export default function Movements() {
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    
-    if (formData.type === 'transfer') {
-      const { sourceAmount, destinationAmount } = calculateTransferAmounts();
-      const transferLabels = {
-        same_currency: 'Traspaso entre cuentas',
-        buy_currency: 'Compra de divisas',
-        sell_currency: 'Venta de divisas'
-      };
-      toast.success(`${transferLabels[formData.transferType]} registrado: ${formatCurrency(sourceAmount, selectedAccount?.currency || 'MXN')} → ${formatCurrency(destinationAmount, destinationAccount?.currency || 'USD')}`);
-    } else {
-      toast.success('Movimiento registrado correctamente');
-    }
-    
-    setIsDialogOpen(false);
+  const resetForm = () => {
     setFormData({
       accountId: '',
       date: new Date().toISOString().split('T')[0],
@@ -237,6 +245,82 @@ export default function Movements() {
       exchangeRate: '',
     });
   };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    
+    if (!formData.accountId || !formData.amount) {
+      toast.error('Por favor completa los campos requeridos');
+      return;
+    }
+    
+    if (formData.type === 'transfer') {
+      if (!formData.destinationAccountId) {
+        toast.error('Por favor selecciona la cuenta destino');
+        return;
+      }
+      
+      const { sourceAmount, destinationAmount } = calculateTransferAmounts();
+      
+      createTransfer.mutate({
+        sourceAccountId: formData.accountId,
+        destinationAccountId: formData.destinationAccountId,
+        sourceAmount,
+        destinationAmount,
+        date: formData.date,
+        description: formData.description || undefined,
+        reference: formData.reference || undefined,
+      }, {
+        onSuccess: () => {
+          setIsDialogOpen(false);
+          resetForm();
+        }
+      });
+    } else {
+      if (!formData.categoryId) {
+        toast.error('Por favor selecciona una categoría');
+        return;
+      }
+      
+      const finalDescription = requiresReference 
+        ? generatedDescription 
+        : (selectedCategory ? `${selectedCategory.name} - ${formData.description}` : formData.description);
+      
+      createMovement.mutate({
+        account_id: formData.accountId,
+        movement_date: formData.date,
+        type: formData.type,
+        category_id: formData.categoryId,
+        amount: parseFloat(formData.amount),
+        description: finalDescription,
+        reference: formData.reference || null,
+        contact_id: formData.contactId || null,
+      }, {
+        onSuccess: () => {
+          setIsDialogOpen(false);
+          resetForm();
+        }
+      });
+    }
+  };
+
+  const handleDeleteClick = (movementId: string) => {
+    setMovementToDelete(movementId);
+    setDeleteDialogOpen(true);
+  };
+
+  const handleConfirmDelete = () => {
+    if (movementToDelete) {
+      deleteMovement.mutate(movementToDelete, {
+        onSuccess: () => {
+          setDeleteDialogOpen(false);
+          setMovementToDelete(null);
+        }
+      });
+    }
+  };
+
+  const isLoading = movementsLoading || accountsLoading;
 
   return (
     <MainLayout title="Movimientos Bancarios" subtitle="Registro y control de transacciones">
@@ -262,7 +346,6 @@ export default function Movements() {
               <SelectItem value="all">Todos</SelectItem>
               <SelectItem value="income">Ingresos</SelectItem>
               <SelectItem value="expense">Egresos</SelectItem>
-              <SelectItem value="transfer">Traspasos</SelectItem>
             </SelectContent>
           </Select>
 
@@ -272,17 +355,13 @@ export default function Movements() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Todas las cuentas</SelectItem>
-              {mockAccounts.map(account => (
+              {activeAccounts.map(account => (
                 <SelectItem key={account.id} value={account.id}>
-                  {account.accountAlias}
+                  {account.account_alias}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-          
-          <Button variant="outline" size="icon" title="Importar estado de cuenta">
-            <Upload className="h-4 w-4" />
-          </Button>
           
           <Button variant="outline" size="icon" title="Exportar">
             <Download className="h-4 w-4" />
@@ -316,9 +395,9 @@ export default function Movements() {
                           <SelectValue placeholder="Seleccionar cuenta" />
                         </SelectTrigger>
                         <SelectContent>
-                          {mockAccounts.filter(a => a.isActive).map(account => (
+                          {activeAccounts.map(account => (
                             <SelectItem key={account.id} value={account.id}>
-                              {account.accountAlias} ({account.currency})
+                              {account.account_alias} ({account.currency})
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -395,11 +474,6 @@ export default function Movements() {
                           </button>
                         ))}
                       </div>
-                      {selectedAccount && !isTransferTypeValid(formData.transferType) && (
-                        <p className="text-xs text-destructive">
-                          La cuenta seleccionada no es compatible con este tipo de traspaso
-                        </p>
-                      )}
                     </div>
                   )}
 
@@ -418,16 +492,11 @@ export default function Movements() {
                         <SelectContent>
                           {getAvailableDestinationAccounts().map(account => (
                             <SelectItem key={account.id} value={account.id}>
-                              {account.accountAlias} ({account.currency})
+                              {account.account_alias} ({account.currency})
                             </SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
-                      {formData.accountId && getAvailableDestinationAccounts().length === 0 && (
-                        <p className="text-xs text-destructive">
-                          No hay cuentas disponibles para este tipo de traspaso
-                        </p>
-                      )}
                     </div>
                   )}
 
@@ -547,7 +616,6 @@ export default function Movements() {
                     <>
                       {requiresReference ? (
                         <>
-                          {/* Reference Mode: Show reference field and auto-generated description */}
                           <div className="space-y-2">
                             <Label htmlFor="reference">Referencia *</Label>
                             <Input
@@ -558,7 +626,6 @@ export default function Movements() {
                               className="input-focus"
                             />
                           </div>
-                          {/* Preview of auto-generated description */}
                           <div className="space-y-2">
                             <Label className="flex items-center gap-2">
                               <AlertCircle className="h-4 w-4 text-muted-foreground" />
@@ -570,20 +637,17 @@ export default function Movements() {
                           </div>
                         </>
                       ) : (
-                        <>
-                          {/* Description Mode: Show description field, hide reference */}
-                          <div className="space-y-2">
-                            <Label htmlFor="description">Descripción *</Label>
-                            <Textarea
-                              id="description"
-                              placeholder="Descripción del movimiento..."
-                              value={formData.description}
-                              onChange={(e) => setFormData({...formData, description: e.target.value})}
-                              className="input-focus resize-none"
-                              rows={2}
-                            />
-                          </div>
-                        </>
+                        <div className="space-y-2">
+                          <Label htmlFor="description">Descripción *</Label>
+                          <Textarea
+                            id="description"
+                            placeholder="Descripción del movimiento..."
+                            value={formData.description}
+                            onChange={(e) => setFormData({...formData, description: e.target.value})}
+                            className="input-focus resize-none"
+                            rows={2}
+                          />
+                        </div>
                       )}
                     </>
                   )}
@@ -607,8 +671,12 @@ export default function Movements() {
                   <Button type="button" variant="outline" onClick={() => setIsDialogOpen(false)}>
                     Cancelar
                   </Button>
-                  <Button type="submit" className="bg-primary text-primary-foreground hover:bg-primary/90">
-                    Guardar Movimiento
+                  <Button 
+                    type="submit" 
+                    className="bg-primary text-primary-foreground hover:bg-primary/90"
+                    disabled={createMovement.isPending || createTransfer.isPending}
+                  >
+                    {(createMovement.isPending || createTransfer.isPending) ? 'Guardando...' : 'Guardar Movimiento'}
                   </Button>
                 </DialogFooter>
               </form>
@@ -619,83 +687,115 @@ export default function Movements() {
 
       {/* Table */}
       <div className="rounded-xl border border-border bg-card overflow-hidden">
-        <Table>
-          <TableHeader>
-            <TableRow className="bg-muted/50">
-              <TableHead className="w-[100px]">Fecha</TableHead>
-              <TableHead>Cuenta</TableHead>
-              <TableHead>Tipo</TableHead>
-              <TableHead>Categoría</TableHead>
-              <TableHead>Descripción</TableHead>
-              <TableHead>Cliente/Proveedor</TableHead>
-              <TableHead className="text-right">Monto</TableHead>
-              <TableHead className="w-[80px] text-center">Estado</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {filteredMovements.map((movement) => {
-              const config = typeConfig[movement.type];
-              const Icon = config.icon;
-              return (
-                <TableRow key={movement.id} className="table-row-hover cursor-pointer">
-                  <TableCell className="font-medium">
-                    <div className="flex items-center gap-2">
-                      <Calendar className="h-4 w-4 text-muted-foreground" />
-                      {formatDateShort(movement.date)}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <span className="text-sm">{movement.accountAlias}</span>
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant="outline" className={cn('gap-1', config.badgeClass)}>
-                      <Icon className="h-3 w-3" />
-                      {config.label}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>{movement.categoryName}</TableCell>
-                  <TableCell>
-                    <div>
-                      <p className="text-sm">{movement.description}</p>
-                      {movement.reference && (
-                        <p className="text-xs text-muted-foreground">Ref: {movement.reference}</p>
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <span className="text-sm text-muted-foreground">
-                      {movement.clientName || movement.supplierName || '-'}
-                    </span>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <span className={cn(
-                      'font-semibold',
-                      movement.type === 'income' && 'text-success',
-                      movement.type === 'expense' && 'text-destructive'
-                    )}>
-                      {movement.type === 'income' ? '+' : movement.type === 'expense' ? '-' : ''}
-                      {formatCurrency(movement.amount, movement.currency)}
-                    </span>
-                  </TableCell>
-                  <TableCell className="text-center">
-                    {movement.isVerified ? (
-                      <CheckCircle2 className="h-5 w-5 text-success mx-auto" />
-                    ) : (
-                      <Clock className="h-5 w-5 text-warning mx-auto" />
-                    )}
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
+        {isLoading ? (
+          <div className="p-6 space-y-4">
+            {[1, 2, 3, 4, 5].map((i) => (
+              <Skeleton key={i} className="h-16 w-full" />
+            ))}
+          </div>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-muted/50">
+                <TableHead className="w-[100px]">Fecha</TableHead>
+                <TableHead>Cuenta</TableHead>
+                <TableHead>Tipo</TableHead>
+                <TableHead>Categoría</TableHead>
+                <TableHead>Descripción</TableHead>
+                <TableHead>Cliente/Proveedor</TableHead>
+                <TableHead className="text-right">Monto</TableHead>
+                <TableHead className="w-[60px]"></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filteredMovements.map((movement) => {
+                const config = typeConfig[movement.type as MovementType];
+                const Icon = config.icon;
+                return (
+                  <TableRow key={movement.id} className="table-row-hover">
+                    <TableCell className="font-medium">
+                      <div className="flex items-center gap-2">
+                        <Calendar className="h-4 w-4 text-muted-foreground" />
+                        {format(new Date(movement.movement_date), 'dd/MM/yyyy')}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <span className="text-sm">{movement.account?.account_alias}</span>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="outline" className={cn('gap-1', config.badgeClass)}>
+                        <Icon className="h-3 w-3" />
+                        {config.label}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>{movement.category?.name || '-'}</TableCell>
+                    <TableCell>
+                      <div>
+                        <p className="text-sm">{movement.description || '-'}</p>
+                        {movement.reference && (
+                          <p className="text-xs text-muted-foreground">Ref: {movement.reference}</p>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <span className="text-sm text-muted-foreground">
+                        {movement.contact?.name || '-'}
+                      </span>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <span className={cn(
+                        'font-semibold',
+                        movement.type === 'income' && 'text-success',
+                        movement.type === 'expense' && 'text-destructive'
+                      )}>
+                        {movement.type === 'income' ? '+' : '-'}
+                        {formatCurrency(Number(movement.amount), movement.account?.currency || 'MXN')}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                        onClick={() => handleDeleteClick(movement.id)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
         
-        {filteredMovements.length === 0 && (
+        {!isLoading && filteredMovements.length === 0 && (
           <div className="p-8 text-center">
             <p className="text-muted-foreground">No se encontraron movimientos</p>
           </div>
         )}
       </div>
+
+      {/* Delete Confirmation Dialog */}
+      <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Eliminar movimiento?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Esta acción no se puede deshacer. El saldo de la cuenta será actualizado automáticamente.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDelete}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deleteMovement.isPending ? 'Eliminando...' : 'Eliminar'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </MainLayout>
   );
 }

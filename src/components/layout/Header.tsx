@@ -1,4 +1,4 @@
-import { Bell, Search, User, LogOut, Settings, Shield } from 'lucide-react';
+import { Search, User, LogOut, Settings, Shield } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
+import { NotificationsDropdown } from './NotificationsDropdown';
 
 interface HeaderProps {
   title: string;
@@ -47,10 +48,7 @@ export function Header({ title, subtitle }: HeaderProps) {
         </div>
 
         {/* Notifications */}
-        <Button variant="ghost" size="icon" className="relative">
-          <Bell className="h-5 w-5" />
-          <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-primary animate-pulse-subtle" />
-        </Button>
+        <NotificationsDropdown />
 
         {/* User Menu */}
         <DropdownMenu>

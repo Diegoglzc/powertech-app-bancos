@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -21,6 +21,16 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import {
   Tabs,
   TabsContent,
   TabsList,
@@ -41,7 +51,10 @@ import {
   TrendingUp,
   Edit,
   MoreVertical,
-  Loader2
+  Loader2,
+  Trash2,
+  Power,
+  PowerOff
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatCurrency, CURRENCIES, ACCOUNT_TYPES } from '@/types';
@@ -49,10 +62,17 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { useBanks, useCreateBank } from '@/hooks/useBanks';
-import { useBankAccounts, useCreateBankAccount } from '@/hooks/useBankAccounts';
+import { useBanks, useCreateBank, useUpdateBank, useDeleteBank } from '@/hooks/useBanks';
+import { 
+  useBankAccounts, 
+  useCreateBankAccount, 
+  useUpdateBankAccount,
+  useToggleAccountStatus,
+  useDeleteBankAccount 
+} from '@/hooks/useBankAccounts';
 import type { Database } from '@/integrations/supabase/types';
 
 type AccountType = Database['public']['Enums']['account_type'];
@@ -66,10 +86,17 @@ const accountTypeIcons: Record<AccountType, typeof CreditCard> = {
 };
 
 export default function Banks() {
+  // Dialog states
   const [isBankDialogOpen, setIsBankDialogOpen] = useState(false);
   const [isAccountDialogOpen, setIsAccountDialogOpen] = useState(false);
+  const [isEditBankDialogOpen, setIsEditBankDialogOpen] = useState(false);
+  const [isEditAccountDialogOpen, setIsEditAccountDialogOpen] = useState(false);
+  const [deleteAccountId, setDeleteAccountId] = useState<string | null>(null);
+  const [deleteBankId, setDeleteBankId] = useState<string | null>(null);
   
+  // Form states
   const [bankForm, setBankForm] = useState({ name: '' });
+  const [editBankForm, setEditBankForm] = useState({ id: '', name: '' });
   const [accountForm, setAccountForm] = useState({
     bankId: '',
     accountNumber: '',
@@ -78,11 +105,35 @@ export default function Banks() {
     initialBalance: '',
     creditLimit: '',
   });
+  const [editAccountForm, setEditAccountForm] = useState({
+    id: '',
+    accountAlias: '',
+    accountType: 'checking' as AccountType,
+    creditLimit: '',
+    isActive: true,
+  });
 
+  // Queries and mutations
   const { data: banks = [], isLoading: banksLoading } = useBanks();
   const { data: accounts = [], isLoading: accountsLoading } = useBankAccounts();
   const createBank = useCreateBank();
+  const updateBank = useUpdateBank();
+  const deleteBank = useDeleteBank();
   const createAccount = useCreateBankAccount();
+  const updateAccount = useUpdateBankAccount();
+  const toggleAccountStatus = useToggleAccountStatus();
+  const deleteAccount = useDeleteBankAccount();
+
+  // Helper to check if account has movements (simplified - check in accounts array)
+  const getAccountMovementStatus = (accountId: string) => {
+    // For now, we'll check on delete action via the mutation
+    return false;
+  };
+
+  // Helper to check if bank has accounts
+  const bankHasAccounts = (bankId: string) => {
+    return accounts.some(a => a.bank_id === bankId);
+  };
 
   // Auto-generate alias from bank name + last 4 digits
   const getAutoAlias = () => {
@@ -98,6 +149,15 @@ export default function Banks() {
     await createBank.mutateAsync(bankForm.name);
     setIsBankDialogOpen(false);
     setBankForm({ name: '' });
+  };
+
+  const handleEditBankSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editBankForm.name.trim()) return;
+    
+    await updateBank.mutateAsync({ id: editBankForm.id, name: editBankForm.name });
+    setIsEditBankDialogOpen(false);
+    setEditBankForm({ id: '', name: '' });
   };
 
   const handleAccountSubmit = async (e: React.FormEvent) => {
@@ -126,6 +186,49 @@ export default function Banks() {
     });
   };
 
+  const handleEditAccountSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editAccountForm.accountAlias.trim()) return;
+    
+    await updateAccount.mutateAsync({
+      id: editAccountForm.id,
+      account_alias: editAccountForm.accountAlias,
+      account_type: editAccountForm.accountType,
+      credit_limit: editAccountForm.creditLimit ? parseFloat(editAccountForm.creditLimit) : null,
+      is_active: editAccountForm.isActive,
+    });
+    
+    setIsEditAccountDialogOpen(false);
+  };
+
+  const handleDeleteAccount = async () => {
+    if (!deleteAccountId) return;
+    await deleteAccount.mutateAsync(deleteAccountId);
+    setDeleteAccountId(null);
+  };
+
+  const handleDeleteBank = async () => {
+    if (!deleteBankId) return;
+    await deleteBank.mutateAsync(deleteBankId);
+    setDeleteBankId(null);
+  };
+
+  const openEditBank = (bank: { id: string; name: string }) => {
+    setEditBankForm({ id: bank.id, name: bank.name });
+    setIsEditBankDialogOpen(true);
+  };
+
+  const openEditAccount = (account: any) => {
+    setEditAccountForm({
+      id: account.id,
+      accountAlias: account.account_alias,
+      accountType: account.account_type,
+      creditLimit: account.credit_limit?.toString() || '',
+      isActive: account.is_active,
+    });
+    setIsEditAccountDialogOpen(true);
+  };
+
   const isLoading = banksLoading || accountsLoading;
 
   return (
@@ -138,6 +241,7 @@ export default function Banks() {
           </TabsList>
           
           <div className="flex gap-2">
+            {/* New Bank Dialog */}
             <Dialog open={isBankDialogOpen} onOpenChange={setIsBankDialogOpen}>
               <DialogTrigger asChild>
                 <Button variant="outline">
@@ -182,6 +286,7 @@ export default function Banks() {
               </DialogContent>
             </Dialog>
 
+            {/* New Account Dialog */}
             <Dialog open={isAccountDialogOpen} onOpenChange={setIsAccountDialogOpen}>
               <DialogTrigger asChild>
                 <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
@@ -247,7 +352,6 @@ export default function Banks() {
                       </div>
                     </div>
 
-                    {/* Auto-generated alias preview */}
                     {getAutoAlias() && (
                       <div className="rounded-lg bg-muted/50 p-3 border border-border">
                         <p className="text-sm text-muted-foreground">Alias generado automáticamente:</p>
@@ -320,6 +424,159 @@ export default function Banks() {
           </div>
         </div>
 
+        {/* Edit Bank Dialog */}
+        <Dialog open={isEditBankDialogOpen} onOpenChange={setIsEditBankDialogOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Editar Banco</DialogTitle>
+              <DialogDescription>
+                Modifique el nombre del banco
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={handleEditBankSubmit}>
+              <div className="space-y-4 py-4">
+                <div className="space-y-2">
+                  <Label>Nombre del Banco *</Label>
+                  <Input
+                    placeholder="Ej: BBVA, Santander, Banorte..."
+                    value={editBankForm.name}
+                    onChange={(e) => setEditBankForm({ ...editBankForm, name: e.target.value })}
+                    className="input-focus"
+                  />
+                </div>
+              </div>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setIsEditBankDialogOpen(false)}>
+                  Cancelar
+                </Button>
+                <Button 
+                  type="submit" 
+                  className="bg-primary text-primary-foreground hover:bg-primary/90"
+                  disabled={updateBank.isPending}
+                >
+                  {updateBank.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                  Guardar Cambios
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+
+        {/* Edit Account Dialog */}
+        <Dialog open={isEditAccountDialogOpen} onOpenChange={setIsEditAccountDialogOpen}>
+          <DialogContent className="sm:max-w-[500px]">
+            <DialogHeader>
+              <DialogTitle>Editar Cuenta</DialogTitle>
+              <DialogDescription>
+                Modifique los datos de la cuenta bancaria
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={handleEditAccountSubmit}>
+              <div className="space-y-4 py-4">
+                <div className="space-y-2">
+                  <Label>Alias de la Cuenta *</Label>
+                  <Input
+                    placeholder="Alias de la cuenta"
+                    value={editAccountForm.accountAlias}
+                    onChange={(e) => setEditAccountForm({ ...editAccountForm, accountAlias: e.target.value })}
+                    className="input-focus"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label>Tipo de Cuenta *</Label>
+                  <Select 
+                    value={editAccountForm.accountType} 
+                    onValueChange={(v) => setEditAccountForm({...editAccountForm, accountType: v as AccountType})}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {ACCOUNT_TYPES.map(type => (
+                        <SelectItem key={type.value} value={type.value}>
+                          {type.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {editAccountForm.accountType === 'credit' && (
+                  <div className="space-y-2">
+                    <Label>Límite de Crédito</Label>
+                    <Input
+                      type="number"
+                      step="0.01"
+                      placeholder="0.00"
+                      value={editAccountForm.creditLimit}
+                      onChange={(e) => setEditAccountForm({...editAccountForm, creditLimit: e.target.value})}
+                      className="input-focus"
+                    />
+                  </div>
+                )}
+              </div>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setIsEditAccountDialogOpen(false)}>
+                  Cancelar
+                </Button>
+                <Button 
+                  type="submit" 
+                  className="bg-primary text-primary-foreground hover:bg-primary/90"
+                  disabled={updateAccount.isPending}
+                >
+                  {updateAccount.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                  Guardar Cambios
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+
+        {/* Delete Account Confirmation */}
+        <AlertDialog open={!!deleteAccountId} onOpenChange={(open) => !open && setDeleteAccountId(null)}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>¿Eliminar cuenta?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Esta acción no se puede deshacer. La cuenta será eliminada permanentemente.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancelar</AlertDialogCancel>
+              <AlertDialogAction 
+                onClick={handleDeleteAccount}
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              >
+                {deleteAccount.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                Eliminar
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        {/* Delete Bank Confirmation */}
+        <AlertDialog open={!!deleteBankId} onOpenChange={(open) => !open && setDeleteBankId(null)}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>¿Eliminar banco?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Esta acción no se puede deshacer. El banco será eliminado permanentemente.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancelar</AlertDialogCancel>
+              <AlertDialogAction 
+                onClick={handleDeleteBank}
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              >
+                {deleteBank.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                Eliminar
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
         <TabsContent value="accounts" className="space-y-4">
           {isLoading ? (
             <div className="flex items-center justify-center py-12">
@@ -356,12 +613,35 @@ export default function Banks() {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
-                            <DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => openEditAccount(account)}>
                               <Edit className="h-4 w-4 mr-2" />
                               Editar
                             </DropdownMenuItem>
-                            <DropdownMenuItem className="text-destructive">
-                              Desactivar
+                            <DropdownMenuItem 
+                              onClick={() => toggleAccountStatus.mutate({ 
+                                id: account.id, 
+                                is_active: !account.is_active 
+                              })}
+                            >
+                              {account.is_active ? (
+                                <>
+                                  <PowerOff className="h-4 w-4 mr-2" />
+                                  Desactivar
+                                </>
+                              ) : (
+                                <>
+                                  <Power className="h-4 w-4 mr-2" />
+                                  Activar
+                                </>
+                              )}
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem 
+                              className="text-destructive"
+                              onClick={() => setDeleteAccountId(account.id)}
+                            >
+                              <Trash2 className="h-4 w-4 mr-2" />
+                              Eliminar
                             </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
@@ -429,6 +709,7 @@ export default function Banks() {
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
               {banks.map((bank) => {
                 const accountCount = accounts.filter(a => a.bank_id === bank.id).length;
+                const canDelete = accountCount === 0;
                 
                 return (
                   <Card key={bank.id} className="card-hover">
@@ -444,10 +725,22 @@ export default function Banks() {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
-                            <DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => openEditBank(bank)}>
                               <Edit className="h-4 w-4 mr-2" />
                               Editar
                             </DropdownMenuItem>
+                            {canDelete && (
+                              <>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem 
+                                  className="text-destructive"
+                                  onClick={() => setDeleteBankId(bank.id)}
+                                >
+                                  <Trash2 className="h-4 w-4 mr-2" />
+                                  Eliminar
+                                </DropdownMenuItem>
+                              </>
+                            )}
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </div>

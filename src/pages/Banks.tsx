@@ -70,12 +70,18 @@ export default function Banks() {
   const [accountForm, setAccountForm] = useState({
     bankId: '',
     accountNumber: '',
-    accountAlias: '',
     currency: 'MXN',
     accountType: 'checking',
     initialBalance: '',
     creditLimit: '',
   });
+
+  // Auto-generate alias from bank name + last 4 digits
+  const getAutoAlias = () => {
+    const bank = mockBanks.find(b => b.id === accountForm.bankId);
+    const last4 = accountForm.accountNumber.slice(-4);
+    return bank && last4 ? `${bank.name} ${last4}` : '';
+  };
 
   const handleBankSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -91,7 +97,6 @@ export default function Banks() {
     setAccountForm({
       bankId: '',
       accountNumber: '',
-      accountAlias: '',
       currency: 'MXN',
       accountType: 'checking',
       initialBalance: '',
@@ -213,15 +218,13 @@ export default function Banks() {
                       </div>
                     </div>
 
-                    <div className="space-y-2">
-                      <Label>Alias de la Cuenta *</Label>
-                      <Input
-                        placeholder="Ej: BBVA Principal, Santander Nóminas..."
-                        value={accountForm.accountAlias}
-                        onChange={(e) => setAccountForm({...accountForm, accountAlias: e.target.value})}
-                        className="input-focus"
-                      />
-                    </div>
+                    {/* Auto-generated alias preview */}
+                    {getAutoAlias() && (
+                      <div className="rounded-lg bg-muted/50 p-3 border border-border">
+                        <p className="text-sm text-muted-foreground">Alias generado automáticamente:</p>
+                        <p className="font-medium text-foreground">{getAutoAlias()}</p>
+                      </div>
+                    )}
 
                     <div className="space-y-2">
                       <Label>Tipo de Cuenta *</Label>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -40,12 +40,15 @@ import {
   ArrowLeftRight,
   CheckCircle2,
   Clock,
-  Calendar
+  Calendar,
+  AlertCircle
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { mockMovements, mockAccounts, mockCategories, mockClients, mockSuppliers } from '@/data/mockData';
+import { mockMovements, mockAccounts } from '@/data/mockData';
 import { formatCurrency, formatDateShort, MovementType, Currency, CURRENCIES } from '@/types';
 import { toast } from 'sonner';
+import { useCategories } from '@/hooks/useCategories';
+import { useContacts } from '@/hooks/useContacts';
 
 const typeConfig = {
   income: { icon: ArrowDownLeft, label: 'Ingreso', badgeClass: 'badge-income' },
@@ -59,6 +62,10 @@ export default function Movements() {
   const [filterAccount, setFilterAccount] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   
+  // Fetch real data from Supabase
+  const { data: categories = [] } = useCategories();
+  const { data: contacts = [] } = useContacts();
+  
   // Transfer types
   type TransferType = 'same_currency' | 'buy_currency' | 'sell_currency';
   
@@ -71,8 +78,7 @@ export default function Movements() {
     amount: '',
     description: '',
     reference: '',
-    clientId: '',
-    supplierId: '',
+    contactId: '',
     // Transfer fields
     transferType: 'same_currency' as TransferType,
     destinationAccountId: '',
@@ -95,7 +101,50 @@ export default function Movements() {
     return true;
   });
 
-  const filteredCategories = mockCategories.filter(c => c.type === formData.type && c.isActive);
+  // Filter categories by type and active status
+  const filteredCategories = useMemo(() => 
+    categories.filter(c => c.type === formData.type && c.is_active),
+    [categories, formData.type]
+  );
+
+  // Get selected category to check input_mode
+  const selectedCategory = useMemo(() => 
+    categories.find(c => c.id === formData.categoryId),
+    [categories, formData.categoryId]
+  );
+
+  // Check if category requires reference or description
+  const requiresReference = selectedCategory?.input_mode === 'reference';
+
+  // Filter contacts by type (clients for income, suppliers for expense)
+  const filteredContacts = useMemo(() => {
+    if (formData.type === 'income') {
+      return contacts.filter(c => c.type === 'client' && c.is_active);
+    } else if (formData.type === 'expense') {
+      return contacts.filter(c => c.type === 'supplier' && c.is_active);
+    }
+    return [];
+  }, [contacts, formData.type]);
+
+  // Get selected contact name
+  const selectedContact = useMemo(() => 
+    contacts.find(c => c.id === formData.contactId),
+    [contacts, formData.contactId]
+  );
+
+  // Generate automatic description for reference mode
+  const generatedDescription = useMemo(() => {
+    if (!requiresReference || !selectedCategory) return '';
+    
+    const parts = [selectedCategory.name];
+    if (selectedContact) {
+      parts.push(selectedContact.name);
+    }
+    if (formData.reference) {
+      parts.push(formData.reference);
+    }
+    return parts.join(' - ');
+  }, [requiresReference, selectedCategory, selectedContact, formData.reference]);
 
   // Get selected account info
   const selectedAccount = mockAccounts.find(a => a.id === formData.accountId);
@@ -182,8 +231,7 @@ export default function Movements() {
       amount: '',
       description: '',
       reference: '',
-      clientId: '',
-      supplierId: '',
+      contactId: '',
       transferType: 'same_currency',
       destinationAccountId: '',
       exchangeRate: '',
@@ -299,7 +347,7 @@ export default function Movements() {
                           <button
                             key={type}
                             type="button"
-                            onClick={() => setFormData({...formData, type, categoryId: '', clientId: '', supplierId: '', transferType: 'same_currency', destinationAccountId: '', exchangeRate: ''})}
+                            onClick={() => setFormData({...formData, type, categoryId: '', contactId: '', transferType: 'same_currency', destinationAccountId: '', exchangeRate: ''})}
                             className={cn(
                               'flex items-center justify-center gap-2 rounded-lg border-2 p-3 transition-all',
                               formData.type === type 
@@ -469,21 +517,24 @@ export default function Movements() {
                     </div>
                   </div>
 
-                  {/* Row 4: Client/Supplier */}
-                  {formData.type === 'income' && (
+                  {/* Row 4: Contact (Client/Supplier) */}
+                  {formData.type !== 'transfer' && (
                     <div className="space-y-2">
-                      <Label htmlFor="client">Cliente</Label>
+                      <Label htmlFor="contact">
+                        {formData.type === 'income' ? 'Cliente' : 'Proveedor'}
+                        {requiresReference ? ' *' : ''}
+                      </Label>
                       <Select 
-                        value={formData.clientId} 
-                        onValueChange={(v) => setFormData({...formData, clientId: v})}
+                        value={formData.contactId} 
+                        onValueChange={(v) => setFormData({...formData, contactId: v})}
                       >
                         <SelectTrigger>
-                          <SelectValue placeholder="Seleccionar cliente (opcional)" />
+                          <SelectValue placeholder={`Seleccionar ${formData.type === 'income' ? 'cliente' : 'proveedor'}${requiresReference ? '' : ' (opcional)'}`} />
                         </SelectTrigger>
                         <SelectContent>
-                          {mockClients.filter(c => c.isActive).map(client => (
-                            <SelectItem key={client.id} value={client.id}>
-                              {client.name}
+                          {filteredContacts.map(contact => (
+                            <SelectItem key={contact.id} value={contact.id}>
+                              {contact.name}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -491,51 +542,66 @@ export default function Movements() {
                     </div>
                   )}
 
-                  {formData.type === 'expense' && (
-                    <div className="space-y-2">
-                      <Label htmlFor="supplier">Proveedor</Label>
-                      <Select 
-                        value={formData.supplierId} 
-                        onValueChange={(v) => setFormData({...formData, supplierId: v})}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Seleccionar proveedor (opcional)" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {mockSuppliers.filter(s => s.isActive).map(supplier => (
-                            <SelectItem key={supplier.id} value={supplier.id}>
-                              {supplier.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
+                  {/* Row 5: Description or Reference based on category input_mode */}
+                  {formData.type !== 'transfer' && (
+                    <>
+                      {requiresReference ? (
+                        <>
+                          {/* Reference Mode: Show reference field and auto-generated description */}
+                          <div className="space-y-2">
+                            <Label htmlFor="reference">Referencia *</Label>
+                            <Input
+                              id="reference"
+                              placeholder="Número de referencia, SPEI, factura, etc."
+                              value={formData.reference}
+                              onChange={(e) => setFormData({...formData, reference: e.target.value})}
+                              className="input-focus"
+                            />
+                          </div>
+                          {/* Preview of auto-generated description */}
+                          <div className="space-y-2">
+                            <Label className="flex items-center gap-2">
+                              <AlertCircle className="h-4 w-4 text-muted-foreground" />
+                              Descripción (generada automáticamente)
+                            </Label>
+                            <div className="rounded-lg border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
+                              {generatedDescription || 'Selecciona categoría, contacto y referencia...'}
+                            </div>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          {/* Description Mode: Show description field, hide reference */}
+                          <div className="space-y-2">
+                            <Label htmlFor="description">Descripción *</Label>
+                            <Textarea
+                              id="description"
+                              placeholder="Descripción del movimiento..."
+                              value={formData.description}
+                              onChange={(e) => setFormData({...formData, description: e.target.value})}
+                              className="input-focus resize-none"
+                              rows={2}
+                            />
+                          </div>
+                        </>
+                      )}
+                    </>
                   )}
 
-                  {/* Row 5: Description */}
-                  <div className="space-y-2">
-                    <Label htmlFor="description">Descripción *</Label>
-                    <Textarea
-                      id="description"
-                      placeholder="Descripción del movimiento..."
-                      value={formData.description}
-                      onChange={(e) => setFormData({...formData, description: e.target.value})}
-                      className="input-focus resize-none"
-                      rows={2}
-                    />
-                  </div>
-
-                  {/* Row 6: Reference */}
-                  <div className="space-y-2">
-                    <Label htmlFor="reference">Referencia</Label>
-                    <Input
-                      id="reference"
-                      placeholder="Número de referencia, SPEI, etc."
-                      value={formData.reference}
-                      onChange={(e) => setFormData({...formData, reference: e.target.value})}
-                      className="input-focus"
-                    />
-                  </div>
+                  {/* Description for transfers */}
+                  {formData.type === 'transfer' && (
+                    <div className="space-y-2">
+                      <Label htmlFor="description">Descripción</Label>
+                      <Textarea
+                        id="description"
+                        placeholder="Descripción del traspaso (opcional)..."
+                        value={formData.description}
+                        onChange={(e) => setFormData({...formData, description: e.target.value})}
+                        className="input-focus resize-none"
+                        rows={2}
+                      />
+                    </div>
+                  )}
                 </div>
                 <DialogFooter>
                   <Button type="button" variant="outline" onClick={() => setIsDialogOpen(false)}>

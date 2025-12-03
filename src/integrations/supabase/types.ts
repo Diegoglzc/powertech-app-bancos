@@ -328,6 +328,139 @@ export type Database = {
         }
         Relationships: []
       }
+      recurring_charge_instances: {
+        Row: {
+          actual_amount: number | null
+          created_at: string
+          due_date: string
+          expected_amount: number
+          id: string
+          movement_id: string | null
+          notes: string | null
+          paid_date: string | null
+          recurring_charge_id: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          actual_amount?: number | null
+          created_at?: string
+          due_date: string
+          expected_amount: number
+          id?: string
+          movement_id?: string | null
+          notes?: string | null
+          paid_date?: string | null
+          recurring_charge_id: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          actual_amount?: number | null
+          created_at?: string
+          due_date?: string
+          expected_amount?: number
+          id?: string
+          movement_id?: string | null
+          notes?: string | null
+          paid_date?: string | null
+          recurring_charge_id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recurring_charge_instances_movement_id_fkey"
+            columns: ["movement_id"]
+            isOneToOne: false
+            referencedRelation: "bank_movements"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recurring_charge_instances_recurring_charge_id_fkey"
+            columns: ["recurring_charge_id"]
+            isOneToOne: false
+            referencedRelation: "recurring_charges"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      recurring_charges: {
+        Row: {
+          account_id: string
+          amount: number
+          category_id: string | null
+          contact_id: string
+          created_at: string
+          currency: Database["public"]["Enums"]["currency_type"]
+          description: string
+          end_date: string | null
+          id: string
+          is_active: boolean
+          is_automatic: boolean
+          payment_day: number
+          periodicity: string
+          start_date: string
+          updated_at: string
+        }
+        Insert: {
+          account_id: string
+          amount: number
+          category_id?: string | null
+          contact_id: string
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency_type"]
+          description: string
+          end_date?: string | null
+          id?: string
+          is_active?: boolean
+          is_automatic?: boolean
+          payment_day: number
+          periodicity: string
+          start_date: string
+          updated_at?: string
+        }
+        Update: {
+          account_id?: string
+          amount?: number
+          category_id?: string | null
+          contact_id?: string
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency_type"]
+          description?: string
+          end_date?: string | null
+          id?: string
+          is_active?: boolean
+          is_automatic?: boolean
+          payment_day?: number
+          periodicity?: string
+          start_date?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recurring_charges_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "bank_accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recurring_charges_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "movement_categories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recurring_charges_contact_id_fkey"
+            columns: ["contact_id"]
+            isOneToOne: false
+            referencedRelation: "contacts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       user_roles: {
         Row: {
           id: string

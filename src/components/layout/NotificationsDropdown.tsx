@@ -1,0 +1,169 @@
+import { Bell, AlertCircle, CalendarClock, Check } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Badge } from '@/components/ui/badge';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { usePendingPayments, useUpdateChargeInstance } from '@/hooks/useRecurringCharges';
+import { formatCurrency, Currency, formatDate } from '@/types';
+import { useNavigate } from 'react-router-dom';
+
+export function NotificationsDropdown() {
+  const { data: pendingPayments = [] } = usePendingPayments();
+  const updateInstance = useUpdateChargeInstance();
+  const navigate = useNavigate();
+
+  const today = new Date().toISOString().split('T')[0];
+  
+  const overduePayments = pendingPayments.filter(p => p.status === 'overdue' || p.due_date < today);
+  const upcomingPayments = pendingPayments.filter(p => p.status === 'pending' && p.due_date >= today);
+  
+  const totalNotifications = pendingPayments.length;
+
+  const handleMarkAsPaid = async (instanceId: string, amount: number) => {
+    await updateInstance.mutateAsync({
+      id: instanceId,
+      status: 'paid',
+      actual_amount: amount,
+      paid_date: today,
+    });
+  };
+
+  const getDaysUntil = (dueDate: string) => {
+    const due = new Date(dueDate);
+    const now = new Date();
+    const diffTime = due.getTime() - now.getTime();
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    return diffDays;
+  };
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" className="relative">
+          <Bell className="h-5 w-5" />
+          {totalNotifications > 0 && (
+            <Badge 
+              className="absolute -top-1 -right-1 h-5 w-5 flex items-center justify-center p-0 text-xs"
+              variant={overduePayments.length > 0 ? 'destructive' : 'default'}
+            >
+              {totalNotifications > 9 ? '9+' : totalNotifications}
+            </Badge>
+          )}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-96">
+        <div className="p-3 border-b">
+          <h3 className="font-semibold">Notificaciones</h3>
+          <p className="text-sm text-muted-foreground">Pagos por vencer y vencidos</p>
+        </div>
+        
+        <ScrollArea className="h-[400px]">
+          {totalNotifications === 0 ? (
+            <div className="p-8 text-center text-muted-foreground">
+              <CalendarClock className="h-12 w-12 mx-auto mb-2 opacity-50" />
+              <p>No tienes pagos pendientes</p>
+            </div>
+          ) : (
+            <div className="p-2">
+              {overduePayments.length > 0 && (
+                <div className="mb-4">
+                  <h4 className="text-sm font-medium text-destructive flex items-center gap-2 px-2 mb-2">
+                    <AlertCircle className="h-4 w-4" />
+                    Pagos Vencidos ({overduePayments.length})
+                  </h4>
+                  {overduePayments.map((payment) => {
+                    const charge = payment.recurring_charge;
+                    const currency = (charge?.currency || 'MXN') as Currency;
+                    return (
+                      <div
+                        key={payment.id}
+                        className="p-3 mb-2 rounded-lg bg-destructive/10 border border-destructive/20"
+                      >
+                        <div className="flex justify-between items-start">
+                          <div className="flex-1">
+                            <p className="font-medium text-sm">{charge?.description}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {charge?.contact?.name} • Venció {formatDate(new Date(payment.due_date))}
+                            </p>
+                            <p className="text-sm font-semibold mt-1">
+                              {formatCurrency(payment.expected_amount, currency)}
+                            </p>
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleMarkAsPaid(payment.id, payment.expected_amount)}
+                            disabled={updateInstance.isPending}
+                          >
+                            <Check className="h-3 w-3 mr-1" />
+                            Pagado
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {upcomingPayments.length > 0 && (
+                <div>
+                  <h4 className="text-sm font-medium text-muted-foreground flex items-center gap-2 px-2 mb-2">
+                    <CalendarClock className="h-4 w-4" />
+                    Próximos Pagos ({upcomingPayments.length})
+                  </h4>
+                  {upcomingPayments.map((payment) => {
+                    const charge = payment.recurring_charge;
+                    const currency = (charge?.currency || 'MXN') as Currency;
+                    const daysUntil = getDaysUntil(payment.due_date);
+                    return (
+                      <div
+                        key={payment.id}
+                        className="p-3 mb-2 rounded-lg bg-muted/50 border"
+                      >
+                        <div className="flex justify-between items-start">
+                          <div className="flex-1">
+                            <p className="font-medium text-sm">{charge?.description}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {charge?.contact?.name} • Vence {formatDate(new Date(payment.due_date))}
+                            </p>
+                            <div className="flex items-center gap-2 mt-1">
+                              <p className="text-sm font-semibold">
+                                {formatCurrency(payment.expected_amount, currency)}
+                              </p>
+                              <Badge variant={daysUntil <= 3 ? 'destructive' : 'secondary'} className="text-xs">
+                                {daysUntil === 0 ? 'Hoy' : daysUntil === 1 ? 'Mañana' : `${daysUntil} días`}
+                              </Badge>
+                            </div>
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleMarkAsPaid(payment.id, payment.expected_amount)}
+                            disabled={updateInstance.isPending}
+                          >
+                            <Check className="h-3 w-3 mr-1" />
+                            Pagado
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </ScrollArea>
+
+        <div className="p-2 border-t">
+          <Button 
+            variant="ghost" 
+            className="w-full" 
+            onClick={() => navigate('/cargos-recurrentes')}
+          >
+            Ver todos los cargos recurrentes
+          </Button>
+        </div>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

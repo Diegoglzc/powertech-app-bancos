@@ -1,6 +1,5 @@
 import { NavLink, useLocation } from 'react-router-dom';
-import { LayoutDashboard, ArrowLeftRight, Building2, Tags, Users, TrendingUp, FileText, Settings, LogOut } from 'lucide-react';
-import logo from '@/assets/logo-power-tech-dark.png';
+import { LayoutDashboard, ArrowLeftRight, Building2, Tags, Users, TrendingUp, FileText, CalendarClock, LogOut } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
@@ -27,6 +26,10 @@ const navigation = [{
   name: 'Clientes y Proveedores',
   href: '/contactos',
   icon: Users
+}, {
+  name: 'Cargos Recurrentes',
+  href: '/cargos-recurrentes',
+  icon: CalendarClock
 }];
 const adminNavigation = [{
   name: 'Flujo de Efectivo',

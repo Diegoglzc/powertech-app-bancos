@@ -94,6 +94,10 @@ export default function Banks() {
   const [deleteAccountId, setDeleteAccountId] = useState<string | null>(null);
   const [deleteBankId, setDeleteBankId] = useState<string | null>(null);
   
+  // Filter states
+  const [filterAccountType, setFilterAccountType] = useState<AccountType | 'all'>('all');
+  const [filterBankId, setFilterBankId] = useState<string | 'all'>('all');
+  
   // Form states
   const [bankForm, setBankForm] = useState({ name: '' });
   const [editBankForm, setEditBankForm] = useState({ id: '', name: '' });
@@ -123,6 +127,21 @@ export default function Banks() {
   const updateAccount = useUpdateBankAccount();
   const toggleAccountStatus = useToggleAccountStatus();
   const deleteAccount = useDeleteBankAccount();
+
+  // Stats calculations
+  const accountsByType = {
+    checking: accounts.filter(a => a.account_type === 'checking').length,
+    savings: accounts.filter(a => a.account_type === 'savings').length,
+    credit: accounts.filter(a => a.account_type === 'credit').length,
+    investment: accounts.filter(a => a.account_type === 'investment').length,
+  };
+
+  // Filter accounts based on selected filters
+  const filteredAccounts = accounts.filter(account => {
+    const matchesType = filterAccountType === 'all' || account.account_type === filterAccountType;
+    const matchesBank = filterBankId === 'all' || account.bank_id === filterBankId;
+    return matchesType && matchesBank;
+  });
 
   // Helper to check if account has movements (simplified - check in accounts array)
   const getAccountMovementStatus = (accountId: string) => {
@@ -578,6 +597,94 @@ export default function Banks() {
         </AlertDialog>
 
         <TabsContent value="accounts" className="space-y-4">
+          {/* Stats - Clickable filters by account type */}
+          <div className="grid gap-4 md:grid-cols-4 mb-6">
+            <button
+              onClick={() => setFilterAccountType(filterAccountType === 'checking' ? 'all' : 'checking')}
+              className={cn(
+                "stat-card border-primary/20 bg-primary/5 text-left transition-all hover:scale-[1.02] hover:shadow-md",
+                filterAccountType === 'checking' && "ring-2 ring-primary ring-offset-2"
+              )}
+            >
+              <div className="flex items-center gap-3">
+                <CreditCard className="h-8 w-8 text-primary" />
+                <div>
+                  <p className="text-2xl font-bold">{accountsByType.checking}</p>
+                  <p className="text-sm text-muted-foreground">Cuentas de Cheques</p>
+                </div>
+              </div>
+            </button>
+            <button
+              onClick={() => setFilterAccountType(filterAccountType === 'savings' ? 'all' : 'savings')}
+              className={cn(
+                "stat-card border-success/20 bg-success/5 text-left transition-all hover:scale-[1.02] hover:shadow-md",
+                filterAccountType === 'savings' && "ring-2 ring-success ring-offset-2"
+              )}
+            >
+              <div className="flex items-center gap-3">
+                <PiggyBank className="h-8 w-8 text-success" />
+                <div>
+                  <p className="text-2xl font-bold">{accountsByType.savings}</p>
+                  <p className="text-sm text-muted-foreground">Cuentas de Ahorro</p>
+                </div>
+              </div>
+            </button>
+            <button
+              onClick={() => setFilterAccountType(filterAccountType === 'credit' ? 'all' : 'credit')}
+              className={cn(
+                "stat-card border-destructive/20 bg-destructive/5 text-left transition-all hover:scale-[1.02] hover:shadow-md",
+                filterAccountType === 'credit' && "ring-2 ring-destructive ring-offset-2"
+              )}
+            >
+              <div className="flex items-center gap-3">
+                <CreditCard className="h-8 w-8 text-destructive" />
+                <div>
+                  <p className="text-2xl font-bold">{accountsByType.credit}</p>
+                  <p className="text-sm text-muted-foreground">Tarjetas de Crédito</p>
+                </div>
+              </div>
+            </button>
+            <button
+              onClick={() => setFilterAccountType(filterAccountType === 'investment' ? 'all' : 'investment')}
+              className={cn(
+                "stat-card border-secondary/20 bg-secondary/5 text-left transition-all hover:scale-[1.02] hover:shadow-md",
+                filterAccountType === 'investment' && "ring-2 ring-secondary ring-offset-2"
+              )}
+            >
+              <div className="flex items-center gap-3">
+                <TrendingUp className="h-8 w-8 text-secondary" />
+                <div>
+                  <p className="text-2xl font-bold">{accountsByType.investment}</p>
+                  <p className="text-sm text-muted-foreground">Inversiones</p>
+                </div>
+              </div>
+            </button>
+          </div>
+
+          {/* Bank filter buttons */}
+          {banks.length > 0 && (
+            <div className="flex flex-wrap gap-2 mb-4">
+              <Button
+                variant={filterBankId === 'all' ? 'default' : 'outline'}
+                size="sm"
+                onClick={() => setFilterBankId('all')}
+              >
+                Todos los bancos
+              </Button>
+              {banks.map(bank => (
+                <Button
+                  key={bank.id}
+                  variant={filterBankId === bank.id ? 'default' : 'outline'}
+                  size="sm"
+                  onClick={() => setFilterBankId(filterBankId === bank.id ? 'all' : bank.id)}
+                >
+                  <Building2 className="h-4 w-4 mr-1" />
+                  {bank.name}
+                </Button>
+              ))}
+            </div>
+          )}
+
           {isLoading ? (
             <div className="flex items-center justify-center py-12">
               <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
@@ -586,9 +693,13 @@ export default function Banks() {
             <div className="text-center py-12 text-muted-foreground">
               No hay cuentas registradas. Crea una nueva cuenta para comenzar.
             </div>
+          ) : filteredAccounts.length === 0 ? (
+            <div className="text-center py-12 text-muted-foreground">
+              No hay cuentas que coincidan con los filtros seleccionados.
+            </div>
           ) : (
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {accounts.map((account) => {
+              {filteredAccounts.map((account) => {
                 const Icon = accountTypeIcons[account.account_type];
                 const isNegative = account.current_balance < 0;
                 const bankName = account.banks?.name || 'Sin banco';
@@ -697,6 +808,37 @@ export default function Banks() {
         </TabsContent>
 
         <TabsContent value="banks" className="space-y-4">
+          {/* Stats for Banks */}
+          <div className="grid gap-4 md:grid-cols-3 mb-6">
+            <div className="stat-card border-secondary/20 bg-secondary/5">
+              <div className="flex items-center gap-3">
+                <Building2 className="h-8 w-8 text-secondary" />
+                <div>
+                  <p className="text-2xl font-bold">{banks.length}</p>
+                  <p className="text-sm text-muted-foreground">Bancos Registrados</p>
+                </div>
+              </div>
+            </div>
+            <div className="stat-card border-primary/20 bg-primary/5">
+              <div className="flex items-center gap-3">
+                <CreditCard className="h-8 w-8 text-primary" />
+                <div>
+                  <p className="text-2xl font-bold">{accounts.length}</p>
+                  <p className="text-sm text-muted-foreground">Cuentas Totales</p>
+                </div>
+              </div>
+            </div>
+            <div className="stat-card border-success/20 bg-success/5">
+              <div className="flex items-center gap-3">
+                <TrendingUp className="h-8 w-8 text-success" />
+                <div>
+                  <p className="text-2xl font-bold">{accounts.filter(a => a.is_active).length}</p>
+                  <p className="text-sm text-muted-foreground">Cuentas Activas</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
           {banksLoading ? (
             <div className="flex items-center justify-center py-12">
               <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />

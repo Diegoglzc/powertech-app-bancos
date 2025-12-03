@@ -22,6 +22,23 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
   Table,
   TableBody,
   TableCell,
@@ -31,7 +48,10 @@ import {
 } from '@/components/ui/table';
 import { 
   Plus, 
+  MoreHorizontal,
   Edit,
+  Power,
+  Trash2,
   ArrowDownLeft,
   ArrowUpRight,
   ArrowLeftRight,
@@ -41,10 +61,18 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
-import { useCategories, useCreateCategory } from '@/hooks/useCategories';
+import { 
+  useCategories, 
+  useCreateCategory, 
+  useUpdateCategory,
+  useToggleCategoryStatus,
+  useDeleteCategory,
+  useCategoryHasMovements
+} from '@/hooks/useCategories';
 import type { Database } from '@/integrations/supabase/types';
 
 type MovementType = Database['public']['Enums']['movement_type'];
+type Category = Database['public']['Tables']['movement_categories']['Row'];
 
 const typeConfig = {
   income: { icon: ArrowDownLeft, label: 'Ingreso', badgeClass: 'badge-income' },
@@ -54,6 +82,9 @@ const typeConfig = {
 
 export default function Categories() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [selectedCategory, setSelectedCategory] = useState<Category | null>(null);
   const [filterType, setFilterType] = useState<string>('all');
   
   const [formData, setFormData] = useState({
@@ -62,8 +93,17 @@ export default function Categories() {
     description: '',
   });
 
+  const [editFormData, setEditFormData] = useState({
+    name: '',
+    description: '',
+  });
+
   const { data: categories = [], isLoading } = useCategories();
   const createCategory = useCreateCategory();
+  const updateCategory = useUpdateCategory();
+  const toggleStatus = useToggleCategoryStatus();
+  const deleteCategory = useDeleteCategory();
+  const { data: hasMovements } = useCategoryHasMovements(selectedCategory?.id || null);
 
   const filteredCategories = categories.filter(c => 
     filterType === 'all' || c.type === filterType
@@ -84,6 +124,52 @@ export default function Categories() {
     
     setIsDialogOpen(false);
     setFormData({ name: '', type: 'expense', description: '' });
+  };
+
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCategory || !editFormData.name.trim()) {
+      toast.error('El nombre es requerido');
+      return;
+    }
+    
+    await updateCategory.mutateAsync({
+      id: selectedCategory.id,
+      name: editFormData.name,
+      description: editFormData.description || null,
+    });
+    
+    setIsEditDialogOpen(false);
+    setSelectedCategory(null);
+  };
+
+  const handleToggleStatus = async (category: Category) => {
+    await toggleStatus.mutateAsync({
+      id: category.id,
+      isActive: !category.is_active,
+    });
+  };
+
+  const handleDelete = async () => {
+    if (!selectedCategory) return;
+    
+    await deleteCategory.mutateAsync(selectedCategory.id);
+    setIsDeleteDialogOpen(false);
+    setSelectedCategory(null);
+  };
+
+  const openEditDialog = (category: Category) => {
+    setSelectedCategory(category);
+    setEditFormData({
+      name: category.name,
+      description: category.description || '',
+    });
+    setIsEditDialogOpen(true);
+  };
+
+  const openDeleteDialog = (category: Category) => {
+    setSelectedCategory(category);
+    setIsDeleteDialogOpen(true);
   };
 
   const incomeCount = categories.filter(c => c.type === 'income').length;
@@ -277,9 +363,31 @@ export default function Categories() {
                       )}
                     </TableCell>
                     <TableCell>
-                      <Button variant="ghost" size="icon" className="h-8 w-8">
-                        <Edit className="h-4 w-4" />
-                      </Button>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" size="icon" className="h-8 w-8">
+                            <MoreHorizontal className="h-4 w-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem onClick={() => openEditDialog(category)}>
+                            <Edit className="h-4 w-4 mr-2" />
+                            Editar
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => handleToggleStatus(category)}>
+                            <Power className="h-4 w-4 mr-2" />
+                            {category.is_active ? 'Desactivar' : 'Activar'}
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem 
+                            onClick={() => openDeleteDialog(category)}
+                            className="text-destructive focus:text-destructive"
+                          >
+                            <Trash2 className="h-4 w-4 mr-2" />
+                            Eliminar
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </TableCell>
                   </TableRow>
                 );
@@ -288,6 +396,112 @@ export default function Categories() {
           </Table>
         )}
       </div>
+
+      {/* Edit Dialog */}
+      <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Editar Categoría</DialogTitle>
+            <DialogDescription>
+              Modifique los datos de la categoría
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleEditSubmit}>
+            <div className="space-y-4 py-4">
+              <div className="space-y-2">
+                <Label>Nombre *</Label>
+                <Input
+                  placeholder="Nombre de la categoría..."
+                  value={editFormData.name}
+                  onChange={(e) => setEditFormData({...editFormData, name: e.target.value})}
+                  className="input-focus"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Tipo de Movimiento</Label>
+                <div className="flex items-center gap-2 p-3 rounded-lg bg-muted/50">
+                  {selectedCategory && (
+                    <>
+                      {(() => {
+                        const config = typeConfig[selectedCategory.type];
+                        const Icon = config.icon;
+                        return (
+                          <>
+                            <Icon className={cn('h-4 w-4', 
+                              selectedCategory.type === 'income' && 'text-success',
+                              selectedCategory.type === 'expense' && 'text-destructive',
+                              selectedCategory.type === 'transfer' && 'text-secondary'
+                            )} />
+                            <span className="text-sm font-medium">{config.label}</span>
+                          </>
+                        );
+                      })()}
+                    </>
+                  )}
+                  <span className="text-xs text-muted-foreground ml-auto">(No editable)</span>
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label>Descripción</Label>
+                <Textarea
+                  placeholder="Descripción opcional de la categoría..."
+                  value={editFormData.description}
+                  onChange={(e) => setEditFormData({...editFormData, description: e.target.value})}
+                  className="input-focus resize-none"
+                  rows={2}
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setIsEditDialogOpen(false)}>
+                Cancelar
+              </Button>
+              <Button 
+                type="submit" 
+                className="bg-primary text-primary-foreground hover:bg-primary/90"
+                disabled={updateCategory.isPending}
+              >
+                {updateCategory.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                Guardar Cambios
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Confirmation Dialog */}
+      <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Eliminar categoría?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {hasMovements ? (
+                <span className="text-destructive">
+                  Esta categoría tiene movimientos o entradas de flujo de efectivo asociadas y no puede ser eliminada. 
+                  Puede desactivarla en su lugar.
+                </span>
+              ) : (
+                <>
+                  Esta acción no se puede deshacer. Se eliminará permanentemente la categoría{' '}
+                  <strong>{selectedCategory?.name}</strong>.
+                </>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            {!hasMovements && (
+              <AlertDialogAction
+                onClick={handleDelete}
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              >
+                {deleteCategory.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                Eliminar
+              </AlertDialogAction>
+            )}
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </MainLayout>
   );
 }

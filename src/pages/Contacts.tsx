@@ -14,6 +14,23 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
   Tabs,
   TabsContent,
   TabsList,
@@ -30,21 +47,35 @@ import {
 import { 
   Plus, 
   Search,
+  MoreHorizontal,
   Edit,
+  Power,
+  Trash2,
   Users,
   Truck,
   Mail,
   Phone,
-  CheckCircle,
-  XCircle
+  Loader2
 } from 'lucide-react';
-import { cn } from '@/lib/utils';
-import { mockClients, mockSuppliers } from '@/data/mockData';
 import { toast } from 'sonner';
+import {
+  useContacts,
+  useCreateContact,
+  useUpdateContact,
+  useToggleContactStatus,
+  useDeleteContact,
+  useContactHasMovements
+} from '@/hooks/useContacts';
+import type { Database } from '@/integrations/supabase/types';
+
+type Contact = Database['public']['Tables']['contacts']['Row'];
 
 export default function Contacts() {
   const [isClientDialogOpen, setIsClientDialogOpen] = useState(false);
   const [isSupplierDialogOpen, setIsSupplierDialogOpen] = useState(false);
+  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   
   const [clientForm, setClientForm] = useState({
@@ -52,7 +83,6 @@ export default function Contacts() {
     rfc: '',
     email: '',
     phone: '',
-    address: '',
   });
 
   const [supplierForm, setSupplierForm] = useState({
@@ -60,34 +90,181 @@ export default function Contacts() {
     rfc: '',
     email: '',
     phone: '',
-    address: '',
   });
 
-  const filteredClients = mockClients.filter(c => 
+  const [editForm, setEditForm] = useState({
+    name: '',
+    rfc: '',
+    email: '',
+    phone: '',
+  });
+
+  const { data: contacts = [], isLoading } = useContacts();
+  const createContact = useCreateContact();
+  const updateContact = useUpdateContact();
+  const toggleStatus = useToggleContactStatus();
+  const deleteContact = useDeleteContact();
+  const { data: hasMovements } = useContactHasMovements(selectedContact?.id || null);
+
+  const clients = contacts.filter(c => c.type === 'client');
+  const suppliers = contacts.filter(c => c.type === 'supplier');
+
+  const filteredClients = clients.filter(c => 
     c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
     c.rfc?.toLowerCase().includes(searchQuery.toLowerCase()) ||
     c.email?.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  const filteredSuppliers = mockSuppliers.filter(s => 
+  const filteredSuppliers = suppliers.filter(s => 
     s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
     s.rfc?.toLowerCase().includes(searchQuery.toLowerCase()) ||
     s.email?.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  const handleClientSubmit = (e: React.FormEvent) => {
+  const handleClientSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    toast.success('Cliente registrado correctamente');
+    if (!clientForm.name.trim()) {
+      toast.error('El nombre es requerido');
+      return;
+    }
+    
+    await createContact.mutateAsync({
+      name: clientForm.name,
+      type: 'client',
+      rfc: clientForm.rfc || null,
+      email: clientForm.email || null,
+      phone: clientForm.phone || null,
+    });
+    
     setIsClientDialogOpen(false);
-    setClientForm({ name: '', rfc: '', email: '', phone: '', address: '' });
+    setClientForm({ name: '', rfc: '', email: '', phone: '' });
   };
 
-  const handleSupplierSubmit = (e: React.FormEvent) => {
+  const handleSupplierSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    toast.success('Proveedor registrado correctamente');
+    if (!supplierForm.name.trim()) {
+      toast.error('El nombre es requerido');
+      return;
+    }
+    
+    await createContact.mutateAsync({
+      name: supplierForm.name,
+      type: 'supplier',
+      rfc: supplierForm.rfc || null,
+      email: supplierForm.email || null,
+      phone: supplierForm.phone || null,
+    });
+    
     setIsSupplierDialogOpen(false);
-    setSupplierForm({ name: '', rfc: '', email: '', phone: '', address: '' });
+    setSupplierForm({ name: '', rfc: '', email: '', phone: '' });
   };
+
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedContact || !editForm.name.trim()) {
+      toast.error('El nombre es requerido');
+      return;
+    }
+    
+    await updateContact.mutateAsync({
+      id: selectedContact.id,
+      name: editForm.name,
+      rfc: editForm.rfc || null,
+      email: editForm.email || null,
+      phone: editForm.phone || null,
+    });
+    
+    setIsEditDialogOpen(false);
+    setSelectedContact(null);
+  };
+
+  const handleToggleStatus = async (contact: Contact) => {
+    await toggleStatus.mutateAsync({
+      id: contact.id,
+      isActive: !contact.is_active,
+    });
+  };
+
+  const handleDelete = async () => {
+    if (!selectedContact) return;
+    
+    await deleteContact.mutateAsync(selectedContact.id);
+    setIsDeleteDialogOpen(false);
+    setSelectedContact(null);
+  };
+
+  const openEditDialog = (contact: Contact) => {
+    setSelectedContact(contact);
+    setEditForm({
+      name: contact.name,
+      rfc: contact.rfc || '',
+      email: contact.email || '',
+      phone: contact.phone || '',
+    });
+    setIsEditDialogOpen(true);
+  };
+
+  const openDeleteDialog = (contact: Contact) => {
+    setSelectedContact(contact);
+    setIsDeleteDialogOpen(true);
+  };
+
+  const renderContactRow = (contact: Contact) => (
+    <TableRow key={contact.id} className="table-row-hover">
+      <TableCell className="font-medium">{contact.name}</TableCell>
+      <TableCell className="font-mono text-sm">{contact.rfc || '-'}</TableCell>
+      <TableCell>
+        <div className="space-y-1">
+          {contact.email && (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Mail className="h-3 w-3" />
+              {contact.email}
+            </div>
+          )}
+          {contact.phone && (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Phone className="h-3 w-3" />
+              {contact.phone}
+            </div>
+          )}
+        </div>
+      </TableCell>
+      <TableCell className="text-center">
+        {contact.is_active ? (
+          <Badge className="bg-success/10 text-success border-success/20">Activo</Badge>
+        ) : (
+          <Badge variant="secondary">Inactivo</Badge>
+        )}
+      </TableCell>
+      <TableCell>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" className="h-8 w-8">
+              <MoreHorizontal className="h-4 w-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={() => openEditDialog(contact)}>
+              <Edit className="h-4 w-4 mr-2" />
+              Editar
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => handleToggleStatus(contact)}>
+              <Power className="h-4 w-4 mr-2" />
+              {contact.is_active ? 'Desactivar' : 'Activar'}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem 
+              onClick={() => openDeleteDialog(contact)}
+              className="text-destructive focus:text-destructive"
+            >
+              <Trash2 className="h-4 w-4 mr-2" />
+              Eliminar
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </TableCell>
+    </TableRow>
+  );
 
   return (
     <MainLayout title="Clientes y Proveedores" subtitle="Directorio de contactos comerciales">
@@ -96,11 +273,11 @@ export default function Contacts() {
           <TabsList>
             <TabsTrigger value="clients" className="gap-2">
               <Users className="h-4 w-4" />
-              Clientes
+              Clientes ({clients.length})
             </TabsTrigger>
             <TabsTrigger value="suppliers" className="gap-2">
               <Truck className="h-4 w-4" />
-              Proveedores
+              Proveedores ({suppliers.length})
             </TabsTrigger>
           </TabsList>
           
@@ -171,21 +348,17 @@ export default function Contacts() {
                         />
                       </div>
                     </div>
-                    <div className="space-y-2">
-                      <Label>Dirección</Label>
-                      <Input
-                        placeholder="Dirección del cliente..."
-                        value={clientForm.address}
-                        onChange={(e) => setClientForm({...clientForm, address: e.target.value})}
-                        className="input-focus"
-                      />
-                    </div>
                   </div>
                   <DialogFooter>
                     <Button type="button" variant="outline" onClick={() => setIsClientDialogOpen(false)}>
                       Cancelar
                     </Button>
-                    <Button type="submit" className="bg-primary text-primary-foreground hover:bg-primary/90">
+                    <Button 
+                      type="submit" 
+                      className="bg-primary text-primary-foreground hover:bg-primary/90"
+                      disabled={createContact.isPending}
+                    >
+                      {createContact.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                       Guardar Cliente
                     </Button>
                   </DialogFooter>
@@ -249,21 +422,17 @@ export default function Contacts() {
                         />
                       </div>
                     </div>
-                    <div className="space-y-2">
-                      <Label>Dirección</Label>
-                      <Input
-                        placeholder="Dirección del proveedor..."
-                        value={supplierForm.address}
-                        onChange={(e) => setSupplierForm({...supplierForm, address: e.target.value})}
-                        className="input-focus"
-                      />
-                    </div>
                   </div>
                   <DialogFooter>
                     <Button type="button" variant="outline" onClick={() => setIsSupplierDialogOpen(false)}>
                       Cancelar
                     </Button>
-                    <Button type="submit" className="bg-primary text-primary-foreground hover:bg-primary/90">
+                    <Button 
+                      type="submit" 
+                      className="bg-primary text-primary-foreground hover:bg-primary/90"
+                      disabled={createContact.isPending}
+                    >
+                      {createContact.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                       Guardar Proveedor
                     </Button>
                   </DialogFooter>
@@ -275,54 +444,27 @@ export default function Contacts() {
 
         <TabsContent value="clients">
           <div className="rounded-xl border border-border bg-card overflow-hidden">
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-muted/50">
-                  <TableHead>Nombre</TableHead>
-                  <TableHead>RFC</TableHead>
-                  <TableHead>Contacto</TableHead>
-                  <TableHead className="text-center">Estado</TableHead>
-                  <TableHead className="w-[80px]"></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredClients.map((client) => (
-                  <TableRow key={client.id} className="table-row-hover">
-                    <TableCell className="font-medium">{client.name}</TableCell>
-                    <TableCell className="font-mono text-sm">{client.rfc || '-'}</TableCell>
-                    <TableCell>
-                      <div className="space-y-1">
-                        {client.email && (
-                          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                            <Mail className="h-3 w-3" />
-                            {client.email}
-                          </div>
-                        )}
-                        {client.phone && (
-                          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                            <Phone className="h-3 w-3" />
-                            {client.phone}
-                          </div>
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-center">
-                      {client.isActive ? (
-                        <Badge className="bg-success/10 text-success border-success/20">Activo</Badge>
-                      ) : (
-                        <Badge variant="secondary">Inactivo</Badge>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <Button variant="ghost" size="icon" className="h-8 w-8">
-                        <Edit className="h-4 w-4" />
-                      </Button>
-                    </TableCell>
+            {isLoading ? (
+              <div className="flex items-center justify-center py-12">
+                <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+              </div>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow className="bg-muted/50">
+                    <TableHead>Nombre</TableHead>
+                    <TableHead>RFC</TableHead>
+                    <TableHead>Contacto</TableHead>
+                    <TableHead className="text-center">Estado</TableHead>
+                    <TableHead className="w-[80px]"></TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            {filteredClients.length === 0 && (
+                </TableHeader>
+                <TableBody>
+                  {filteredClients.map(renderContactRow)}
+                </TableBody>
+              </Table>
+            )}
+            {!isLoading && filteredClients.length === 0 && (
               <div className="p-8 text-center">
                 <Users className="h-12 w-12 text-muted-foreground/50 mx-auto mb-3" />
                 <p className="text-muted-foreground">No se encontraron clientes</p>
@@ -333,54 +475,27 @@ export default function Contacts() {
 
         <TabsContent value="suppliers">
           <div className="rounded-xl border border-border bg-card overflow-hidden">
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-muted/50">
-                  <TableHead>Nombre</TableHead>
-                  <TableHead>RFC</TableHead>
-                  <TableHead>Contacto</TableHead>
-                  <TableHead className="text-center">Estado</TableHead>
-                  <TableHead className="w-[80px]"></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredSuppliers.map((supplier) => (
-                  <TableRow key={supplier.id} className="table-row-hover">
-                    <TableCell className="font-medium">{supplier.name}</TableCell>
-                    <TableCell className="font-mono text-sm">{supplier.rfc || '-'}</TableCell>
-                    <TableCell>
-                      <div className="space-y-1">
-                        {supplier.email && (
-                          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                            <Mail className="h-3 w-3" />
-                            {supplier.email}
-                          </div>
-                        )}
-                        {supplier.phone && (
-                          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                            <Phone className="h-3 w-3" />
-                            {supplier.phone}
-                          </div>
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-center">
-                      {supplier.isActive ? (
-                        <Badge className="bg-success/10 text-success border-success/20">Activo</Badge>
-                      ) : (
-                        <Badge variant="secondary">Inactivo</Badge>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <Button variant="ghost" size="icon" className="h-8 w-8">
-                        <Edit className="h-4 w-4" />
-                      </Button>
-                    </TableCell>
+            {isLoading ? (
+              <div className="flex items-center justify-center py-12">
+                <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+              </div>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow className="bg-muted/50">
+                    <TableHead>Nombre</TableHead>
+                    <TableHead>RFC</TableHead>
+                    <TableHead>Contacto</TableHead>
+                    <TableHead className="text-center">Estado</TableHead>
+                    <TableHead className="w-[80px]"></TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            {filteredSuppliers.length === 0 && (
+                </TableHeader>
+                <TableBody>
+                  {filteredSuppliers.map(renderContactRow)}
+                </TableBody>
+              </Table>
+            )}
+            {!isLoading && filteredSuppliers.length === 0 && (
               <div className="p-8 text-center">
                 <Truck className="h-12 w-12 text-muted-foreground/50 mx-auto mb-3" />
                 <p className="text-muted-foreground">No se encontraron proveedores</p>
@@ -389,6 +504,113 @@ export default function Contacts() {
           </div>
         </TabsContent>
       </Tabs>
+
+      {/* Edit Dialog */}
+      <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              Editar {selectedContact?.type === 'client' ? 'Cliente' : 'Proveedor'}
+            </DialogTitle>
+            <DialogDescription>
+              Modifique los datos del contacto
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleEditSubmit}>
+            <div className="space-y-4 py-4">
+              <div className="space-y-2">
+                <Label>Nombre / Razón Social *</Label>
+                <Input
+                  placeholder="Nombre..."
+                  value={editForm.name}
+                  onChange={(e) => setEditForm({...editForm, name: e.target.value})}
+                  className="input-focus"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>RFC</Label>
+                <Input
+                  placeholder="RFC..."
+                  value={editForm.rfc}
+                  onChange={(e) => setEditForm({...editForm, rfc: e.target.value.toUpperCase()})}
+                  className="input-focus"
+                  maxLength={13}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label>Email</Label>
+                  <Input
+                    type="email"
+                    placeholder="correo@ejemplo.com"
+                    value={editForm.email}
+                    onChange={(e) => setEditForm({...editForm, email: e.target.value})}
+                    className="input-focus"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Teléfono</Label>
+                  <Input
+                    placeholder="00 0000 0000"
+                    value={editForm.phone}
+                    onChange={(e) => setEditForm({...editForm, phone: e.target.value})}
+                    className="input-focus"
+                  />
+                </div>
+              </div>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setIsEditDialogOpen(false)}>
+                Cancelar
+              </Button>
+              <Button 
+                type="submit" 
+                className="bg-primary text-primary-foreground hover:bg-primary/90"
+                disabled={updateContact.isPending}
+              >
+                {updateContact.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                Guardar Cambios
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Confirmation Dialog */}
+      <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              ¿Eliminar {selectedContact?.type === 'client' ? 'cliente' : 'proveedor'}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {hasMovements ? (
+                <span className="text-destructive">
+                  Este contacto tiene movimientos o entradas de flujo de efectivo asociadas y no puede ser eliminado. 
+                  Puede desactivarlo en su lugar.
+                </span>
+              ) : (
+                <>
+                  Esta acción no se puede deshacer. Se eliminará permanentemente{' '}
+                  <strong>{selectedContact?.name}</strong>.
+                </>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            {!hasMovements && (
+              <AlertDialogAction
+                onClick={handleDelete}
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              >
+                {deleteContact.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                Eliminar
+              </AlertDialogAction>
+            )}
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </MainLayout>
   );
 }

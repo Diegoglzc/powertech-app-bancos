@@ -165,13 +165,21 @@ export const generateDailyBankReport = async (
 
   yPosition += 35;
 
-  // Process each bank
+  // Process each bank - each bank on a separate page
   banksData.forEach((bankData, bankIndex) => {
-    // Check if we need a new page
-    if (yPosition > pageHeight - 80) {
+    // Start new page for each bank (except first which already has header)
+    if (bankIndex > 0) {
       doc.addPage();
       yPosition = addHeader();
     }
+
+    // Sort accounts: MXN first, then USD, then others
+    const sortedAccounts = [...bankData.accounts].sort((a, b) => {
+      const currencyOrder: Record<string, number> = { 'MXN': 0, 'USD': 1, 'EUR': 2 };
+      const orderA = currencyOrder[a.account.currency] ?? 99;
+      const orderB = currencyOrder[b.account.currency] ?? 99;
+      return orderA - orderB;
+    });
 
     // Bank header
     doc.setFillColor(...secondaryColor);
@@ -182,14 +190,31 @@ export const generateDailyBankReport = async (
     doc.setFont('helvetica', 'bold');
     doc.text(bankData.bank.toUpperCase(), margin + 5, yPosition + 8);
     
+    // Account count
+    doc.setFontSize(9);
+    doc.setFont('helvetica', 'normal');
+    doc.text(`${sortedAccounts.length} cuenta(s)`, pageWidth - margin - 5, yPosition + 8, { align: 'right' });
+    
     yPosition += 18;
 
     // Process each account
-    bankData.accounts.forEach((accountData, accIndex) => {
-      // Check if we need a new page
-      if (yPosition > pageHeight - 100) {
+    sortedAccounts.forEach((accountData, accIndex) => {
+      // Estimate space needed for this account (header + possible table)
+      const estimatedHeight = 32 + (accountData.movements.length > 0 ? Math.min(accountData.movements.length * 12 + 30, 100) : 15);
+      
+      // Check if we need a new page - ensure account stays with bank header
+      if (yPosition + estimatedHeight > pageHeight - 30) {
         doc.addPage();
         yPosition = addHeader();
+        
+        // Repeat bank header on new page for context
+        doc.setFillColor(...secondaryColor);
+        doc.roundedRect(margin, yPosition, pageWidth - margin * 2, 12, 2, 2, 'F');
+        doc.setTextColor(255, 255, 255);
+        doc.setFontSize(11);
+        doc.setFont('helvetica', 'bold');
+        doc.text(`${bankData.bank.toUpperCase()} (continuación)`, margin + 5, yPosition + 8);
+        yPosition += 18;
       }
 
       // Account header with balance summary
@@ -288,9 +313,6 @@ export const generateDailyBankReport = async (
         yPosition += 15;
       }
     });
-
-    // Add spacing between banks
-    yPosition += 5;
   });
 
   // Add footers to all pages

@@ -10,7 +10,7 @@ import {
   Settings,
   LogOut
 } from 'lucide-react';
-import logo from '@/assets/logo-power-tech.png';
+import logo from '@/assets/logo-power-tech-dark.png';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
@@ -45,8 +45,8 @@ export function Sidebar({ isAdmin = false }: SidebarProps) {
     <aside className="fixed left-0 top-0 z-40 h-screen w-64 bg-sidebar" style={{ background: 'var(--gradient-sidebar)' }}>
       <div className="flex h-full flex-col">
         {/* Logo */}
-        <div className="flex h-20 items-center justify-center border-b border-sidebar-border px-4">
-          <img src={logo} alt="Power Tech" className="h-12 w-auto" />
+        <div className="flex h-24 items-center justify-center border-b border-sidebar-border px-4">
+          <img src={logo} alt="Power Tech" className="h-16 w-auto" />
         </div>
 
         {/* Navigation */}

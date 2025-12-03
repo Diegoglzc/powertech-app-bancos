@@ -279,6 +279,7 @@ export type Database = {
           created_at: string
           description: string | null
           id: string
+          input_mode: string | null
           is_active: boolean
           name: string
           type: Database["public"]["Enums"]["movement_type"]
@@ -287,6 +288,7 @@ export type Database = {
           created_at?: string
           description?: string | null
           id?: string
+          input_mode?: string | null
           is_active?: boolean
           name: string
           type: Database["public"]["Enums"]["movement_type"]
@@ -295,6 +297,7 @@ export type Database = {
           created_at?: string
           description?: string | null
           id?: string
+          input_mode?: string | null
           is_active?: boolean
           name?: string
           type?: Database["public"]["Enums"]["movement_type"]

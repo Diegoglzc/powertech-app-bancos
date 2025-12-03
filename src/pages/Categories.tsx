@@ -46,6 +46,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { 
   Plus, 
   MoreHorizontal,
@@ -57,7 +58,9 @@ import {
   ArrowLeftRight,
   CheckCircle,
   XCircle,
-  Loader2
+  Loader2,
+  FileText,
+  Hash
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
@@ -72,7 +75,12 @@ import {
 import type { Database } from '@/integrations/supabase/types';
 
 type MovementType = Database['public']['Enums']['movement_type'];
-type Category = Database['public']['Tables']['movement_categories']['Row'];
+type CategoryRow = Database['public']['Tables']['movement_categories']['Row'];
+type InputMode = 'reference' | 'description';
+
+interface Category extends Omit<CategoryRow, 'input_mode'> {
+  input_mode: string | null;
+}
 
 const typeConfig = {
   income: { icon: ArrowDownLeft, label: 'Ingreso', badgeClass: 'badge-income' },
@@ -91,11 +99,13 @@ export default function Categories() {
     name: '',
     type: 'expense' as MovementType,
     description: '',
+    inputMode: 'description' as InputMode,
   });
 
   const [editFormData, setEditFormData] = useState({
     name: '',
     description: '',
+    inputMode: 'description' as InputMode,
   });
 
   const { data: categories = [], isLoading } = useCategories();
@@ -120,10 +130,11 @@ export default function Categories() {
       name: formData.name,
       type: formData.type,
       description: formData.description || null,
+      input_mode: formData.type !== 'transfer' ? formData.inputMode : undefined,
     });
     
     setIsDialogOpen(false);
-    setFormData({ name: '', type: 'expense', description: '' });
+    setFormData({ name: '', type: 'expense', description: '', inputMode: 'description' });
   };
 
   const handleEditSubmit = async (e: React.FormEvent) => {
@@ -137,6 +148,7 @@ export default function Categories() {
       id: selectedCategory.id,
       name: editFormData.name,
       description: editFormData.description || null,
+      input_mode: selectedCategory.type !== 'transfer' ? editFormData.inputMode : undefined,
     });
     
     setIsEditDialogOpen(false);
@@ -163,6 +175,7 @@ export default function Categories() {
     setEditFormData({
       name: category.name,
       description: category.description || '',
+      inputMode: (category.input_mode as InputMode) || 'description',
     });
     setIsEditDialogOpen(true);
   };
@@ -262,6 +275,53 @@ export default function Categories() {
                     rows={2}
                   />
                 </div>
+
+                {/* Input Mode - Solo para Ingresos y Egresos */}
+                {formData.type !== 'transfer' && (
+                  <div className="space-y-3">
+                    <Label>Modo de Registro al crear movimientos *</Label>
+                    <RadioGroup
+                      value={formData.inputMode}
+                      onValueChange={(value: InputMode) => setFormData({...formData, inputMode: value})}
+                      className="space-y-2"
+                    >
+                      <div className={cn(
+                        "flex items-start space-x-3 rounded-lg border-2 p-3 cursor-pointer transition-all",
+                        formData.inputMode === 'reference' 
+                          ? 'border-primary bg-primary/5' 
+                          : 'border-border hover:border-muted-foreground/30'
+                      )}>
+                        <RadioGroupItem value="reference" id="reference" className="mt-0.5" />
+                        <div className="flex-1">
+                          <Label htmlFor="reference" className="flex items-center gap-2 cursor-pointer font-medium">
+                            <Hash className="h-4 w-4 text-primary" />
+                            Referencia obligatoria
+                          </Label>
+                          <p className="text-xs text-muted-foreground mt-1">
+                            Formato: "[Categoría] - [Cliente/Proveedor] - [Referencia]"
+                          </p>
+                        </div>
+                      </div>
+                      <div className={cn(
+                        "flex items-start space-x-3 rounded-lg border-2 p-3 cursor-pointer transition-all",
+                        formData.inputMode === 'description' 
+                          ? 'border-primary bg-primary/5' 
+                          : 'border-border hover:border-muted-foreground/30'
+                      )}>
+                        <RadioGroupItem value="description" id="description" className="mt-0.5" />
+                        <div className="flex-1">
+                          <Label htmlFor="description" className="flex items-center gap-2 cursor-pointer font-medium">
+                            <FileText className="h-4 w-4 text-primary" />
+                            Descripción textual
+                          </Label>
+                          <p className="text-xs text-muted-foreground mt-1">
+                            Formato: "[Categoría] - [Descripción libre]"
+                          </p>
+                        </div>
+                      </div>
+                    </RadioGroup>
+                  </div>
+                )}
               </div>
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setIsDialogOpen(false)}>
@@ -451,6 +511,53 @@ export default function Categories() {
                   rows={2}
                 />
               </div>
+
+              {/* Input Mode - Solo para Ingresos y Egresos */}
+              {selectedCategory && selectedCategory.type !== 'transfer' && (
+                <div className="space-y-3">
+                  <Label>Modo de Registro al crear movimientos *</Label>
+                  <RadioGroup
+                    value={editFormData.inputMode}
+                    onValueChange={(value: InputMode) => setEditFormData({...editFormData, inputMode: value})}
+                    className="space-y-2"
+                  >
+                    <div className={cn(
+                      "flex items-start space-x-3 rounded-lg border-2 p-3 cursor-pointer transition-all",
+                      editFormData.inputMode === 'reference' 
+                        ? 'border-primary bg-primary/5' 
+                        : 'border-border hover:border-muted-foreground/30'
+                    )}>
+                      <RadioGroupItem value="reference" id="edit-reference" className="mt-0.5" />
+                      <div className="flex-1">
+                        <Label htmlFor="edit-reference" className="flex items-center gap-2 cursor-pointer font-medium">
+                          <Hash className="h-4 w-4 text-primary" />
+                          Referencia obligatoria
+                        </Label>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Formato: "[Categoría] - [Cliente/Proveedor] - [Referencia]"
+                        </p>
+                      </div>
+                    </div>
+                    <div className={cn(
+                      "flex items-start space-x-3 rounded-lg border-2 p-3 cursor-pointer transition-all",
+                      editFormData.inputMode === 'description' 
+                        ? 'border-primary bg-primary/5' 
+                        : 'border-border hover:border-muted-foreground/30'
+                    )}>
+                      <RadioGroupItem value="description" id="edit-description" className="mt-0.5" />
+                      <div className="flex-1">
+                        <Label htmlFor="edit-description" className="flex items-center gap-2 cursor-pointer font-medium">
+                          <FileText className="h-4 w-4 text-primary" />
+                          Descripción textual
+                        </Label>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Formato: "[Categoría] - [Descripción libre]"
+                        </p>
+                      </div>
+                    </div>
+                  </RadioGroup>
+                </div>
+              )}
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setIsEditDialogOpen(false)}>

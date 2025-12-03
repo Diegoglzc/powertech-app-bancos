@@ -39,12 +39,35 @@ export function useCreateBankAccount() {
   
   return useMutation({
     mutationFn: async (accountData: CreateAccountData) => {
+      // Check for duplicate account number in the same bank
+      const { data: existingByNumber } = await supabase
+        .from('bank_accounts')
+        .select('id')
+        .eq('bank_id', accountData.bank_id)
+        .eq('account_number', accountData.account_number.trim())
+        .maybeSingle();
+      
+      if (existingByNumber) {
+        throw new Error('Ya existe una cuenta con este número en el mismo banco');
+      }
+
+      // Check for duplicate alias
+      const { data: existingByAlias } = await supabase
+        .from('bank_accounts')
+        .select('id')
+        .ilike('account_alias', accountData.account_alias.trim())
+        .maybeSingle();
+      
+      if (existingByAlias) {
+        throw new Error('Ya existe una cuenta con este alias');
+      }
+
       const { data, error } = await supabase
         .from('bank_accounts')
         .insert({
           bank_id: accountData.bank_id,
-          account_number: accountData.account_number,
-          account_alias: accountData.account_alias,
+          account_number: accountData.account_number.trim(),
+          account_alias: accountData.account_alias.trim(),
           currency: accountData.currency,
           account_type: accountData.account_type,
           initial_balance: accountData.initial_balance,
@@ -62,7 +85,7 @@ export function useCreateBankAccount() {
       toast.success('Cuenta registrada correctamente');
     },
     onError: (error) => {
-      toast.error('Error al registrar la cuenta: ' + error.message);
+      toast.error(error.message);
     },
   });
 }

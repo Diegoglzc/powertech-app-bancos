@@ -341,9 +341,15 @@ export default function Categories() {
         </Dialog>
       </div>
 
-      {/* Stats */}
+      {/* Stats - Clickable filters */}
       <div className="grid gap-4 md:grid-cols-3 mb-6">
-        <div className="stat-card border-success/20 bg-success/5">
+        <button
+          onClick={() => setFilterType(filterType === 'income' ? 'all' : 'income')}
+          className={cn(
+            "stat-card border-success/20 bg-success/5 text-left transition-all hover:scale-[1.02] hover:shadow-md",
+            filterType === 'income' && "ring-2 ring-success ring-offset-2"
+          )}
+        >
           <div className="flex items-center gap-3">
             <ArrowDownLeft className="h-8 w-8 text-success" />
             <div>
@@ -351,8 +357,14 @@ export default function Categories() {
               <p className="text-sm text-muted-foreground">Categorías de Ingreso</p>
             </div>
           </div>
-        </div>
-        <div className="stat-card border-destructive/20 bg-destructive/5">
+        </button>
+        <button
+          onClick={() => setFilterType(filterType === 'expense' ? 'all' : 'expense')}
+          className={cn(
+            "stat-card border-destructive/20 bg-destructive/5 text-left transition-all hover:scale-[1.02] hover:shadow-md",
+            filterType === 'expense' && "ring-2 ring-destructive ring-offset-2"
+          )}
+        >
           <div className="flex items-center gap-3">
             <ArrowUpRight className="h-8 w-8 text-destructive" />
             <div>
@@ -360,8 +372,14 @@ export default function Categories() {
               <p className="text-sm text-muted-foreground">Categorías de Egreso</p>
             </div>
           </div>
-        </div>
-        <div className="stat-card border-secondary/20 bg-secondary/5">
+        </button>
+        <button
+          onClick={() => setFilterType(filterType === 'transfer' ? 'all' : 'transfer')}
+          className={cn(
+            "stat-card border-secondary/20 bg-secondary/5 text-left transition-all hover:scale-[1.02] hover:shadow-md",
+            filterType === 'transfer' && "ring-2 ring-secondary ring-offset-2"
+          )}
+        >
           <div className="flex items-center gap-3">
             <ArrowLeftRight className="h-8 w-8 text-secondary" />
             <div>
@@ -369,7 +387,7 @@ export default function Categories() {
               <p className="text-sm text-muted-foreground">Categorías de Traspaso</p>
             </div>
           </div>
-        </div>
+        </button>
       </div>
 
       {/* Table */}

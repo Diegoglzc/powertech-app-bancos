@@ -5,16 +5,20 @@ import type { Database } from '@/integrations/supabase/types';
 
 type MovementType = Database['public']['Enums']['movement_type'];
 
+type InputMode = 'reference' | 'description';
+
 interface CreateCategoryData {
   name: string;
   type: MovementType;
   description?: string | null;
+  input_mode?: InputMode;
 }
 
 interface UpdateCategoryData {
   id: string;
   name: string;
   description?: string | null;
+  input_mode?: InputMode;
 }
 
 export function useCategories() {
@@ -55,6 +59,7 @@ export function useCreateCategory() {
           name: categoryData.name.trim(),
           type: categoryData.type,
           description: categoryData.description,
+          input_mode: categoryData.input_mode || 'description',
         })
         .select()
         .single();
@@ -104,6 +109,7 @@ export function useUpdateCategory() {
         .update({
           name: categoryData.name.trim(),
           description: categoryData.description,
+          input_mode: categoryData.input_mode,
         })
         .eq('id', categoryData.id)
         .select()

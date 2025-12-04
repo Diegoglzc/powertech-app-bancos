@@ -49,6 +49,9 @@ import { useBankAccounts } from '@/hooks/useBankAccounts';
 import { useBanks } from '@/hooks/useBanks';
 import { supabase } from '@/integrations/supabase/client';
 import { generateDailyBankReport } from '@/utils/generateDailyBankReport';
+import { generateCashFlowReport, determineGranularity } from '@/utils/generateCashFlowReport';
+import { useCashFlowEntries } from '@/hooks/useCashFlowEntries';
+import { useRecurringChargeInstances } from '@/hooks/useRecurringCharges';
 import { useAuth } from '@/contexts/AuthContext';
 const LOGO_PATH = '/lovable-uploads/e5453cd0-d0ec-4ff0-acaa-e9fb2a3de0e9.png';
 
@@ -79,6 +82,12 @@ export default function Reports() {
   
   const [cashFlowStartDate, setCashFlowStartDate] = useState(new Date().toISOString().split('T')[0]);
   const [cashFlowEndDate, setCashFlowEndDate] = useState(new Date().toISOString().split('T')[0]);
+  const [isGeneratingCashFlow, setIsGeneratingCashFlow] = useState(false);
+  const [cashFlowCurrency, setCashFlowCurrency] = useState<'MXN' | 'USD'>('MXN');
+
+  // Cash flow data
+  const { data: cashFlowEntries = [] } = useCashFlowEntries(cashFlowStartDate, cashFlowEndDate);
+  const { data: recurringInstances = [] } = useRecurringChargeInstances();
 
   // Load logo as base64 on mount
   useEffect(() => {
@@ -249,8 +258,42 @@ export default function Reports() {
     setPreparedReportData(null);
   };
 
-  const handleGenerateCashFlowReport = () => {
-    toast.info('Funcionalidad de reporte de flujo de efectivo próximamente');
+  const handleGenerateCashFlowReport = async () => {
+    if (!cashFlowStartDate || !cashFlowEndDate) {
+      toast.error('Selecciona las fechas del reporte');
+      return;
+    }
+
+    if (new Date(cashFlowStartDate) > new Date(cashFlowEndDate)) {
+      toast.error('La fecha de inicio debe ser anterior a la fecha de fin');
+      return;
+    }
+
+    setIsGeneratingCashFlow(true);
+    try {
+      // Calculate current balance for the selected currency
+      const filteredAccounts = accounts?.filter(a => a.currency === cashFlowCurrency && a.account_type !== 'credit' && a.is_active) || [];
+      const currentBalance = filteredAccounts.reduce((sum, a) => sum + a.current_balance, 0);
+
+      const granularity = determineGranularity(new Date(cashFlowStartDate), new Date(cashFlowEndDate));
+
+      await generateCashFlowReport(
+        cashFlowStartDate,
+        cashFlowEndDate,
+        cashFlowEntries,
+        recurringInstances,
+        cashFlowCurrency,
+        currentBalance,
+        logoBase64,
+        granularity
+      );
+      toast.success('Reporte de flujo de efectivo generado');
+    } catch (error) {
+      console.error('Error generating cash flow report:', error);
+      toast.error('Error al generar el reporte');
+    } finally {
+      setIsGeneratingCashFlow(false);
+    }
   };
 
   const activeAccounts = accounts?.filter(a => a.is_active) || [];
@@ -391,15 +434,42 @@ export default function Reports() {
                 </div>
               </div>
 
+              <div className="space-y-2">
+                <Label>Moneda</Label>
+                <Select value={cashFlowCurrency} onValueChange={(v) => setCashFlowCurrency(v as 'MXN' | 'USD')}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="MXN">MXN - Peso Mexicano</SelectItem>
+                    <SelectItem value="USD">USD - Dólar</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
               <div className="pt-2">
                 <Button 
                   onClick={handleGenerateCashFlowReport}
+                  disabled={isGeneratingCashFlow}
                   className="w-full bg-primary text-primary-foreground hover:bg-primary/90"
                 >
-                  <Download className="h-4 w-4 mr-2" />
-                  Generar Reporte PDF
+                  {isGeneratingCashFlow ? (
+                    <>
+                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      Generando...
+                    </>
+                  ) : (
+                    <>
+                      <Download className="h-4 w-4 mr-2" />
+                      Generar Reporte PDF
+                    </>
+                  )}
                 </Button>
               </div>
+
+              <p className="text-xs text-muted-foreground italic">
+                * La granularidad del reporte se ajusta automáticamente: diario (hasta 14 días), semanal (hasta 90 días), o mensual (más de 90 días).
+              </p>
 
               <div className="border-t border-border pt-4">
                 <p className="text-sm text-muted-foreground">

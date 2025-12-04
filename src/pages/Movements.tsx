@@ -43,7 +43,7 @@ import {
   Trash2
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { format } from 'date-fns';
+import { format, parseISO } from 'date-fns';
 import { toast } from 'sonner';
 import { useCategories } from '@/hooks/useCategories';
 import { useContacts } from '@/hooks/useContacts';
@@ -716,7 +716,7 @@ export default function Movements() {
                     <TableCell className="font-medium">
                       <div className="flex items-center gap-2">
                         <Calendar className="h-4 w-4 text-muted-foreground" />
-                        {format(new Date(movement.movement_date), 'dd/MM/yyyy')}
+                        {format(parseISO(movement.movement_date), 'dd/MM/yyyy')}
                       </div>
                     </TableCell>
                     <TableCell>

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { format } from 'date-fns';
+import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { FileText, CheckCircle, Search, Download, AlertCircle } from 'lucide-react';
 import { MainLayout } from '@/components/layout/MainLayout';
@@ -87,7 +87,7 @@ const UnidentifiedPayments = () => {
     ];
 
     filteredPayments.forEach((payment, index) => {
-      reportLines.push(`${index + 1}. Fecha: ${format(new Date(payment.movement_date), 'dd/MM/yyyy')}`);
+      reportLines.push(`${index + 1}. Fecha: ${format(parseISO(payment.movement_date), 'dd/MM/yyyy')}`);
       reportLines.push(`   Monto: ${formatCurrency(payment.amount, payment.account?.currency || 'MXN')}`);
       reportLines.push(`   Cuenta: ${payment.account?.account_alias || 'N/A'}`);
       reportLines.push(`   Banco: ${payment.account?.bank?.name || 'N/A'}`);
@@ -193,7 +193,7 @@ const UnidentifiedPayments = () => {
                     {filteredPayments.map((payment) => (
                       <TableRow key={payment.id}>
                         <TableCell>
-                          {format(new Date(payment.movement_date), 'dd/MM/yyyy')}
+                          {format(parseISO(payment.movement_date), 'dd/MM/yyyy')}
                         </TableCell>
                         <TableCell>
                           <Badge variant="secondary" className="font-mono">
@@ -241,7 +241,7 @@ const UnidentifiedPayments = () => {
             <div className="space-y-4 py-4">
               {selectedPayment && (
                 <div className="bg-muted p-3 rounded-lg space-y-1 text-sm">
-                  <p><strong>Fecha:</strong> {format(new Date(selectedPayment.movement_date), 'dd/MM/yyyy')}</p>
+                  <p><strong>Fecha:</strong> {format(parseISO(selectedPayment.movement_date), 'dd/MM/yyyy')}</p>
                   <p><strong>Monto:</strong> {formatCurrency(selectedPayment.amount, selectedPayment.account?.currency || 'MXN')}</p>
                   <p><strong>Referencia:</strong> {selectedPayment.reference || 'Sin referencia'}</p>
                 </div>

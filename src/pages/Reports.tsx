@@ -17,13 +17,32 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { 
   FileText, 
   Download,
   Building2,
   TrendingUp,
   Clock,
-  Loader2
+  Loader2,
+  AlertCircle
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useBankAccounts } from '@/hooks/useBankAccounts';
@@ -33,6 +52,18 @@ import { generateDailyBankReport } from '@/utils/generateDailyBankReport';
 import { useAuth } from '@/contexts/AuthContext';
 const LOGO_PATH = '/lovable-uploads/e5453cd0-d0ec-4ff0-acaa-e9fb2a3de0e9.png';
 
+interface AccountBalancePreview {
+  accountAlias: string;
+  bankName: string;
+  currency: string;
+  currentBalance: number;
+}
+
+interface PreparedReportData {
+  banksData: any[];
+  accountBalances: AccountBalancePreview[];
+}
+
 export default function Reports() {
   const { isAdmin } = useAuth();
   const { data: accounts } = useBankAccounts();
@@ -41,7 +72,10 @@ export default function Reports() {
   const [dailyReportDate, setDailyReportDate] = useState(new Date().toISOString().split('T')[0]);
   const [dailyReportBank, setDailyReportBank] = useState('all');
   const [isGeneratingDaily, setIsGeneratingDaily] = useState(false);
+  const [isLoadingPreview, setIsLoadingPreview] = useState(false);
   const [logoBase64, setLogoBase64] = useState<string | undefined>(undefined);
+  const [showConfirmDialog, setShowConfirmDialog] = useState(false);
+  const [preparedReportData, setPreparedReportData] = useState<PreparedReportData | null>(null);
   
   const [cashFlowStartDate, setCashFlowStartDate] = useState(new Date().toISOString().split('T')[0]);
   const [cashFlowEndDate, setCashFlowEndDate] = useState(new Date().toISOString().split('T')[0]);
@@ -64,8 +98,16 @@ export default function Reports() {
     loadLogo();
   }, []);
 
-  const handleGenerateDailyReport = async () => {
-    setIsGeneratingDaily(true);
+  const formatCurrency = (amount: number, currency: string) => {
+    return new Intl.NumberFormat('es-MX', {
+      style: 'currency',
+      currency: currency,
+      minimumFractionDigits: 2,
+    }).format(amount);
+  };
+
+  const handlePrepareReport = async () => {
+    setIsLoadingPreview(true);
     
     try {
       // Get accounts filtered by selected bank
@@ -93,6 +135,15 @@ export default function Reports() {
 
       if (movementsError) throw movementsError;
 
+      // Check if there are any movements for the selected date
+      if (!movements || movements.length === 0) {
+        toast.error('No hay movimientos registrados para la fecha seleccionada. Selecciona otra fecha.', {
+          icon: <AlertCircle className="h-4 w-4" />,
+          duration: 5000,
+        });
+        return;
+      }
+
       // Group data by bank
       const banksMap = new Map<string, {
         bank: string;
@@ -105,6 +156,8 @@ export default function Reports() {
           finalBalance: number;
         }[];
       }>();
+
+      const accountBalances: AccountBalancePreview[] = [];
 
       filteredAccounts.forEach(account => {
         const bankName = account.banks?.name || 'Sin banco';
@@ -132,6 +185,14 @@ export default function Reports() {
           finalBalance: currentBalance,
         };
 
+        // Add to balance preview
+        accountBalances.push({
+          accountAlias: account.account_alias,
+          bankName,
+          currency: account.currency,
+          currentBalance,
+        });
+
         if (banksMap.has(bankName)) {
           banksMap.get(bankName)!.accounts.push(accountData);
         } else {
@@ -146,16 +207,46 @@ export default function Reports() {
         a.bank.localeCompare(b.bank)
       );
 
-      // Generate PDF with logo
-      const fileName = await generateDailyBankReport(dailyReportDate, banksData, logoBase64);
-      toast.success(`Reporte generado: ${fileName}`);
+      // Sort account balances by bank name and then by account alias
+      accountBalances.sort((a, b) => {
+        const bankCompare = a.bankName.localeCompare(b.bankName);
+        if (bankCompare !== 0) return bankCompare;
+        return a.accountAlias.localeCompare(b.accountAlias);
+      });
+
+      // Store prepared data and show confirmation dialog
+      setPreparedReportData({ banksData, accountBalances });
+      setShowConfirmDialog(true);
       
+    } catch (error) {
+      console.error('Error preparing report:', error);
+      toast.error('Error al preparar el reporte');
+    } finally {
+      setIsLoadingPreview(false);
+    }
+  };
+
+  const handleConfirmGenerateReport = async () => {
+    if (!preparedReportData) return;
+    
+    setShowConfirmDialog(false);
+    setIsGeneratingDaily(true);
+    
+    try {
+      const fileName = await generateDailyBankReport(dailyReportDate, preparedReportData.banksData, logoBase64);
+      toast.success(`Reporte generado: ${fileName}`);
     } catch (error) {
       console.error('Error generating report:', error);
       toast.error('Error al generar el reporte');
     } finally {
       setIsGeneratingDaily(false);
+      setPreparedReportData(null);
     }
+  };
+
+  const handleCancelReport = () => {
+    setShowConfirmDialog(false);
+    setPreparedReportData(null);
   };
 
   const handleGenerateCashFlowReport = () => {
@@ -213,11 +304,16 @@ export default function Reports() {
 
             <div className="pt-2">
               <Button 
-                onClick={handleGenerateDailyReport}
-                disabled={isGeneratingDaily}
+                onClick={handlePrepareReport}
+                disabled={isGeneratingDaily || isLoadingPreview}
                 className="w-full bg-secondary text-secondary-foreground hover:bg-secondary/90"
               >
-                {isGeneratingDaily ? (
+                {isLoadingPreview ? (
+                  <>
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    Verificando...
+                  </>
+                ) : isGeneratingDaily ? (
                   <>
                     <Loader2 className="h-4 w-4 mr-2 animate-spin" />
                     Generando...
@@ -400,6 +496,63 @@ export default function Reports() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Confirmation Dialog with Balance Preview */}
+      <AlertDialog open={showConfirmDialog} onOpenChange={setShowConfirmDialog}>
+        <AlertDialogContent className="max-w-2xl">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <Building2 className="h-5 w-5 text-secondary" />
+              Confirmar Generación de Reporte
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-4">
+                <p>
+                  Por favor, verifica que los saldos actuales de las cuentas sean correctos antes de generar el reporte del día <strong>{dailyReportDate}</strong>.
+                </p>
+                <p className="text-amber-600 dark:text-amber-400 text-sm">
+                  Si algún saldo no es correcto, cancela y realiza las correcciones necesarias antes de generar el reporte.
+                </p>
+                
+                <div className="border rounded-lg overflow-hidden">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="bg-muted/50">
+                        <TableHead>Cuenta</TableHead>
+                        <TableHead>Banco</TableHead>
+                        <TableHead className="text-right">Saldo Actual</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {preparedReportData?.accountBalances.map((account, index) => (
+                        <TableRow key={index}>
+                          <TableCell className="font-medium">{account.accountAlias}</TableCell>
+                          <TableCell className="text-muted-foreground">{account.bankName}</TableCell>
+                          <TableCell className="text-right font-mono">
+                            {formatCurrency(account.currentBalance, account.currency)}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={handleCancelReport}>
+              Cancelar
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmGenerateReport}
+              className="bg-secondary text-secondary-foreground hover:bg-secondary/90"
+            >
+              <Download className="h-4 w-4 mr-2" />
+              Generar Reporte
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </MainLayout>
   );
 }

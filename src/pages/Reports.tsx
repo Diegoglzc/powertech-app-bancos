@@ -31,7 +31,7 @@ import { useBanks } from '@/hooks/useBanks';
 import { supabase } from '@/integrations/supabase/client';
 import { generateDailyBankReport } from '@/utils/generateDailyBankReport';
 import { useAuth } from '@/contexts/AuthContext';
-import logoImage from '@/assets/logo-power-tech-dark.png';
+const LOGO_PATH = '/lovable-uploads/e5453cd0-d0ec-4ff0-acaa-e9fb2a3de0e9.png';
 
 export default function Reports() {
   const { isAdmin } = useAuth();
@@ -50,7 +50,7 @@ export default function Reports() {
   useEffect(() => {
     const loadLogo = async () => {
       try {
-        const response = await fetch(logoImage);
+        const response = await fetch(LOGO_PATH);
         const blob = await response.blob();
         const reader = new FileReader();
         reader.onloadend = () => {

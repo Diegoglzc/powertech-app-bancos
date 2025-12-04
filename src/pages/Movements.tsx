@@ -80,6 +80,8 @@ export default function Movements() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [filterType, setFilterType] = useState<string>('all');
   const [filterAccount, setFilterAccount] = useState<string>('all');
+  const [filterStartDate, setFilterStartDate] = useState<string>('');
+  const [filterEndDate, setFilterEndDate] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState('');
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [movementToDelete, setMovementToDelete] = useState<string | null>(null);
@@ -91,6 +93,8 @@ export default function Movements() {
   const { data: movements = [], isLoading: movementsLoading } = useMovements({
     accountId: filterAccount,
     type: filterType,
+    startDate: filterStartDate || undefined,
+    endDate: filterEndDate || undefined,
   });
   
   const createMovement = useCreateMovement();
@@ -325,47 +329,88 @@ export default function Movements() {
   return (
     <MainLayout title="Movimientos Bancarios" subtitle="Registro y control de transacciones">
       {/* Toolbar */}
-      <div className="flex flex-col sm:flex-row gap-4 mb-6">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Buscar por descripción, categoría, referencia..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-9 input-focus"
-          />
-        </div>
-        
-        <div className="flex gap-2">
-          <Select value={filterType} onValueChange={setFilterType}>
-            <SelectTrigger className="w-[140px]">
-              <Filter className="h-4 w-4 mr-2" />
-              <SelectValue placeholder="Tipo" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Todos</SelectItem>
-              <SelectItem value="income">Ingresos</SelectItem>
-              <SelectItem value="expense">Egresos</SelectItem>
-            </SelectContent>
-          </Select>
-
-          <Select value={filterAccount} onValueChange={setFilterAccount}>
-            <SelectTrigger className="w-[180px]">
-              <SelectValue placeholder="Cuenta" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Todas las cuentas</SelectItem>
-              {activeAccounts.map(account => (
-                <SelectItem key={account.id} value={account.id}>
-                  {account.account_alias}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+      <div className="flex flex-col gap-4 mb-6">
+        {/* Search and main filters */}
+        <div className="flex flex-col sm:flex-row gap-4">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              placeholder="Buscar por descripción, categoría, referencia..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="pl-9 input-focus"
+            />
+          </div>
           
-          <Button variant="outline" size="icon" title="Exportar">
-            <Download className="h-4 w-4" />
-          </Button>
+          <div className="flex gap-2 flex-wrap">
+            <Select value={filterType} onValueChange={setFilterType}>
+              <SelectTrigger className="w-[140px]">
+                <Filter className="h-4 w-4 mr-2" />
+                <SelectValue placeholder="Tipo" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos</SelectItem>
+                <SelectItem value="income">Ingresos</SelectItem>
+                <SelectItem value="expense">Egresos</SelectItem>
+              </SelectContent>
+            </Select>
+
+            <Select value={filterAccount} onValueChange={setFilterAccount}>
+              <SelectTrigger className="w-[180px]">
+                <SelectValue placeholder="Cuenta" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todas las cuentas</SelectItem>
+                {activeAccounts.map(account => (
+                  <SelectItem key={account.id} value={account.id}>
+                    {account.account_alias}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+
+        {/* Date filters row */}
+        <div className="flex flex-col sm:flex-row gap-4 items-end">
+          <div className="flex gap-2 items-center">
+            <Calendar className="h-4 w-4 text-muted-foreground" />
+            <div className="flex gap-2 items-center">
+              <Input
+                type="date"
+                placeholder="Desde"
+                value={filterStartDate}
+                onChange={(e) => setFilterStartDate(e.target.value)}
+                className="w-[150px] input-focus"
+              />
+              <span className="text-muted-foreground">a</span>
+              <Input
+                type="date"
+                placeholder="Hasta"
+                value={filterEndDate}
+                onChange={(e) => setFilterEndDate(e.target.value)}
+                className="w-[150px] input-focus"
+              />
+              {(filterStartDate || filterEndDate) && (
+                <Button 
+                  variant="ghost" 
+                  size="sm"
+                  onClick={() => {
+                    setFilterStartDate('');
+                    setFilterEndDate('');
+                  }}
+                  className="text-muted-foreground hover:text-foreground"
+                >
+                  Limpiar fechas
+                </Button>
+              )}
+            </div>
+          </div>
+          
+          <div className="flex gap-2 ml-auto">
+            <Button variant="outline" size="icon" title="Exportar">
+              <Download className="h-4 w-4" />
+            </Button>
 
           <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
             <DialogTrigger asChild>
@@ -682,6 +727,7 @@ export default function Movements() {
               </form>
             </DialogContent>
           </Dialog>
+          </div>
         </div>
       </div>
 

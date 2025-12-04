@@ -255,16 +255,23 @@ export const generateDailyBankReport = async (
 
       // Movements table
       if (accountData.movements.length > 0) {
-        const tableData = accountData.movements.map(mov => {
+        // Sort movements: incomes first, then expenses
+        const sortedMovements = [...accountData.movements].sort((a, b) => {
+          const typeOrder: Record<string, number> = { 'income': 0, 'transfer': 1, 'expense': 2 };
+          return (typeOrder[a.type] ?? 1) - (typeOrder[b.type] ?? 1);
+        });
+
+        const tableData = sortedMovements.map(mov => {
           const typeLabel = mov.type === 'income' ? 'Ingreso' : mov.type === 'expense' ? 'Egreso' : 'Traspaso';
           const category = mov.category?.name || '-';
           const contact = mov.contact?.name || '-';
-          const description = mov.description || mov.reference || '-';
+          // Only show reference or description, not category/contact
+          const description = mov.reference || mov.description || '-';
           const amount = mov.type === 'expense' 
             ? `- ${formatCurrency(mov.amount, accountData.account.currency)}`
             : `+ ${formatCurrency(mov.amount, accountData.account.currency)}`;
           
-          return [typeLabel, category, contact, description.substring(0, 30), amount];
+          return [typeLabel, category, contact, description, amount];
         });
 
         autoTable(doc, {
@@ -275,6 +282,7 @@ export const generateDailyBankReport = async (
           styles: {
             fontSize: 8,
             cellPadding: 3,
+            overflow: 'linebreak', // Allow text to wrap to multiple lines
           },
           headStyles: {
             fillColor: secondaryColor,
@@ -288,7 +296,7 @@ export const generateDailyBankReport = async (
             0: { cellWidth: 20 },
             1: { cellWidth: 35 },
             2: { cellWidth: 40 },
-            3: { cellWidth: 50 },
+            3: { cellWidth: 50 }, // Description column allows text wrapping
             4: { cellWidth: 30, halign: 'right' },
           },
           didParseCell: (data) => {
@@ -304,7 +312,20 @@ export const generateDailyBankReport = async (
           },
         });
 
-        yPosition = (doc as any).lastAutoTable.finalY + 10;
+        // Add income and expense totals after the table
+        yPosition = (doc as any).lastAutoTable.finalY + 5;
+        doc.setFontSize(9);
+        doc.setFont('helvetica', 'bold');
+        
+        // Income total
+        doc.setTextColor(34, 139, 34);
+        doc.text(`Total Ingresos: ${formatCurrency(accountData.totalIncome, accountData.account.currency)}`, margin + 5, yPosition);
+        
+        // Expense total
+        doc.setTextColor(220, 53, 69);
+        doc.text(`Total Egresos: ${formatCurrency(accountData.totalExpense, accountData.account.currency)}`, pageWidth - margin - 5, yPosition, { align: 'right' });
+
+        yPosition += 10;
       } else {
         doc.setTextColor(...grayColor);
         doc.setFontSize(9);

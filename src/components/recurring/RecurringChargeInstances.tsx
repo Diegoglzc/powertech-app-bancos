@@ -4,10 +4,12 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Check, X, Edit, AlertCircle, Loader2 } from 'lucide-react';
 import { useRecurringChargeInstances, useUpdateChargeInstance, RecurringChargeInstance } from '@/hooks/useRecurringCharges';
 import { useCreateMovement } from '@/hooks/useMovements';
+import { useBankAccounts } from '@/hooks/useBankAccounts';
 import { formatCurrency, Currency, formatDate } from '@/types';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
@@ -30,14 +32,18 @@ const getLocalDateString = (date: Date = new Date()): string => {
 
 export function RecurringChargeInstances({ chargeId }: RecurringChargeInstancesProps) {
   const { data: instances = [], isLoading } = useRecurringChargeInstances(chargeId);
+  const { data: bankAccounts = [] } = useBankAccounts();
   const updateInstance = useUpdateChargeInstance();
   const createMovement = useCreateMovement();
   const [editingInstance, setEditingInstance] = useState<RecurringChargeInstance | null>(null);
   const [actualAmount, setActualAmount] = useState<number>(0);
   const [actualDate, setActualDate] = useState<string>('');
+  const [selectedAccountId, setSelectedAccountId] = useState<string>('');
   const [processingInstance, setProcessingInstance] = useState<string | null>(null);
 
-  const handleMarkAsPaid = async (instance: RecurringChargeInstance, amount?: number, paymentDate?: string) => {
+  const activeAccounts = bankAccounts.filter(acc => acc.is_active);
+
+  const handleMarkAsPaid = async (instance: RecurringChargeInstance, amount?: number, paymentDate?: string, accountId?: string) => {
     const charge = instance.recurring_charge;
     if (!charge) {
       toast.error('No se encontró la información del cargo recurrente');
@@ -46,12 +52,13 @@ export function RecurringChargeInstances({ chargeId }: RecurringChargeInstancesP
 
     const paidAmount = amount || instance.expected_amount;
     const paidDate = paymentDate || getLocalDateString();
+    const paymentAccountId = accountId || charge.account_id;
     setProcessingInstance(instance.id);
 
     try {
       // 1. Create the bank movement
       const movement = await createMovement.mutateAsync({
-        account_id: charge.account_id,
+        account_id: paymentAccountId,
         category_id: charge.category_id || undefined,
         contact_id: charge.contact_id,
         type: 'expense',
@@ -87,8 +94,10 @@ export function RecurringChargeInstances({ chargeId }: RecurringChargeInstancesP
   };
 
   const openEditDialog = (instance: RecurringChargeInstance) => {
+    const charge = instance.recurring_charge;
     setActualAmount(instance.expected_amount);
     setActualDate(getLocalDateString());
+    setSelectedAccountId(charge?.account_id || '');
     setEditingInstance(instance);
   };
 
@@ -222,12 +231,30 @@ export function RecurringChargeInstances({ chargeId }: RecurringChargeInstancesP
                 onChange={(e) => setActualDate(e.target.value)}
               />
             </div>
+            {/* Show account selector only for non-automatic charges */}
+            {editingInstance?.recurring_charge && !editingInstance.recurring_charge.is_automatic && (
+              <div className="space-y-2">
+                <Label htmlFor="paymentAccount">Cuenta de pago</Label>
+                <Select value={selectedAccountId} onValueChange={setSelectedAccountId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Selecciona una cuenta" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {activeAccounts.map((account) => (
+                      <SelectItem key={account.id} value={account.id}>
+                        {account.account_alias} ({account.currency})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setEditingInstance(null)}>
                 Cancelar
               </Button>
               <Button
-                onClick={() => editingInstance && handleMarkAsPaid(editingInstance, actualAmount, actualDate)}
+                onClick={() => editingInstance && handleMarkAsPaid(editingInstance, actualAmount, actualDate, selectedAccountId)}
                 disabled={!!processingInstance}
               >
                 {processingInstance ? 'Procesando...' : 'Confirmar Pago'}

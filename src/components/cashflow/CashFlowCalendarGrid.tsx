@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
-import { format, startOfWeek, endOfWeek, addDays, startOfMonth, endOfMonth, getWeek, addWeeks, subWeeks, addMonths, subMonths, startOfQuarter, endOfQuarter, addQuarters, subQuarters, getQuarter } from 'date-fns';
+import { format, startOfWeek, endOfWeek, addDays, startOfMonth, endOfMonth, getWeek, addWeeks, subWeeks, addMonths, subMonths, startOfQuarter, endOfQuarter, addQuarters, subQuarters, getQuarter, isSameDay, isSameWeek, isSameMonth } from 'date-fns';
 import { es } from 'date-fns/locale';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, CalendarDays } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { formatCurrency } from '@/types';
@@ -35,6 +35,7 @@ interface CashFlowCalendarGridProps {
   recurringInstances: RecurringChargeInstance[];
   categories: { id: string; name: string; type: string }[];
   onNavigate: (direction: 'prev' | 'next') => void;
+  onGoToToday: () => void;
   onPeriodClick: (periodKey: string, startDate: Date, endDate: Date) => void;
   currency: 'MXN' | 'USD';
 }
@@ -50,9 +51,12 @@ export function CashFlowCalendarGrid({
   recurringInstances,
   categories,
   onNavigate,
+  onGoToToday,
   onPeriodClick,
   currency,
 }: CashFlowCalendarGridProps) {
+  const today = new Date();
+  const todayStr = format(today, 'yyyy-MM-dd');
   
   const periods = useMemo(() => {
     const result: PeriodData[] = [];
@@ -210,16 +214,31 @@ export function CashFlowCalendarGrid({
     return cat?.amount || 0;
   };
 
+  // Check if a period contains today
+  const isCurrentPeriod = (period: PeriodData) => {
+    if (viewPeriod === 'week') {
+      return isSameDay(period.date, today);
+    } else if (viewPeriod === 'month') {
+      return isSameWeek(period.date, today, { weekStartsOn: 1 });
+    } else {
+      return isSameMonth(period.date, today);
+    }
+  };
+
   return (
     <div className="space-y-4">
       {/* Navigation */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-center gap-4">
         <Button variant="outline" size="icon" onClick={() => onNavigate('prev')}>
           <ChevronLeft className="h-4 w-4" />
         </Button>
-        <h3 className="text-lg font-semibold">{getNavigationLabel()}</h3>
+        <h3 className="text-lg font-semibold min-w-[180px] text-center">{getNavigationLabel()}</h3>
         <Button variant="outline" size="icon" onClick={() => onNavigate('next')}>
           <ChevronRight className="h-4 w-4" />
+        </Button>
+        <Button variant="outline" size="sm" onClick={onGoToToday} className="ml-2">
+          <CalendarDays className="h-4 w-4 mr-2" />
+          Hoy
         </Button>
       </div>
 
@@ -229,15 +248,28 @@ export function CashFlowCalendarGrid({
           <thead>
             <tr className="border-b border-border bg-muted/50">
               <th className="text-left p-3 font-medium min-w-[180px] sticky left-0 bg-muted/50">{currency}</th>
-              {periods.map(p => (
-                <th 
-                  key={p.key} 
-                  className="text-center p-3 font-medium min-w-[100px] cursor-pointer hover:bg-muted/80 transition-colors"
-                  onClick={() => handlePeriodClick(p)}
-                >
-                  {p.label}
-                </th>
-              ))}
+              {periods.map(p => {
+                const isCurrent = isCurrentPeriod(p);
+                return (
+                  <th 
+                    key={p.key} 
+                    className={cn(
+                      "text-center p-3 font-medium min-w-[100px] cursor-pointer transition-colors",
+                      isCurrent 
+                        ? "bg-primary/20 text-primary hover:bg-primary/30" 
+                        : "hover:bg-muted/80"
+                    )}
+                    onClick={() => handlePeriodClick(p)}
+                  >
+                    <div className="flex flex-col items-center gap-0.5">
+                      {isCurrent && (
+                        <span className="text-[10px] font-bold uppercase tracking-wide">HOY</span>
+                      )}
+                      <span>{p.label}</span>
+                    </div>
+                  </th>
+                );
+              })}
               <th className="text-center p-3 font-medium min-w-[120px] bg-muted/80">
                 {viewPeriod === 'week' ? 'CIERRE SEM' : viewPeriod === 'month' ? 'CIERRE MES' : 'CIERRE TRIM'}
               </th>

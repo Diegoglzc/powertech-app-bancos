@@ -294,7 +294,7 @@ export function CashFlowDetailPanel({
                           size="sm"
                           onClick={() => openConfirmDialog(item)}
                         >
-                          Confirmar
+                          Revisar
                         </Button>
                         {item.type === 'cashflow' && (
                           <>

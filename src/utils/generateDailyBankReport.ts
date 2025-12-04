@@ -232,14 +232,13 @@ export const generateDailyBankReport = async (
       doc.setTextColor(...grayColor);
       
       const balanceText = `Saldo Inicial: ${formatCurrency(accountData.initialBalance, accountData.account.currency)}`;
-      const incomeText = `+ Ingresos: ${formatCurrency(accountData.totalIncome, accountData.account.currency)}`;
-      const expenseText = `- Egresos: ${formatCurrency(accountData.totalExpense, accountData.account.currency)}`;
-      
       doc.text(balanceText, margin + 5, yPosition + 17);
+      
+      // Income and Expense in center area
       doc.setTextColor(34, 139, 34);
-      doc.text(incomeText, margin + 80, yPosition + 17);
+      doc.text(`+ Ingresos: ${formatCurrency(accountData.totalIncome, accountData.account.currency)}`, margin + 75, yPosition + 12);
       doc.setTextColor(220, 53, 69);
-      doc.text(expenseText, margin + 130, yPosition + 17);
+      doc.text(`- Egresos: ${formatCurrency(accountData.totalExpense, accountData.account.currency)}`, margin + 75, yPosition + 20);
       
       // Final balance with highlight
       doc.setFillColor(...primaryColor);
@@ -255,7 +254,7 @@ export const generateDailyBankReport = async (
 
       // Movements table
       if (accountData.movements.length > 0) {
-        // Sort movements: incomes first, then expenses
+        // Sort movements: incomes first, then transfers, then expenses
         const sortedMovements = [...accountData.movements].sort((a, b) => {
           const typeOrder: Record<string, number> = { 'income': 0, 'transfer': 1, 'expense': 2 };
           return (typeOrder[a.type] ?? 1) - (typeOrder[b.type] ?? 1);
@@ -282,7 +281,7 @@ export const generateDailyBankReport = async (
           styles: {
             fontSize: 8,
             cellPadding: 3,
-            overflow: 'linebreak', // Allow text to wrap to multiple lines
+            overflow: 'linebreak',
           },
           headStyles: {
             fillColor: secondaryColor,
@@ -296,7 +295,7 @@ export const generateDailyBankReport = async (
             0: { cellWidth: 20 },
             1: { cellWidth: 35 },
             2: { cellWidth: 40 },
-            3: { cellWidth: 50 }, // Description column allows text wrapping
+            3: { cellWidth: 50 },
             4: { cellWidth: 30, halign: 'right' },
           },
           didParseCell: (data) => {
@@ -312,20 +311,7 @@ export const generateDailyBankReport = async (
           },
         });
 
-        // Add income and expense totals after the table
-        yPosition = (doc as any).lastAutoTable.finalY + 5;
-        doc.setFontSize(9);
-        doc.setFont('helvetica', 'bold');
-        
-        // Income total
-        doc.setTextColor(34, 139, 34);
-        doc.text(`Total Ingresos: ${formatCurrency(accountData.totalIncome, accountData.account.currency)}`, margin + 5, yPosition);
-        
-        // Expense total
-        doc.setTextColor(220, 53, 69);
-        doc.text(`Total Egresos: ${formatCurrency(accountData.totalExpense, accountData.account.currency)}`, pageWidth - margin - 5, yPosition, { align: 'right' });
-
-        yPosition += 10;
+        yPosition = (doc as any).lastAutoTable.finalY + 10;
       } else {
         doc.setTextColor(...grayColor);
         doc.setFontSize(9);

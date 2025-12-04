@@ -3,12 +3,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Check, X, Edit, AlertCircle, Loader2 } from 'lucide-react';
 import { useRecurringChargeInstances, useUpdateChargeInstance, RecurringChargeInstance } from '@/hooks/useRecurringCharges';
 import { useCreateMovement } from '@/hooks/useMovements';
 import { formatCurrency, Currency, formatDate } from '@/types';
 import { toast } from 'sonner';
+import { format } from 'date-fns';
 
 interface RecurringChargeInstancesProps {
   chargeId: string;
@@ -21,15 +23,21 @@ const STATUS_CONFIG: Record<string, { label: string; variant: 'default' | 'secon
   overdue: { label: 'Vencido', variant: 'destructive' },
 };
 
+// Helper to get local date string in YYYY-MM-DD format
+const getLocalDateString = (date: Date = new Date()): string => {
+  return format(date, 'yyyy-MM-dd');
+};
+
 export function RecurringChargeInstances({ chargeId }: RecurringChargeInstancesProps) {
   const { data: instances = [], isLoading } = useRecurringChargeInstances(chargeId);
   const updateInstance = useUpdateChargeInstance();
   const createMovement = useCreateMovement();
   const [editingInstance, setEditingInstance] = useState<RecurringChargeInstance | null>(null);
   const [actualAmount, setActualAmount] = useState<number>(0);
+  const [actualDate, setActualDate] = useState<string>('');
   const [processingInstance, setProcessingInstance] = useState<string | null>(null);
 
-  const handleMarkAsPaid = async (instance: RecurringChargeInstance, amount?: number) => {
+  const handleMarkAsPaid = async (instance: RecurringChargeInstance, amount?: number, paymentDate?: string) => {
     const charge = instance.recurring_charge;
     if (!charge) {
       toast.error('No se encontró la información del cargo recurrente');
@@ -37,6 +45,7 @@ export function RecurringChargeInstances({ chargeId }: RecurringChargeInstancesP
     }
 
     const paidAmount = amount || instance.expected_amount;
+    const paidDate = paymentDate || getLocalDateString();
     setProcessingInstance(instance.id);
 
     try {
@@ -47,7 +56,7 @@ export function RecurringChargeInstances({ chargeId }: RecurringChargeInstancesP
         contact_id: charge.contact_id,
         type: 'expense',
         amount: paidAmount,
-        movement_date: new Date().toISOString().split('T')[0],
+        movement_date: paidDate,
         description: `Cargo recurrente: ${charge.description}`,
         reference: `CR-${instance.id.slice(0, 8)}`,
       });
@@ -57,7 +66,7 @@ export function RecurringChargeInstances({ chargeId }: RecurringChargeInstancesP
         id: instance.id,
         status: 'paid',
         actual_amount: paidAmount,
-        paid_date: new Date().toISOString().split('T')[0],
+        paid_date: paidDate,
         movement_id: movement.id,
       });
 
@@ -79,6 +88,7 @@ export function RecurringChargeInstances({ chargeId }: RecurringChargeInstancesP
 
   const openEditDialog = (instance: RecurringChargeInstance) => {
     setActualAmount(instance.expected_amount);
+    setActualDate(getLocalDateString());
     setEditingInstance(instance);
   };
 
@@ -177,11 +187,14 @@ export function RecurringChargeInstances({ chargeId }: RecurringChargeInstancesP
         </TableBody>
       </Table>
 
-      {/* Edit Amount Dialog */}
+      {/* Edit Payment Dialog */}
       <Dialog open={!!editingInstance} onOpenChange={() => setEditingInstance(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Registrar Pago con Monto Diferente</DialogTitle>
+            <DialogTitle>Registrar Pago</DialogTitle>
+            <DialogDescription>
+              Ingresa el monto real pagado y la fecha de pago
+            </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="flex items-center gap-2 p-3 bg-yellow-500/10 border border-yellow-500/20 rounded-lg">
@@ -190,13 +203,23 @@ export function RecurringChargeInstances({ chargeId }: RecurringChargeInstancesP
                 Monto esperado: {formatCurrency(editingInstance?.expected_amount || 0, currency)}
               </span>
             </div>
-            <div>
-              <label className="text-sm font-medium">Monto real pagado</label>
+            <div className="space-y-2">
+              <Label htmlFor="actualAmount">Monto real pagado</Label>
               <Input
+                id="actualAmount"
                 type="number"
                 step="0.01"
                 value={actualAmount}
                 onChange={(e) => setActualAmount(parseFloat(e.target.value) || 0)}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="actualDate">Fecha real de pago</Label>
+              <Input
+                id="actualDate"
+                type="date"
+                value={actualDate}
+                onChange={(e) => setActualDate(e.target.value)}
               />
             </div>
             <div className="flex justify-end gap-2">
@@ -204,7 +227,7 @@ export function RecurringChargeInstances({ chargeId }: RecurringChargeInstancesP
                 Cancelar
               </Button>
               <Button
-                onClick={() => editingInstance && handleMarkAsPaid(editingInstance, actualAmount)}
+                onClick={() => editingInstance && handleMarkAsPaid(editingInstance, actualAmount, actualDate)}
                 disabled={!!processingInstance}
               >
                 {processingInstance ? 'Procesando...' : 'Confirmar Pago'}

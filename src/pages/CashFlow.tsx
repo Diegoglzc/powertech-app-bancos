@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
+import { format, startOfWeek, endOfWeek, addWeeks, subWeeks, startOfMonth, endOfMonth, addMonths, subMonths, startOfQuarter, endOfQuarter, addQuarters, subQuarters, getWeek, getQuarter } from 'date-fns';
+import { es } from 'date-fns/locale';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 import {
   Select,
@@ -23,79 +24,254 @@ import {
 } from '@/components/ui/dialog';
 import {
   Tabs,
-  TabsContent,
   TabsList,
   TabsTrigger,
 } from '@/components/ui/tabs';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { StatCard } from '@/components/dashboard/StatCard';
+import { CashFlowCalendarGrid } from '@/components/cashflow/CashFlowCalendarGrid';
+import { CashFlowDetailPanel } from '@/components/cashflow/CashFlowDetailPanel';
 import { 
   Plus, 
   Download,
   Calendar,
   TrendingUp,
-  TrendingDown,
   ArrowDownLeft,
   ArrowUpRight,
-  CheckCircle2,
-  Clock,
-  AlertCircle
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { mockCashFlow, mockCategories, mockAccounts } from '@/data/mockData';
-import { formatCurrency, formatDate, formatDateShort, MovementType, CURRENCIES } from '@/types';
+import { formatCurrency, MovementType, CURRENCIES } from '@/types';
 import { toast } from 'sonner';
+import { useCashFlowEntries, useCreateCashFlowEntry, useUpdateCashFlowEntry, useDeleteCashFlowEntry, useExecuteCashFlowEntry } from '@/hooks/useCashFlowEntries';
+import { useRecurringChargeInstances, useUpdateChargeInstance } from '@/hooks/useRecurringCharges';
+import { useCategories } from '@/hooks/useCategories';
+import { useBankAccounts } from '@/hooks/useBankAccounts';
+import { useContacts } from '@/hooks/useContacts';
+import { useCreateMovement } from '@/hooks/useMovements';
+
+const YEARS = Array.from({ length: 10 }, (_, i) => new Date().getFullYear() - 5 + i);
 
 export default function CashFlow() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
-  const [viewPeriod, setViewPeriod] = useState('week');
+  const [viewPeriod, setViewPeriod] = useState<'week' | 'month' | 'quarter'>('week');
+  const [currentDate, setCurrentDate] = useState(new Date());
+  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+  const [selectedCurrency, setSelectedCurrency] = useState<'MXN' | 'USD'>('MXN');
+  
+  // Detail panel state
+  const [detailPanelOpen, setDetailPanelOpen] = useState(false);
+  const [selectedPeriod, setSelectedPeriod] = useState<{ key: string; startDate: Date; endDate: Date } | null>(null);
   
   const [formData, setFormData] = useState({
     date: '',
     categoryId: '',
+    contactId: '',
+    accountId: '',
     movementType: 'expense' as MovementType,
     amount: '',
-    currency: 'MXN',
     description: '',
   });
 
-  // Calcular totales
-  const totalProjectedIncome = mockCashFlow
-    .filter(e => e.movementType === 'income' && !e.isCompleted)
-    .reduce((sum, e) => sum + e.amount, 0);
+  // Data fetching
+  const { data: categories = [] } = useCategories();
+  const { data: accounts = [] } = useBankAccounts();
+  const { data: contacts = [] } = useContacts();
+  
+  // Calculate date range for data fetching
+  const dateRange = useMemo(() => {
+    const year = selectedYear;
+    return {
+      start: `${year}-01-01`,
+      end: `${year}-12-31`,
+    };
+  }, [selectedYear]);
+  
+  const { data: cashFlowEntries = [] } = useCashFlowEntries(dateRange.start, dateRange.end);
+  const { data: recurringInstances = [] } = useRecurringChargeInstances();
+  
+  // Mutations
+  const createEntry = useCreateCashFlowEntry();
+  const updateEntry = useUpdateCashFlowEntry();
+  const deleteEntry = useDeleteCashFlowEntry();
+  const executeEntry = useExecuteCashFlowEntry();
+  const createMovement = useCreateMovement();
+  const updateChargeInstance = useUpdateChargeInstance();
 
-  const totalProjectedExpense = mockCashFlow
-    .filter(e => e.movementType === 'expense' && !e.isCompleted)
-    .reduce((sum, e) => sum + e.amount, 0);
+  // Filter data by selected currency
+  const filteredEntries = useMemo(() => {
+    return cashFlowEntries.filter(e => e.account?.currency === selectedCurrency);
+  }, [cashFlowEntries, selectedCurrency]);
 
-  const totalMXN = mockAccounts
-    .filter(a => a.currency === 'MXN' && a.accountType !== 'credit')
-    .reduce((sum, a) => sum + a.currentBalance, 0);
+  const filteredInstances = useMemo(() => {
+    return recurringInstances.filter(i => i.recurring_charge?.currency === selectedCurrency);
+  }, [recurringInstances, selectedCurrency]);
 
-  const projectedBalance = totalMXN + totalProjectedIncome - totalProjectedExpense;
+  // Calculate totals
+  const totals = useMemo(() => {
+    const totalBalance = accounts
+      .filter(a => a.currency === selectedCurrency && a.account_type !== 'credit' && a.is_active)
+      .reduce((sum, a) => sum + a.current_balance, 0);
 
-  const handleSubmit = (e: React.FormEvent) => {
+    const projectedIncome = filteredEntries
+      .filter(e => e.type === 'income' && !e.is_executed)
+      .reduce((sum, e) => sum + e.amount, 0);
+
+    const projectedExpense = filteredEntries
+      .filter(e => e.type === 'expense' && !e.is_executed)
+      .reduce((sum, e) => sum + e.amount, 0) +
+      filteredInstances
+        .filter(i => i.status === 'pending' || i.status === 'overdue')
+        .reduce((sum, i) => sum + (i.expected_amount || 0), 0);
+
+    return {
+      balance: totalBalance,
+      projectedIncome,
+      projectedExpense,
+      projectedBalance: totalBalance + projectedIncome - projectedExpense,
+    };
+  }, [accounts, filteredEntries, filteredInstances, selectedCurrency]);
+
+  // Navigation handlers
+  const handleNavigate = (direction: 'prev' | 'next') => {
+    if (viewPeriod === 'week') {
+      setCurrentDate(direction === 'next' ? addWeeks(currentDate, 1) : subWeeks(currentDate, 1));
+    } else if (viewPeriod === 'month') {
+      setCurrentDate(direction === 'next' ? addMonths(currentDate, 1) : subMonths(currentDate, 1));
+    } else {
+      setCurrentDate(direction === 'next' ? addQuarters(currentDate, 1) : subQuarters(currentDate, 1));
+    }
+  };
+
+  const handlePeriodClick = (periodKey: string, startDate: Date, endDate: Date) => {
+    setSelectedPeriod({ key: periodKey, startDate, endDate });
+    setDetailPanelOpen(true);
+  };
+
+  const handleYearChange = (year: string) => {
+    const newYear = parseInt(year);
+    setSelectedYear(newYear);
+    setCurrentDate(new Date(newYear, currentDate.getMonth(), 1));
+  };
+
+  // Form handlers
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    toast.success('Proyección registrada correctamente');
+    
+    if (!formData.date || !formData.accountId || !formData.amount) {
+      toast.error('Por favor completa los campos requeridos');
+      return;
+    }
+
+    await createEntry.mutateAsync({
+      scheduled_date: formData.date,
+      account_id: formData.accountId,
+      category_id: formData.categoryId || undefined,
+      contact_id: formData.contactId || undefined,
+      type: formData.movementType,
+      amount: parseFloat(formData.amount),
+      description: formData.description || undefined,
+    });
+
     setIsDialogOpen(false);
     setFormData({
       date: '',
       categoryId: '',
+      contactId: '',
+      accountId: '',
       movementType: 'expense',
       amount: '',
-      currency: 'MXN',
       description: '',
     });
   };
 
-  const filteredCategories = mockCategories.filter(c => c.type === formData.movementType && c.isActive);
+  // Panel action handlers
+  const handleConfirmEntry = async (entryId: string, accountId: string, amount: number, date: string) => {
+    const entry = cashFlowEntries.find(e => e.id === entryId);
+    if (!entry) return;
+
+    // Create the actual movement
+    const movement = await createMovement.mutateAsync({
+      account_id: accountId,
+      category_id: entry.category_id || undefined,
+      contact_id: entry.contact_id || undefined,
+      movement_date: date,
+      type: entry.type,
+      amount,
+      description: entry.description || undefined,
+      is_identified: true,
+    });
+
+    // Mark entry as executed
+    await executeEntry.mutateAsync({
+      entryId,
+      movementId: movement.id,
+      executedDate: date,
+    });
+  };
+
+  const handleEditEntry = async (entryId: string, data: { amount: number; scheduled_date: string }) => {
+    await updateEntry.mutateAsync({
+      id: entryId,
+      amount: data.amount,
+      scheduled_date: data.scheduled_date,
+    });
+  };
+
+  const handleDeleteEntry = async (entryId: string) => {
+    await deleteEntry.mutateAsync(entryId);
+  };
+
+  const handleConfirmRecurring = async (instanceId: string, accountId: string, amount: number, date: string) => {
+    const instance = recurringInstances.find(i => i.id === instanceId);
+    if (!instance?.recurring_charge) return;
+
+    const movement = await createMovement.mutateAsync({
+      account_id: accountId,
+      category_id: instance.recurring_charge.category_id || undefined,
+      contact_id: instance.recurring_charge.contact_id,
+      movement_date: date,
+      type: 'expense',
+      amount,
+      description: instance.recurring_charge.description,
+      is_identified: true,
+    });
+
+    await updateChargeInstance.mutateAsync({
+      id: instanceId,
+      status: 'paid',
+      actual_amount: amount,
+      paid_date: date,
+      movement_id: movement.id,
+    });
+  };
+
+  const filteredCategories = categories.filter(c => c.type === formData.movementType && c.is_active);
+  const filteredAccounts = accounts.filter(a => a.is_active);
+
+  // Get entries for detail panel
+  const panelEntries = useMemo(() => {
+    if (!selectedPeriod) return [];
+    const startStr = format(selectedPeriod.startDate, 'yyyy-MM-dd');
+    const endStr = format(selectedPeriod.endDate, 'yyyy-MM-dd');
+    return filteredEntries.filter(e => e.scheduled_date >= startStr && e.scheduled_date <= endStr);
+  }, [filteredEntries, selectedPeriod]);
+
+  const panelInstances = useMemo(() => {
+    if (!selectedPeriod) return [];
+    const startStr = format(selectedPeriod.startDate, 'yyyy-MM-dd');
+    const endStr = format(selectedPeriod.endDate, 'yyyy-MM-dd');
+    return filteredInstances.filter(i => i.due_date >= startStr && i.due_date <= endStr);
+  }, [filteredInstances, selectedPeriod]);
+
+  const getPeriodLabel = () => {
+    if (!selectedPeriod) return '';
+    if (viewPeriod === 'week') {
+      return format(selectedPeriod.startDate, "EEEE d 'de' MMMM", { locale: es });
+    } else if (viewPeriod === 'month') {
+      return `Semana ${getWeek(selectedPeriod.startDate, { weekStartsOn: 1 })} - ${format(selectedPeriod.startDate, 'MMMM yyyy', { locale: es })}`;
+    } else {
+      return format(selectedPeriod.startDate, "MMMM yyyy", { locale: es });
+    }
+  };
 
   return (
     <MainLayout title="Flujo de Efectivo" subtitle="Proyección y control de ingresos y egresos">
@@ -103,43 +279,66 @@ export default function CashFlow() {
       <div className="grid gap-4 md:grid-cols-4 mb-6">
         <StatCard
           title="Saldo Actual"
-          value={formatCurrency(totalMXN, 'MXN')}
-          subtitle="Total en cuentas MXN"
+          value={formatCurrency(totals.balance, selectedCurrency)}
+          subtitle={`Total en cuentas ${selectedCurrency}`}
           icon={<TrendingUp className="h-6 w-6" />}
           variant="secondary"
         />
         <StatCard
           title="Ingresos Proyectados"
-          value={formatCurrency(totalProjectedIncome, 'MXN')}
-          subtitle={`${mockCashFlow.filter(e => e.movementType === 'income' && !e.isCompleted).length} pendientes`}
+          value={formatCurrency(totals.projectedIncome, selectedCurrency)}
+          subtitle="Pendientes de confirmar"
           icon={<ArrowDownLeft className="h-6 w-6" />}
           variant="success"
         />
         <StatCard
           title="Egresos Proyectados"
-          value={formatCurrency(totalProjectedExpense, 'MXN')}
-          subtitle={`${mockCashFlow.filter(e => e.movementType === 'expense' && !e.isCompleted).length} pendientes`}
+          value={formatCurrency(totals.projectedExpense, selectedCurrency)}
+          subtitle="Pendientes de confirmar"
           icon={<ArrowUpRight className="h-6 w-6" />}
           variant="warning"
         />
         <StatCard
           title="Saldo Proyectado"
-          value={formatCurrency(projectedBalance, 'MXN')}
+          value={formatCurrency(totals.projectedBalance, selectedCurrency)}
           subtitle="Después de proyecciones"
           icon={<Calendar className="h-6 w-6" />}
-          variant={projectedBalance >= 0 ? 'primary' : 'warning'}
+          variant={totals.projectedBalance >= 0 ? 'primary' : 'warning'}
         />
       </div>
 
       {/* Toolbar */}
       <div className="flex flex-col sm:flex-row gap-4 mb-6">
-        <Tabs value={viewPeriod} onValueChange={setViewPeriod}>
-          <TabsList>
-            <TabsTrigger value="week">Semanal</TabsTrigger>
-            <TabsTrigger value="month">Mensual</TabsTrigger>
-            <TabsTrigger value="quarter">Trimestral</TabsTrigger>
-          </TabsList>
-        </Tabs>
+        <div className="flex items-center gap-4">
+          <Tabs value={viewPeriod} onValueChange={(v) => setViewPeriod(v as 'week' | 'month' | 'quarter')}>
+            <TabsList>
+              <TabsTrigger value="week">Semanal</TabsTrigger>
+              <TabsTrigger value="month">Mensual</TabsTrigger>
+              <TabsTrigger value="quarter">Trimestral</TabsTrigger>
+            </TabsList>
+          </Tabs>
+
+          <Select value={selectedYear.toString()} onValueChange={handleYearChange}>
+            <SelectTrigger className="w-[100px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {YEARS.map(y => (
+                <SelectItem key={y} value={y.toString()}>{y}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <Select value={selectedCurrency} onValueChange={(v) => setSelectedCurrency(v as 'MXN' | 'USD')}>
+            <SelectTrigger className="w-[100px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="MXN">MXN</SelectItem>
+              <SelectItem value="USD">USD</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
 
         <div className="flex-1" />
 
@@ -176,18 +375,18 @@ export default function CashFlow() {
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label>Divisa *</Label>
+                      <Label>Cuenta *</Label>
                       <Select 
-                        value={formData.currency} 
-                        onValueChange={(v) => setFormData({...formData, currency: v})}
+                        value={formData.accountId} 
+                        onValueChange={(v) => setFormData({...formData, accountId: v})}
                       >
                         <SelectTrigger>
-                          <SelectValue />
+                          <SelectValue placeholder="Seleccionar" />
                         </SelectTrigger>
                         <SelectContent>
-                          {CURRENCIES.map(c => (
-                            <SelectItem key={c.value} value={c.value}>
-                              {c.symbol} {c.label}
+                          {filteredAccounts.map(a => (
+                            <SelectItem key={a.id} value={a.id}>
+                              {a.account_alias} ({a.currency})
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -225,7 +424,7 @@ export default function CashFlow() {
 
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
-                      <Label>Categoría *</Label>
+                      <Label>Categoría</Label>
                       <Select 
                         value={formData.categoryId} 
                         onValueChange={(v) => setFormData({...formData, categoryId: v})}
@@ -257,7 +456,26 @@ export default function CashFlow() {
                   </div>
 
                   <div className="space-y-2">
-                    <Label>Descripción *</Label>
+                    <Label>Contacto</Label>
+                    <Select 
+                      value={formData.contactId} 
+                      onValueChange={(v) => setFormData({...formData, contactId: v})}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Seleccionar (opcional)" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {contacts.filter(c => c.is_active).map(c => (
+                          <SelectItem key={c.id} value={c.id}>
+                            {c.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label>Descripción</Label>
                     <Textarea
                       placeholder="Descripción del movimiento programado..."
                       value={formData.description}
@@ -281,117 +499,34 @@ export default function CashFlow() {
         </div>
       </div>
 
-      {/* Table */}
-      <div className="rounded-xl border border-border bg-card overflow-hidden">
-        <Table>
-          <TableHeader>
-            <TableRow className="bg-muted/50">
-              <TableHead className="w-[120px]">Fecha</TableHead>
-              <TableHead>Tipo</TableHead>
-              <TableHead>Categoría</TableHead>
-              <TableHead>Descripción</TableHead>
-              <TableHead>Divisa</TableHead>
-              <TableHead className="text-right">Monto</TableHead>
-              <TableHead className="text-center">Estado</TableHead>
-              <TableHead className="w-[100px]"></TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {mockCashFlow.map((entry) => {
-              const isPast = new Date(entry.date) < new Date();
-              const isUpcoming = !isPast && new Date(entry.date) <= new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-              
-              return (
-                <TableRow key={entry.id} className="table-row-hover">
-                  <TableCell>
-                    <div className="flex items-center gap-2">
-                      <Calendar className={cn(
-                        'h-4 w-4',
-                        isPast && !entry.isCompleted ? 'text-destructive' : 'text-muted-foreground'
-                      )} />
-                      <span className={cn(
-                        isPast && !entry.isCompleted && 'text-destructive font-medium'
-                      )}>
-                        {formatDateShort(entry.date)}
-                      </span>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant="outline" className={cn(
-                      'gap-1',
-                      entry.movementType === 'income' ? 'badge-income' : 'badge-expense'
-                    )}>
-                      {entry.movementType === 'income' ? (
-                        <ArrowDownLeft className="h-3 w-3" />
-                      ) : (
-                        <ArrowUpRight className="h-3 w-3" />
-                      )}
-                      {entry.movementType === 'income' ? 'Ingreso' : 'Egreso'}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>{entry.categoryName}</TableCell>
-                  <TableCell>
-                    <span className="text-sm">{entry.description}</span>
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant="secondary">{entry.currency}</Badge>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <span className={cn(
-                      'font-semibold',
-                      entry.movementType === 'income' ? 'text-success' : 'text-destructive'
-                    )}>
-                      {entry.movementType === 'income' ? '+' : '-'}
-                      {formatCurrency(entry.amount, entry.currency)}
-                    </span>
-                  </TableCell>
-                  <TableCell className="text-center">
-                    {entry.isCompleted ? (
-                      <div className="flex items-center justify-center gap-1 text-success">
-                        <CheckCircle2 className="h-4 w-4" />
-                        <span className="text-xs">Realizado</span>
-                      </div>
-                    ) : isPast ? (
-                      <div className="flex items-center justify-center gap-1 text-destructive">
-                        <AlertCircle className="h-4 w-4" />
-                        <span className="text-xs">Vencido</span>
-                      </div>
-                    ) : isUpcoming ? (
-                      <div className="flex items-center justify-center gap-1 text-warning">
-                        <Clock className="h-4 w-4" />
-                        <span className="text-xs">Próximo</span>
-                      </div>
-                    ) : (
-                      <div className="flex items-center justify-center gap-1 text-muted-foreground">
-                        <Clock className="h-4 w-4" />
-                        <span className="text-xs">Pendiente</span>
-                      </div>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    {!entry.isCompleted && (
-                      <Button 
-                        variant="outline" 
-                        size="sm"
-                        onClick={() => toast.success('Movimiento marcado como realizado')}
-                      >
-                        Confirmar
-                      </Button>
-                    )}
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
+      {/* Calendar Grid */}
+      <CashFlowCalendarGrid
+        viewPeriod={viewPeriod}
+        currentDate={currentDate}
+        year={selectedYear}
+        cashFlowEntries={filteredEntries}
+        recurringInstances={filteredInstances}
+        categories={categories}
+        onNavigate={handleNavigate}
+        onPeriodClick={handlePeriodClick}
+        currency={selectedCurrency}
+      />
 
-        {mockCashFlow.length === 0 && (
-          <div className="p-8 text-center">
-            <Calendar className="h-12 w-12 text-muted-foreground/50 mx-auto mb-3" />
-            <p className="text-muted-foreground">No hay proyecciones registradas</p>
-          </div>
-        )}
-      </div>
+      {/* Detail Panel */}
+      <CashFlowDetailPanel
+        isOpen={detailPanelOpen}
+        onClose={() => setDetailPanelOpen(false)}
+        periodLabel={getPeriodLabel()}
+        startDate={selectedPeriod?.startDate || new Date()}
+        endDate={selectedPeriod?.endDate || new Date()}
+        entries={panelEntries}
+        recurringInstances={panelInstances}
+        accounts={accounts.map(a => ({ id: a.id, account_alias: a.account_alias, currency: a.currency }))}
+        onConfirmEntry={handleConfirmEntry}
+        onEditEntry={handleEditEntry}
+        onDeleteEntry={handleDeleteEntry}
+        onConfirmRecurring={handleConfirmRecurring}
+      />
     </MainLayout>
   );
 }

@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { format, startOfWeek, endOfWeek, addWeeks, subWeeks, startOfMonth, endOfMonth, addMonths, subMonths, startOfQuarter, endOfQuarter, addQuarters, subQuarters, getWeek, getQuarter } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { MainLayout } from '@/components/layout/MainLayout';
@@ -43,12 +43,14 @@ import { formatCurrency, MovementType, CURRENCIES } from '@/types';
 import { toast } from 'sonner';
 import { useCashFlowEntries, useCreateCashFlowEntry, useUpdateCashFlowEntry, useDeleteCashFlowEntry, useExecuteCashFlowEntry } from '@/hooks/useCashFlowEntries';
 import { useRecurringChargeInstances, useUpdateChargeInstance } from '@/hooks/useRecurringCharges';
+import { generateCashFlowReport } from '@/utils/generateCashFlowReport';
 import { useCategories } from '@/hooks/useCategories';
 import { useBankAccounts } from '@/hooks/useBankAccounts';
 import { useContacts } from '@/hooks/useContacts';
 import { useCreateMovement } from '@/hooks/useMovements';
 
 const YEARS = Array.from({ length: 10 }, (_, i) => new Date().getFullYear() - 5 + i);
+const LOGO_PATH = '/lovable-uploads/e5453cd0-d0ec-4ff0-acaa-e9fb2a3de0e9.png';
 
 export default function CashFlow() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -56,6 +58,8 @@ export default function CashFlow() {
   const [currentDate, setCurrentDate] = useState(new Date());
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
   const [selectedCurrency, setSelectedCurrency] = useState<'MXN' | 'USD'>('MXN');
+  const [isExporting, setIsExporting] = useState(false);
+  const [logoBase64, setLogoBase64] = useState<string | undefined>(undefined);
   
   // Detail panel state
   const [detailPanelOpen, setDetailPanelOpen] = useState(false);
@@ -145,6 +149,64 @@ export default function CashFlow() {
     const today = new Date();
     setCurrentDate(today);
     setSelectedYear(today.getFullYear());
+  };
+
+  // Load logo for PDF export
+  useEffect(() => {
+    const loadLogo = async () => {
+      try {
+        const response = await fetch(LOGO_PATH);
+        const blob = await response.blob();
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          setLogoBase64(reader.result as string);
+        };
+        reader.readAsDataURL(blob);
+      } catch (error) {
+        console.error('Error loading logo:', error);
+      }
+    };
+    loadLogo();
+  }, []);
+
+  // Export PDF handler
+  const handleExportPDF = async () => {
+    setIsExporting(true);
+    try {
+      // Determine date range based on current view
+      let rangeStart: Date;
+      let rangeEnd: Date;
+      
+      if (viewPeriod === 'week') {
+        rangeStart = startOfWeek(currentDate, { weekStartsOn: 1 });
+        rangeEnd = endOfWeek(currentDate, { weekStartsOn: 1 });
+      } else if (viewPeriod === 'month') {
+        rangeStart = startOfMonth(currentDate);
+        rangeEnd = endOfMonth(currentDate);
+      } else {
+        rangeStart = startOfQuarter(currentDate);
+        rangeEnd = endOfQuarter(currentDate);
+      }
+
+      const granularity = viewPeriod === 'week' ? 'daily' : viewPeriod === 'month' ? 'weekly' : 'monthly';
+
+      await generateCashFlowReport(
+        format(rangeStart, 'yyyy-MM-dd'),
+        format(rangeEnd, 'yyyy-MM-dd'),
+        cashFlowEntries,
+        recurringInstances,
+        selectedCurrency,
+        totals.balance,
+        logoBase64,
+        granularity
+      );
+      toast.success('Reporte de flujo de efectivo generado');
+    } catch (error) {
+      console.error('Error generating report:', error);
+      toast.error('Error al generar el reporte');
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   const handlePeriodClick = (periodKey: string, startDate: Date, endDate: Date) => {
@@ -349,9 +411,18 @@ export default function CashFlow() {
         <div className="flex-1" />
 
         <div className="flex gap-2">
-          <Button variant="outline">
-            <Download className="h-4 w-4 mr-2" />
-            Exportar PDF
+          <Button variant="outline" onClick={handleExportPDF} disabled={isExporting}>
+            {isExporting ? (
+              <>
+                <Download className="h-4 w-4 mr-2 animate-spin" />
+                Generando...
+              </>
+            ) : (
+              <>
+                <Download className="h-4 w-4 mr-2" />
+                Exportar PDF
+              </>
+            )}
           </Button>
 
           <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>

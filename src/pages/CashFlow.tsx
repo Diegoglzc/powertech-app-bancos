@@ -141,6 +141,12 @@ export default function CashFlow() {
     }
   };
 
+  const handleGoToToday = () => {
+    const today = new Date();
+    setCurrentDate(today);
+    setSelectedYear(today.getFullYear());
+  };
+
   const handlePeriodClick = (periodKey: string, startDate: Date, endDate: Date) => {
     setSelectedPeriod({ key: periodKey, startDate, endDate });
     setDetailPanelOpen(true);
@@ -508,6 +514,7 @@ export default function CashFlow() {
         recurringInstances={filteredInstances}
         categories={categories}
         onNavigate={handleNavigate}
+        onGoToToday={handleGoToToday}
         onPeriodClick={handlePeriodClick}
         currency={selectedCurrency}
       />

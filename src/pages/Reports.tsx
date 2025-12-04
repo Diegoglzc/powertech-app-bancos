@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -31,6 +31,7 @@ import { useBanks } from '@/hooks/useBanks';
 import { supabase } from '@/integrations/supabase/client';
 import { generateDailyBankReport } from '@/utils/generateDailyBankReport';
 import { useAuth } from '@/contexts/AuthContext';
+import logoImage from '@/assets/logo-power-tech-dark.png';
 
 export default function Reports() {
   const { isAdmin } = useAuth();
@@ -40,9 +41,28 @@ export default function Reports() {
   const [dailyReportDate, setDailyReportDate] = useState(new Date().toISOString().split('T')[0]);
   const [dailyReportBank, setDailyReportBank] = useState('all');
   const [isGeneratingDaily, setIsGeneratingDaily] = useState(false);
+  const [logoBase64, setLogoBase64] = useState<string | undefined>(undefined);
   
   const [cashFlowStartDate, setCashFlowStartDate] = useState(new Date().toISOString().split('T')[0]);
   const [cashFlowEndDate, setCashFlowEndDate] = useState(new Date().toISOString().split('T')[0]);
+
+  // Load logo as base64 on mount
+  useEffect(() => {
+    const loadLogo = async () => {
+      try {
+        const response = await fetch(logoImage);
+        const blob = await response.blob();
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          setLogoBase64(reader.result as string);
+        };
+        reader.readAsDataURL(blob);
+      } catch (error) {
+        console.error('Error loading logo:', error);
+      }
+    };
+    loadLogo();
+  }, []);
 
   const handleGenerateDailyReport = async () => {
     setIsGeneratingDaily(true);
@@ -126,8 +146,8 @@ export default function Reports() {
         a.bank.localeCompare(b.bank)
       );
 
-      // Generate PDF
-      const fileName = await generateDailyBankReport(dailyReportDate, banksData);
+      // Generate PDF with logo
+      const fileName = await generateDailyBankReport(dailyReportDate, banksData, logoBase64);
       toast.success(`Reporte generado: ${fileName}`);
       
     } catch (error) {

@@ -1,6 +1,6 @@
 import { ArrowDownLeft, ArrowUpRight, ArrowLeftRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { format } from 'date-fns';
+import { format, parseISO } from 'date-fns';
 import type { MovementWithRelations } from '@/hooks/useMovements';
 
 interface RecentMovementsProps {
@@ -87,7 +87,7 @@ export function RecentMovements({ movements, isLoading }: RecentMovementsProps) 
                     {movement.description || '-'}
                   </p>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    {movement.account?.account_alias} • {format(new Date(movement.movement_date), 'dd/MM/yyyy')}
+                    {movement.account?.account_alias} • {format(parseISO(movement.movement_date), 'dd/MM/yyyy')}
                   </p>
                 </div>
                 

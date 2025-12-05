@@ -27,12 +27,23 @@ interface PeriodData {
   totalProjectedExpense: number;
 }
 
+interface BankMovement {
+  id: string;
+  movement_date: string;
+  type: 'income' | 'expense' | 'transfer';
+  amount: number;
+  category_id: string | null;
+  category?: { name: string } | null;
+  account?: { currency: string } | null;
+}
+
 interface CashFlowCalendarGridProps {
   viewPeriod: 'week' | 'month' | 'quarter';
   currentDate: Date;
   year: number;
   cashFlowEntries: CashFlowEntry[];
   recurringInstances: RecurringChargeInstance[];
+  bankMovements: BankMovement[];
   categories: { id: string; name: string; type: string }[];
   onNavigate: (direction: 'prev' | 'next') => void;
   onGoToToday: () => void;
@@ -49,6 +60,7 @@ export function CashFlowCalendarGrid({
   year,
   cashFlowEntries,
   recurringInstances,
+  bankMovements,
   categories,
   onNavigate,
   onGoToToday,
@@ -71,8 +83,9 @@ export function CashFlowCalendarGrid({
         
         const dayEntries = cashFlowEntries.filter(e => e.scheduled_date === dayStr);
         const dayInstances = recurringInstances.filter(i => i.due_date === dayStr);
+        const dayMovements = bankMovements.filter(m => m.movement_date === dayStr);
         
-        const categorySummaries = aggregateByCategory(dayEntries, dayInstances, categories);
+        const categorySummaries = aggregateByCategory(dayEntries, dayInstances, dayMovements, categories);
         
         result.push({
           key: dayStr,
@@ -103,8 +116,11 @@ export function CashFlowCalendarGrid({
         const weekInstances = recurringInstances.filter(i => 
           i.due_date >= weekStartStr && i.due_date <= weekEndStr
         );
+        const weekMovements = bankMovements.filter(m => 
+          m.movement_date >= weekStartStr && m.movement_date <= weekEndStr
+        );
         
-        const categorySummaries = aggregateByCategory(weekEntries, weekInstances, categories);
+        const categorySummaries = aggregateByCategory(weekEntries, weekInstances, weekMovements, categories);
         
         result.push({
           key: `week-${weekNum}`,
@@ -137,8 +153,11 @@ export function CashFlowCalendarGrid({
         const monthInstances = recurringInstances.filter(i => 
           i.due_date >= monthStartStr && i.due_date <= monthEndStr
         );
+        const monthMovements = bankMovements.filter(m => 
+          m.movement_date >= monthStartStr && m.movement_date <= monthEndStr
+        );
         
-        const categorySummaries = aggregateByCategory(monthEntries, monthInstances, categories);
+        const categorySummaries = aggregateByCategory(monthEntries, monthInstances, monthMovements, categories);
         
         result.push({
           key: `month-${i}`,
@@ -154,7 +173,7 @@ export function CashFlowCalendarGrid({
     }
     
     return result;
-  }, [viewPeriod, currentDate, cashFlowEntries, recurringInstances, categories]);
+  }, [viewPeriod, currentDate, cashFlowEntries, recurringInstances, bankMovements, categories]);
 
   // Get all unique categories from periods
   const allCategories = useMemo(() => {
@@ -442,15 +461,45 @@ export function CashFlowCalendarGrid({
 function aggregateByCategory(
   entries: CashFlowEntry[],
   instances: RecurringChargeInstance[],
+  movements: BankMovement[],
   categories: { id: string; name: string; type: string }[]
 ): CategorySummary[] {
   const summaries: CategorySummary[] = [];
   const categoryMap = new Map(categories.map(c => [c.id, c]));
 
-  // Group cash flow entries
+  // Group bank movements (real/executed movements) - these are confirmed
+  movements.forEach(movement => {
+    // Skip transfers
+    if (movement.type === 'transfer') return;
+    
+    const cat = movement.category_id ? categoryMap.get(movement.category_id) : null;
+    const type = movement.type as 'income' | 'expense';
+    
+    const existing = summaries.find(s => 
+      s.categoryId === movement.category_id && 
+      s.type === type && 
+      s.isProjected === false
+    );
+    
+    if (existing) {
+      existing.amount += movement.amount;
+    } else {
+      summaries.push({
+        categoryId: movement.category_id,
+        categoryName: cat?.name || movement.category?.name || 'Sin categoría',
+        type,
+        amount: movement.amount,
+        isProjected: false,
+      });
+    }
+  });
+
+  // Group cash flow entries (only non-executed projections)
   entries.forEach(entry => {
+    // Skip if already executed (real movement should be in bank_movements)
+    if (entry.is_executed) return;
+    
     const cat = entry.category_id ? categoryMap.get(entry.category_id) : null;
-    const isProjected = !entry.is_executed;
     
     // Skip transfers
     if (entry.type === 'transfer') return;
@@ -460,7 +509,7 @@ function aggregateByCategory(
     const existing = summaries.find(s => 
       s.categoryId === entry.category_id && 
       s.type === type && 
-      s.isProjected === isProjected
+      s.isProjected === true
     );
     
     if (existing) {
@@ -471,12 +520,12 @@ function aggregateByCategory(
         categoryName: cat?.name || 'Sin categoría',
         type,
         amount: entry.amount,
-        isProjected,
+        isProjected: true,
       });
     }
   });
 
-  // Group recurring charge instances (all as expenses, projected if not paid)
+  // Group recurring charge instances (all as expenses)
   instances.forEach(instance => {
     const charge = instance.recurring_charge;
     if (!charge) return;
@@ -484,6 +533,9 @@ function aggregateByCategory(
     const cat = charge.category_id ? categoryMap.get(charge.category_id) : null;
     const isProjected = instance.status !== 'paid';
     const amount = instance.actual_amount || instance.expected_amount;
+    
+    // If paid, the movement should already be in bank_movements, skip to avoid duplicates
+    if (!isProjected) return;
     
     const existing = summaries.find(s => 
       s.categoryId === charge.category_id && 

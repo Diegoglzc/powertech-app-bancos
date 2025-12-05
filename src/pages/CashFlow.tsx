@@ -629,6 +629,7 @@ export default function CashFlow() {
         year={selectedYear}
         cashFlowEntries={filteredEntries}
         recurringInstances={filteredInstances}
+        bankMovements={bankMovements.filter(m => m.account?.currency === selectedCurrency)}
         categories={categories}
         onNavigate={handleNavigate}
         onGoToToday={handleGoToToday}

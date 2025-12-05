@@ -52,6 +52,7 @@ import { generateDailyBankReport } from '@/utils/generateDailyBankReport';
 import { generateCashFlowReport, determineGranularity } from '@/utils/generateCashFlowReport';
 import { useCashFlowEntries } from '@/hooks/useCashFlowEntries';
 import { useRecurringChargeInstances } from '@/hooks/useRecurringCharges';
+import { useMovements } from '@/hooks/useMovements';
 import { useAuth } from '@/contexts/AuthContext';
 const LOGO_PATH = '/lovable-uploads/e5453cd0-d0ec-4ff0-acaa-e9fb2a3de0e9.png';
 
@@ -88,6 +89,7 @@ export default function Reports() {
   // Cash flow data
   const { data: cashFlowEntries = [] } = useCashFlowEntries(cashFlowStartDate, cashFlowEndDate);
   const { data: recurringInstances = [] } = useRecurringChargeInstances();
+  const { data: bankMovements = [] } = useMovements({ startDate: cashFlowStartDate, endDate: cashFlowEndDate });
 
   // Load logo as base64 on mount
   useEffect(() => {
@@ -277,6 +279,18 @@ export default function Reports() {
 
       const granularity = determineGranularity(new Date(cashFlowStartDate), new Date(cashFlowEndDate));
 
+      // Transform bank movements to the format expected by the report
+      const movementsForReport = bankMovements.map(m => ({
+        id: m.id,
+        movement_date: m.movement_date,
+        type: m.type as 'income' | 'expense' | 'transfer',
+        amount: m.amount,
+        description: m.description,
+        category: m.category ? { name: m.category.name } : null,
+        contact: m.contact ? { name: m.contact.name } : null,
+        account: m.account ? { account_alias: m.account.account_alias, currency: m.account.currency } : null,
+      }));
+
       await generateCashFlowReport(
         cashFlowStartDate,
         cashFlowEndDate,
@@ -285,7 +299,8 @@ export default function Reports() {
         cashFlowCurrency,
         currentBalance,
         logoBase64,
-        granularity
+        granularity,
+        movementsForReport
       );
       toast.success('Reporte de flujo de efectivo generado');
     } catch (error) {

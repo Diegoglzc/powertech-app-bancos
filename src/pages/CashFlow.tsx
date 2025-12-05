@@ -47,7 +47,7 @@ import { generateCashFlowReport } from '@/utils/generateCashFlowReport';
 import { useCategories } from '@/hooks/useCategories';
 import { useBankAccounts } from '@/hooks/useBankAccounts';
 import { useContacts } from '@/hooks/useContacts';
-import { useCreateMovement } from '@/hooks/useMovements';
+import { useCreateMovement, useMovements } from '@/hooks/useMovements';
 
 const YEARS = Array.from({ length: 10 }, (_, i) => new Date().getFullYear() - 5 + i);
 const LOGO_PATH = '/lovable-uploads/e5453cd0-d0ec-4ff0-acaa-e9fb2a3de0e9.png';
@@ -91,6 +91,7 @@ export default function CashFlow() {
   
   const { data: cashFlowEntries = [] } = useCashFlowEntries(dateRange.start, dateRange.end);
   const { data: recurringInstances = [] } = useRecurringChargeInstances();
+  const { data: bankMovements = [] } = useMovements({ startDate: dateRange.start, endDate: dateRange.end });
   
   // Mutations
   const createEntry = useCreateCashFlowEntry();
@@ -222,6 +223,18 @@ export default function CashFlow() {
 
       const granularity = viewPeriod === 'week' ? 'daily' : viewPeriod === 'month' ? 'weekly' : 'monthly';
 
+      // Transform bank movements to the format expected by the report
+      const movementsForReport = bankMovements.map(m => ({
+        id: m.id,
+        movement_date: m.movement_date,
+        type: m.type as 'income' | 'expense' | 'transfer',
+        amount: m.amount,
+        description: m.description,
+        category: m.category ? { name: m.category.name } : null,
+        contact: m.contact ? { name: m.contact.name } : null,
+        account: m.account ? { account_alias: m.account.account_alias, currency: m.account.currency } : null,
+      }));
+
       await generateCashFlowReport(
         format(rangeStart, 'yyyy-MM-dd'),
         format(rangeEnd, 'yyyy-MM-dd'),
@@ -230,7 +243,8 @@ export default function CashFlow() {
         selectedCurrency,
         totals.balance,
         logoBase64,
-        granularity
+        granularity,
+        movementsForReport
       );
       toast.success('Reporte de flujo de efectivo generado');
     } catch (error) {

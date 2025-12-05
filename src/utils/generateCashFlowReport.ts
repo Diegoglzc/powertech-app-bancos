@@ -31,10 +31,21 @@ interface RecurringInstance {
   } | null;
 }
 
+interface BankMovement {
+  id: string;
+  movement_date: string;
+  type: 'income' | 'expense' | 'transfer';
+  amount: number;
+  description: string | null;
+  category?: { name: string } | null;
+  contact?: { name: string } | null;
+  account?: { account_alias: string; currency: string } | null;
+}
+
 export type ReportGranularity = 'daily' | 'weekly' | 'monthly';
 
-// Categories that represent "real income" (client payments)
-const REAL_INCOME_CATEGORIES = ['pago de cliente', 'cobranza', 'venta', 'ventas', 'facturación', 'facturacion'];
+// Categories that represent "real income" (client payments) - exact match
+const REAL_INCOME_CATEGORIES = ['pago de cliente'];
 
 export const determineGranularity = (startDate: Date, endDate: Date): ReportGranularity => {
   const days = differenceInDays(endDate, startDate);
@@ -51,7 +62,8 @@ export const generateCashFlowReport = async (
   currency: 'MXN' | 'USD',
   currentBalance: number,
   logoBase64?: string,
-  forceGranularity?: ReportGranularity
+  forceGranularity?: ReportGranularity,
+  bankMovements?: BankMovement[]
 ) => {
   const doc = new jsPDF();
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -65,8 +77,9 @@ export const generateCashFlowReport = async (
   const grayColor: [number, number, number] = [100, 100, 100];
   const successColor: [number, number, number] = [34, 139, 34];
   const warningColor: [number, number, number] = [220, 53, 69];
-  const projectedColor: [number, number, number] = [100, 149, 237]; // Cornflower blue for projected
-  const lightGray: [number, number, number] = [240, 240, 240];
+  const projectedLineColor: [number, number, number] = [100, 149, 237]; // Blue for projected
+  const executedLineColor: [number, number, number] = [50, 50, 50]; // Dark gray for executed
+  const lightGray: [number, number, number] = [245, 245, 245];
 
   const start = new Date(startDate + 'T12:00:00');
   const end = new Date(endDate + 'T12:00:00');
@@ -81,15 +94,6 @@ export const generateCashFlowReport = async (
     }).format(amount);
   };
 
-  const formatShortCurrency = (amount: number): string => {
-    if (Math.abs(amount) >= 1000000) {
-      return `$${(amount / 1000000).toFixed(1)}M`;
-    } else if (Math.abs(amount) >= 1000) {
-      return `$${(amount / 1000).toFixed(0)}K`;
-    }
-    return `$${amount.toFixed(0)}`;
-  };
-
   // Filter data by currency AND date range (period only)
   const filteredEntries = entries.filter(e => 
     e.account?.currency === currency &&
@@ -100,6 +104,13 @@ export const generateCashFlowReport = async (
     i.recurring_charge?.currency === currency &&
     i.due_date >= startDate &&
     i.due_date <= endDate
+  );
+  
+  // Filter bank movements by currency and date range
+  const filteredMovements = (bankMovements || []).filter(m =>
+    m.account?.currency === currency &&
+    m.movement_date >= startDate &&
+    m.movement_date <= endDate
   );
 
   // Header function for each page
@@ -152,19 +163,18 @@ export const generateCashFlowReport = async (
     doc.text(`Página ${pageNum} de ${totalPages}`, pageWidth - margin, footerY, { align: 'right' });
   };
 
-  // Calculate totals for the period only
+  // Calculate totals for the period only - using bank movements for executed
   const calculateTotals = () => {
-    const executedIncome = filteredEntries
-      .filter(e => e.type === 'income' && e.is_executed)
-      .reduce((sum, e) => sum + e.amount, 0);
+    // Executed from bank movements
+    const executedIncome = filteredMovements
+      .filter(m => m.type === 'income')
+      .reduce((sum, m) => sum + m.amount, 0);
     
-    const executedExpense = filteredEntries
-      .filter(e => e.type === 'expense' && e.is_executed)
-      .reduce((sum, e) => sum + e.amount, 0) +
-      filteredInstances
-        .filter(i => i.status === 'paid')
-        .reduce((sum, i) => sum + (i.actual_amount || i.expected_amount), 0);
+    const executedExpense = filteredMovements
+      .filter(m => m.type === 'expense')
+      .reduce((sum, m) => sum + m.amount, 0);
 
+    // Projected from cash flow entries (not executed)
     const projectedIncome = filteredEntries
       .filter(e => e.type === 'income' && !e.is_executed)
       .reduce((sum, e) => sum + e.amount, 0);
@@ -183,7 +193,7 @@ export const generateCashFlowReport = async (
   const generatePeriods = () => {
     if (granularity === 'daily') {
       return eachDayOfInterval({ start, end }).map(date => ({
-        label: format(date, 'EEE dd/MM', { locale: es }),
+        label: format(date, 'dd/MM', { locale: es }),
         shortLabel: format(date, 'dd', { locale: es }),
         startDate: date,
         endDate: date,
@@ -205,11 +215,20 @@ export const generateCashFlowReport = async (
     }
   };
 
-  // Get data for a specific period
+  // Get data for a specific period - using bank movements for executed
   const getPeriodData = (periodStart: Date, periodEnd: Date) => {
     const startStr = format(periodStart, 'yyyy-MM-dd');
     const endStr = format(periodEnd, 'yyyy-MM-dd');
 
+    // Executed from bank movements
+    const periodMovements = filteredMovements.filter(m => 
+      m.movement_date >= startStr && m.movement_date <= endStr
+    );
+    
+    const executedIncome = periodMovements.filter(m => m.type === 'income').reduce((s, m) => s + m.amount, 0);
+    const executedExpense = periodMovements.filter(m => m.type === 'expense').reduce((s, m) => s + m.amount, 0);
+
+    // Projected from entries
     const periodEntries = filteredEntries.filter(e => 
       e.scheduled_date >= startStr && e.scheduled_date <= endStr
     );
@@ -217,9 +236,6 @@ export const generateCashFlowReport = async (
       i.due_date >= startStr && i.due_date <= endStr
     );
 
-    const executedIncome = periodEntries.filter(e => e.type === 'income' && e.is_executed).reduce((s, e) => s + e.amount, 0);
-    const executedExpense = periodEntries.filter(e => e.type === 'expense' && e.is_executed).reduce((s, e) => s + e.amount, 0) +
-      periodInstances.filter(i => i.status === 'paid').reduce((s, i) => s + (i.actual_amount || i.expected_amount), 0);
     const projectedIncome = periodEntries.filter(e => e.type === 'income' && !e.is_executed).reduce((s, e) => s + e.amount, 0);
     const projectedExpense = periodEntries.filter(e => e.type === 'expense' && !e.is_executed).reduce((s, e) => s + e.amount, 0) +
       periodInstances.filter(i => i.status === 'pending' || i.status === 'overdue').reduce((s, i) => s + i.expected_amount, 0);
@@ -227,64 +243,53 @@ export const generateCashFlowReport = async (
     return { executedIncome, executedExpense, projectedIncome, projectedExpense };
   };
 
-  // Get category data for a specific period (executed only)
+  // Get category data for a specific period (executed only - from bank movements)
   const getPeriodCategoryData = (periodStart: Date, periodEnd: Date, type: 'income' | 'expense') => {
     const startStr = format(periodStart, 'yyyy-MM-dd');
     const endStr = format(periodEnd, 'yyyy-MM-dd');
 
-    const periodEntries = filteredEntries.filter(e => 
-      e.scheduled_date >= startStr && e.scheduled_date <= endStr &&
-      e.type === type &&
-      e.is_executed
+    const periodMovements = filteredMovements.filter(m => 
+      m.movement_date >= startStr && m.movement_date <= endStr &&
+      m.type === type
     );
 
     const categoryTotals = new Map<string, number>();
-    periodEntries.forEach(e => {
-      const catName = e.category?.name || 'Sin categoría';
-      categoryTotals.set(catName, (categoryTotals.get(catName) || 0) + e.amount);
+    periodMovements.forEach(m => {
+      const catName = m.category?.name || 'Sin categoría';
+      categoryTotals.set(catName, (categoryTotals.get(catName) || 0) + m.amount);
     });
-
-    // For expenses, also include paid recurring instances
-    if (type === 'expense') {
-      const periodInstances = filteredInstances.filter(i => 
-        i.due_date >= startStr && i.due_date <= endStr &&
-        i.status === 'paid'
-      );
-      periodInstances.forEach(i => {
-        const catName = i.recurring_charge?.category?.name || 'Cargos Recurrentes';
-        categoryTotals.set(catName, (categoryTotals.get(catName) || 0) + (i.actual_amount || i.expected_amount));
-      });
-    }
 
     return categoryTotals;
   };
 
-  // Draw line chart
+  // Draw line chart with proper spacing and different colors
   const drawLineChart = (
     startX: number, 
     startY: number, 
     width: number, 
     height: number, 
     data: { label: string; projected: number; executed: number }[],
-    title: string,
-    color: [number, number, number]
+    title: string
   ) => {
-    const chartMargin = 25;
-    const chartWidth = width - chartMargin * 2;
-    const chartHeight = height - 35;
+    const chartMarginLeft = 15;
+    const chartMarginRight = 15;
+    const chartMarginTop = 25;
+    const chartMarginBottom = 35;
+    const chartWidth = width - chartMarginLeft - chartMarginRight;
+    const chartHeight = height - chartMarginTop - chartMarginBottom;
 
     // Title
-    doc.setFontSize(10);
+    doc.setFontSize(11);
     doc.setTextColor(...secondaryColor);
     doc.setFont('helvetica', 'bold');
-    doc.text(title, startX + width / 2, startY, { align: 'center' });
+    doc.text(title, startX + width / 2, startY + 8, { align: 'center' });
 
     // Background
     doc.setFillColor(...lightGray);
-    doc.roundedRect(startX, startY + 5, width, height - 5, 2, 2, 'F');
+    doc.roundedRect(startX, startY + 12, width, height - 12, 3, 3, 'F');
 
-    const chartStartX = startX + chartMargin;
-    const chartStartY = startY + 20;
+    const chartStartX = startX + chartMarginLeft;
+    const chartStartY = startY + chartMarginTop;
 
     // Calculate max value for scaling
     const allValues = data.flatMap(d => [d.projected, d.executed]).filter(v => v > 0);
@@ -299,16 +304,15 @@ export const generateCashFlowReport = async (
     }
 
     // Draw data points and lines
-    const pointSpacing = chartWidth / Math.max(data.length - 1, 1);
+    const pointSpacing = data.length > 1 ? chartWidth / (data.length - 1) : chartWidth;
     
-    // Projected line (dashed)
     const projectedPoints: { x: number; y: number; value: number }[] = [];
     const executedPoints: { x: number; y: number; value: number }[] = [];
 
     data.forEach((d, i) => {
       const x = chartStartX + (i * pointSpacing);
       
-      if (d.projected > 0 || d.executed === 0) {
+      if (d.projected > 0) {
         const y = chartStartY + chartHeight - (d.projected / maxValue * chartHeight);
         projectedPoints.push({ x, y, value: d.projected });
       }
@@ -319,77 +323,93 @@ export const generateCashFlowReport = async (
       }
     });
 
-    // Draw projected line (dashed, lighter color)
-    if (projectedPoints.length > 1) {
-      doc.setDrawColor(color[0], color[1], color[2]);
-      doc.setLineWidth(0.3);
-      for (let i = 0; i < projectedPoints.length - 1; i++) {
-        // Dashed line effect
-        const dx = projectedPoints[i + 1].x - projectedPoints[i].x;
-        const dy = projectedPoints[i + 1].y - projectedPoints[i].y;
-        const steps = 5;
-        for (let s = 0; s < steps; s += 2) {
-          const startRatio = s / steps;
-          const endRatio = Math.min((s + 1) / steps, 1);
-          doc.line(
-            projectedPoints[i].x + dx * startRatio,
-            projectedPoints[i].y + dy * startRatio,
-            projectedPoints[i].x + dx * endRatio,
-            projectedPoints[i].y + dy * endRatio
-          );
+    // Draw projected line (BLUE color, dashed)
+    if (projectedPoints.length > 0) {
+      doc.setDrawColor(...projectedLineColor);
+      doc.setLineWidth(1);
+      
+      if (projectedPoints.length > 1) {
+        for (let i = 0; i < projectedPoints.length - 1; i++) {
+          const dx = projectedPoints[i + 1].x - projectedPoints[i].x;
+          const dy = projectedPoints[i + 1].y - projectedPoints[i].y;
+          const steps = 6;
+          for (let s = 0; s < steps; s += 2) {
+            const startRatio = s / steps;
+            const endRatio = Math.min((s + 1) / steps, 1);
+            doc.line(
+              projectedPoints[i].x + dx * startRatio,
+              projectedPoints[i].y + dy * startRatio,
+              projectedPoints[i].x + dx * endRatio,
+              projectedPoints[i].y + dy * endRatio
+            );
+          }
         }
       }
+      
       // Draw projected points
       projectedPoints.forEach(p => {
-        doc.setFillColor(color[0], color[1], color[2]);
-        doc.circle(p.x, p.y, 1.5, 'S');
+        doc.setFillColor(255, 255, 255);
+        doc.setDrawColor(...projectedLineColor);
+        doc.setLineWidth(1);
+        doc.circle(p.x, p.y, 2.5, 'FD');
       });
     }
 
-    // Draw executed line (solid, darker color)
-    if (executedPoints.length > 1) {
-      doc.setDrawColor(color[0] * 0.7, color[1] * 0.7, color[2] * 0.7);
-      doc.setLineWidth(0.8);
-      for (let i = 0; i < executedPoints.length - 1; i++) {
-        doc.line(executedPoints[i].x, executedPoints[i].y, executedPoints[i + 1].x, executedPoints[i + 1].y);
+    // Draw executed line (DARK color, solid)
+    if (executedPoints.length > 0) {
+      doc.setDrawColor(...executedLineColor);
+      doc.setLineWidth(1.5);
+      
+      if (executedPoints.length > 1) {
+        for (let i = 0; i < executedPoints.length - 1; i++) {
+          doc.line(executedPoints[i].x, executedPoints[i].y, executedPoints[i + 1].x, executedPoints[i + 1].y);
+        }
       }
+      
       // Draw executed points
       executedPoints.forEach(p => {
-        doc.setFillColor(color[0] * 0.7, color[1] * 0.7, color[2] * 0.7);
-        doc.circle(p.x, p.y, 2, 'F');
+        doc.setFillColor(...executedLineColor);
+        doc.circle(p.x, p.y, 2.5, 'F');
       });
     }
 
-    // Draw x-axis labels (only show some for clarity)
-    doc.setFontSize(6);
+    // Draw x-axis labels with more space
+    doc.setFontSize(7);
     doc.setTextColor(...grayColor);
-    const labelStep = Math.ceil(data.length / 7);
+    const maxLabels = Math.min(data.length, 8);
+    const labelStep = Math.max(1, Math.ceil(data.length / maxLabels));
     data.forEach((d, i) => {
       if (i % labelStep === 0 || i === data.length - 1) {
         const x = chartStartX + (i * pointSpacing);
-        doc.text(d.label, x, chartStartY + chartHeight + 8, { align: 'center' });
+        doc.text(d.label, x, chartStartY + chartHeight + 12, { align: 'center' });
       }
     });
 
-    // Legend
+    // Legend at the bottom with clear separation
     const legendY = startY + height - 8;
-    doc.setFontSize(6);
+    doc.setFontSize(7);
     
-    // Projected legend
-    doc.setDrawColor(color[0], color[1], color[2]);
-    doc.setLineWidth(0.3);
-    doc.line(startX + 10, legendY, startX + 20, legendY);
+    // Projected legend (Blue)
+    doc.setDrawColor(...projectedLineColor);
+    doc.setLineWidth(1);
+    doc.line(startX + 15, legendY, startX + 30, legendY);
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(...projectedLineColor);
+    doc.circle(startX + 22.5, legendY, 2, 'FD');
     doc.setTextColor(...grayColor);
-    doc.text('Proyectado', startX + 22, legendY + 1);
+    doc.text('Proyectado', startX + 35, legendY + 1);
     
-    // Executed legend
-    doc.setDrawColor(color[0] * 0.7, color[1] * 0.7, color[2] * 0.7);
-    doc.setLineWidth(0.8);
-    doc.line(startX + 50, legendY, startX + 60, legendY);
-    doc.text('Realizado', startX + 62, legendY + 1);
+    // Executed legend (Dark)
+    doc.setDrawColor(...executedLineColor);
+    doc.setLineWidth(1.5);
+    doc.line(startX + 75, legendY, startX + 90, legendY);
+    doc.setFillColor(...executedLineColor);
+    doc.circle(startX + 82.5, legendY, 2, 'F');
+    doc.setTextColor(...grayColor);
+    doc.text('Realizado', startX + 95, legendY + 1);
   };
 
-  // Draw stacked bar chart for categories
+  // Draw stacked bar chart for categories with full category names
   const drawStackedBarChart = (
     startX: number,
     startY: number,
@@ -400,37 +420,60 @@ export const generateCashFlowReport = async (
     title: string,
     baseColor: [number, number, number]
   ) => {
-    const chartMargin = 25;
-    const chartWidth = width - chartMargin * 2;
-    const chartHeight = height - 50;
+    const chartMarginLeft = 15;
+    const chartMarginRight = 15;
+    const chartMarginTop = 25;
+    const chartMarginBottom = 55; // More space for legend
+    const chartWidth = width - chartMarginLeft - chartMarginRight;
+    const chartHeight = height - chartMarginTop - chartMarginBottom;
 
     // Title
-    doc.setFontSize(10);
+    doc.setFontSize(11);
     doc.setTextColor(...secondaryColor);
     doc.setFont('helvetica', 'bold');
-    doc.text(title, startX + width / 2, startY, { align: 'center' });
+    doc.text(title, startX + width / 2, startY + 8, { align: 'center' });
 
     // Background
     doc.setFillColor(...lightGray);
-    doc.roundedRect(startX, startY + 5, width, height - 5, 2, 2, 'F');
+    doc.roundedRect(startX, startY + 12, width, height - 12, 3, 3, 'F');
 
-    const chartStartX = startX + chartMargin;
-    const chartStartY = startY + 20;
+    const chartStartX = startX + chartMarginLeft;
+    const chartStartY = startY + chartMarginTop;
 
     // Get all unique categories
     const allCategories = new Set<string>();
     periodData.forEach(cats => cats.forEach((_, cat) => allCategories.add(cat)));
     const categories = Array.from(allCategories);
 
-    // Generate colors for categories
+    if (categories.length === 0) {
+      doc.setFontSize(9);
+      doc.setTextColor(...grayColor);
+      doc.text('Sin datos para este período', startX + width / 2, startY + height / 2, { align: 'center' });
+      return;
+    }
+
+    // Generate distinct colors for categories
     const categoryColors: [number, number, number][] = categories.map((_, i) => {
-      const hueShift = (i * 40) % 360;
-      // Simple color variation based on base color
+      const hues = [0, 210, 120, 45, 280, 180, 330, 60]; // Red, Blue, Green, Orange, Purple, Cyan, Pink, Yellow
+      const hue = hues[i % hues.length];
+      // Convert HSL to RGB approximation
+      const saturation = 0.65;
+      const lightness = 0.5;
+      const c = (1 - Math.abs(2 * lightness - 1)) * saturation;
+      const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
+      const m = lightness - c / 2;
+      let r = 0, g = 0, b = 0;
+      if (hue < 60) { r = c; g = x; b = 0; }
+      else if (hue < 120) { r = x; g = c; b = 0; }
+      else if (hue < 180) { r = 0; g = c; b = x; }
+      else if (hue < 240) { r = 0; g = x; b = c; }
+      else if (hue < 300) { r = x; g = 0; b = c; }
+      else { r = c; g = 0; b = x; }
       return [
-        Math.min(255, Math.max(0, baseColor[0] + (hueShift % 100) - 50)),
-        Math.min(255, Math.max(0, baseColor[1] + ((hueShift + 30) % 100) - 50)),
-        Math.min(255, Math.max(0, baseColor[2] + ((hueShift + 60) % 100) - 50)),
-      ];
+        Math.round((r + m) * 255),
+        Math.round((g + m) * 255),
+        Math.round((b + m) * 255)
+      ] as [number, number, number];
     });
 
     // Calculate totals per period
@@ -443,7 +486,7 @@ export const generateCashFlowReport = async (
     const maxTotal = Math.max(...periodTotals, 1);
 
     // Draw bars
-    const barWidth = chartWidth / periodLabels.length * 0.7;
+    const barWidth = Math.min(chartWidth / periodLabels.length * 0.6, 25);
     const barSpacing = chartWidth / periodLabels.length;
 
     periodLabels.forEach((label, periodIdx) => {
@@ -459,43 +502,50 @@ export const generateCashFlowReport = async (
           const barHeight = (value / maxTotal) * chartHeight;
           doc.setFillColor(...categoryColors[catIdx]);
           doc.rect(x, currentY - barHeight, barWidth, barHeight, 'F');
-          currentY -= barHeight;
-
-          // Show percentage if significant
-          const percentage = (value / total * 100);
-          if (percentage >= 15 && barHeight > 8) {
-            doc.setFontSize(5);
+          
+          // Show percentage if bar is tall enough
+          const percentage = total > 0 ? (value / total * 100) : 0;
+          if (barHeight > 12) {
+            doc.setFontSize(6);
             doc.setTextColor(255, 255, 255);
-            doc.text(`${percentage.toFixed(0)}%`, x + barWidth / 2, currentY + barHeight / 2 + 2, { align: 'center' });
+            doc.text(`${percentage.toFixed(0)}%`, x + barWidth / 2, currentY - barHeight / 2 + 2, { align: 'center' });
           }
+          
+          currentY -= barHeight;
         }
       });
     });
 
     // X-axis labels
-    doc.setFontSize(6);
+    doc.setFontSize(7);
     doc.setTextColor(...grayColor);
-    const labelStep = Math.ceil(periodLabels.length / 7);
+    const maxLabels = Math.min(periodLabels.length, 8);
+    const labelStep = Math.max(1, Math.ceil(periodLabels.length / maxLabels));
     periodLabels.forEach((label, i) => {
       if (i % labelStep === 0 || i === periodLabels.length - 1) {
         const x = chartStartX + (i * barSpacing) + barSpacing / 2;
-        doc.text(label, x, chartStartY + chartHeight + 8, { align: 'center' });
+        doc.text(label, x, chartStartY + chartHeight + 12, { align: 'center' });
       }
     });
 
-    // Legend (bottom of chart)
-    const legendY = startY + height - 15;
-    const legendX = startX + 10;
-    const legendItemWidth = Math.min((width - 20) / categories.length, 40);
+    // Legend below the chart - FULL category names
+    const legendStartY = startY + height - 40;
+    const legendItemsPerRow = 2;
+    const legendItemWidth = (width - 20) / legendItemsPerRow;
     
     categories.forEach((cat, i) => {
-      const x = legendX + (i * legendItemWidth);
+      const row = Math.floor(i / legendItemsPerRow);
+      const col = i % legendItemsPerRow;
+      const x = startX + 10 + (col * legendItemWidth);
+      const y = legendStartY + (row * 10);
+      
       doc.setFillColor(...categoryColors[i]);
-      doc.rect(x, legendY, 4, 4, 'F');
-      doc.setFontSize(5);
+      doc.rect(x, y - 3, 6, 6, 'F');
+      doc.setFontSize(7);
       doc.setTextColor(...grayColor);
-      const shortName = cat.length > 8 ? cat.substring(0, 7) + '...' : cat;
-      doc.text(shortName, x + 6, legendY + 3);
+      // Show full category name, truncate only if very long
+      const displayName = cat.length > 25 ? cat.substring(0, 24) + '...' : cat;
+      doc.text(displayName, x + 9, y + 1);
     });
   };
 
@@ -565,7 +615,7 @@ export const generateCashFlowReport = async (
 
   yPosition += boxHeight + 15;
 
-  // === SECTION 2: Line Charts - Projected vs Actual ===
+  // === SECTION 2: Line Charts - Projected vs Actual (FULL WIDTH, ONE AT A TIME) ===
   doc.setFontSize(12);
   doc.setTextColor(...secondaryColor);
   doc.setFont('helvetica', 'bold');
@@ -585,7 +635,7 @@ export const generateCashFlowReport = async (
   });
 
   const chartWidth = (pageWidth - margin * 2 - 10) / 2;
-  const chartHeight = 55;
+  const chartHeight = 75; // Bigger charts
 
   // Income line chart
   drawLineChart(
@@ -594,8 +644,7 @@ export const generateCashFlowReport = async (
     chartWidth,
     chartHeight,
     lineChartData.map(d => ({ label: d.label, projected: d.projectedIncome, executed: d.executedIncome })),
-    'Ingresos',
-    successColor
+    'Ingresos'
   );
 
   // Expense line chart
@@ -605,8 +654,7 @@ export const generateCashFlowReport = async (
     chartWidth,
     chartHeight,
     lineChartData.map(d => ({ label: d.label, projected: d.projectedExpense, executed: d.executedExpense })),
-    'Egresos',
-    warningColor
+    'Egresos'
   );
 
   yPosition += chartHeight + 15;
@@ -618,7 +666,7 @@ export const generateCashFlowReport = async (
   doc.text('ANÁLISIS POR CATEGORÍA (REALIZADOS)', margin, yPosition);
   yPosition += 5;
 
-  // Prepare category data per period
+  // Prepare category data per period from bank movements
   const incomeCategoryData = new Map<string, Map<string, number>>();
   const expenseCategoryData = new Map<string, Map<string, number>>();
   const periodLabels = periods.map(p => p.shortLabel);
@@ -630,8 +678,8 @@ export const generateCashFlowReport = async (
     expenseCategoryData.set(periodLabels[idx], expenseData);
   });
 
-  // Draw stacked bar charts side by side
-  const stackedChartHeight = 65;
+  // Draw stacked bar charts
+  const stackedChartHeight = 90; // Bigger charts with more legend space
 
   drawStackedBarChart(
     margin,
@@ -657,100 +705,101 @@ export const generateCashFlowReport = async (
 
   yPosition += stackedChartHeight + 10;
 
+  // Check if we need a new page
+  if (yPosition > pageHeight - 100) {
+    doc.addPage();
+    yPosition = addHeader();
+  }
+
   // === Real Income vs Other Income Alert ===
-  // Calculate real income (client payments) vs other income
+  // Calculate real income (client payments) vs other income from bank movements
   let realIncome = 0;
   let otherIncome = 0;
 
-  filteredEntries
-    .filter(e => e.type === 'income' && e.is_executed)
-    .forEach(e => {
-      const catName = (e.category?.name || '').toLowerCase();
-      const isRealIncome = REAL_INCOME_CATEGORIES.some(rc => catName.includes(rc));
+  filteredMovements
+    .filter(m => m.type === 'income')
+    .forEach(m => {
+      const catName = (m.category?.name || '').toLowerCase().trim();
+      const isRealIncome = REAL_INCOME_CATEGORIES.some(rc => catName === rc);
       if (isRealIncome) {
-        realIncome += e.amount;
+        realIncome += m.amount;
       } else {
-        otherIncome += e.amount;
+        otherIncome += m.amount;
       }
     });
 
   const totalRealizedIncome = realIncome + otherIncome;
-  const otherIncomePercentage = totalRealizedIncome > 0 ? (otherIncome / totalRealizedIncome) * 100 : 0;
+  const otherIncomePercentage = realIncome > 0 ? (otherIncome / realIncome) * 100 : (otherIncome > 0 ? 100 : 0);
   const hasAlert = otherIncomePercentage > 20;
 
   // Real vs Other Income indicator box
   doc.setFillColor(hasAlert ? 255 : 245, hasAlert ? 245 : 247, hasAlert ? 245 : 250);
-  doc.roundedRect(margin, yPosition, pageWidth - margin * 2, 35, 2, 2, 'F');
+  doc.roundedRect(margin, yPosition, pageWidth - margin * 2, 40, 2, 2, 'F');
 
-  doc.setFontSize(9);
+  doc.setFontSize(10);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...secondaryColor);
-  doc.text('ANÁLISIS DE FUENTES DE INGRESO (REALIZADOS)', margin + 5, yPosition + 8);
+  doc.text('ANÁLISIS DE FUENTES DE INGRESO (REALIZADOS)', margin + 5, yPosition + 10);
 
   // Two columns for the data
   const col1X = margin + 10;
-  const col2X = margin + 90;
+  const col2X = margin + 95;
   
-  doc.setFontSize(8);
+  doc.setFontSize(9);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...grayColor);
-  doc.text('Ingresos Reales (Clientes):', col1X, yPosition + 18);
+  doc.text('Ingresos Reales (Pago de Cliente):', col1X, yPosition + 22);
   doc.setTextColor(...successColor);
   doc.setFont('helvetica', 'bold');
-  doc.text(formatCurrency(realIncome), col1X, yPosition + 26);
+  doc.text(formatCurrency(realIncome), col1X, yPosition + 32);
 
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...grayColor);
-  doc.text('Otros Ingresos (Financiamientos, etc.):', col2X, yPosition + 18);
+  doc.text('Otros Ingresos (Financiamientos, etc.):', col2X, yPosition + 22);
   if (hasAlert) {
     doc.setTextColor(...warningColor);
   } else {
     doc.setTextColor(...secondaryColor);
   }
   doc.setFont('helvetica', 'bold');
-  doc.text(`${formatCurrency(otherIncome)} (${otherIncomePercentage.toFixed(1)}%)`, col2X, yPosition + 26);
+  doc.text(`${formatCurrency(otherIncome)} (${otherIncomePercentage.toFixed(1)}% de ingresos reales)`, col2X, yPosition + 32);
 
-  // Alert if other income > 20%
+  // Alert if other income > 20% of real income
   if (hasAlert) {
     const alertX = pageWidth - margin - 65;
     doc.setFillColor(...warningColor);
-    doc.roundedRect(alertX, yPosition + 10, 60, 18, 2, 2, 'F');
-    doc.setFontSize(7);
+    doc.roundedRect(alertX, yPosition + 12, 60, 20, 2, 2, 'F');
+    doc.setFontSize(8);
     doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
-    doc.text('⚠ ALERTA', alertX + 30, yPosition + 17, { align: 'center' });
+    doc.text('⚠ ALERTA', alertX + 30, yPosition + 20, { align: 'center' });
     doc.setFontSize(6);
     doc.setFont('helvetica', 'normal');
-    doc.text('Dependencia de', alertX + 30, yPosition + 22, { align: 'center' });
-    doc.text('financiamientos >20%', alertX + 30, yPosition + 26, { align: 'center' });
+    doc.text('Dependencia alta de', alertX + 30, yPosition + 26, { align: 'center' });
+    doc.text('financiamientos (>20%)', alertX + 30, yPosition + 30, { align: 'center' });
   }
 
-  yPosition += 45;
+  yPosition += 50;
 
-  // Category summary table (executed only)
+  // Category summary tables
   doc.setFontSize(10);
   doc.setTextColor(...secondaryColor);
   doc.setFont('helvetica', 'bold');
-  doc.text('Detalle por Categoría', margin, yPosition);
+  doc.text('Detalle por Categoría (Realizados)', margin, yPosition);
   yPosition += 5;
 
-  // Calculate executed totals by category
+  // Calculate executed totals by category from bank movements
   const executedIncomeByCategory = new Map<string, number>();
   const executedExpenseByCategory = new Map<string, number>();
 
-  filteredEntries.filter(e => e.type === 'income' && e.is_executed).forEach(e => {
-    const cat = e.category?.name || 'Sin categoría';
-    executedIncomeByCategory.set(cat, (executedIncomeByCategory.get(cat) || 0) + e.amount);
+  filteredMovements.filter(m => m.type === 'income').forEach(m => {
+    const cat = m.category?.name || 'Sin categoría';
+    executedIncomeByCategory.set(cat, (executedIncomeByCategory.get(cat) || 0) + m.amount);
   });
 
-  filteredEntries.filter(e => e.type === 'expense' && e.is_executed).forEach(e => {
-    const cat = e.category?.name || 'Sin categoría';
-    executedExpenseByCategory.set(cat, (executedExpenseByCategory.get(cat) || 0) + e.amount);
-  });
-
-  filteredInstances.filter(i => i.status === 'paid').forEach(i => {
-    const cat = i.recurring_charge?.category?.name || 'Cargos Recurrentes';
-    executedExpenseByCategory.set(cat, (executedExpenseByCategory.get(cat) || 0) + (i.actual_amount || i.expected_amount));
+  filteredMovements.filter(m => m.type === 'expense').forEach(m => {
+    const cat = m.category?.name || 'Sin categoría';
+    executedExpenseByCategory.set(cat, (executedExpenseByCategory.get(cat) || 0) + m.amount);
   });
 
   // Check if we need a new page
@@ -766,7 +815,7 @@ export const generateCashFlowReport = async (
       .map(([cat, amount]) => [
         cat,
         formatCurrency(amount),
-        `${((amount / totals.executedIncome) * 100).toFixed(1)}%`
+        totals.executedIncome > 0 ? `${((amount / totals.executedIncome) * 100).toFixed(1)}%` : '0%'
       ]);
 
     autoTable(doc, {
@@ -775,7 +824,7 @@ export const generateCashFlowReport = async (
       body: incomeData,
       margin: { left: margin, right: pageWidth / 2 + 5 },
       tableWidth: (pageWidth - margin * 2 - 10) / 2,
-      styles: { fontSize: 7, cellPadding: 2 },
+      styles: { fontSize: 8, cellPadding: 3 },
       headStyles: { fillColor: successColor, textColor: [255, 255, 255], fontStyle: 'bold' },
       columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' } },
     });
@@ -788,7 +837,7 @@ export const generateCashFlowReport = async (
       .map(([cat, amount]) => [
         cat,
         formatCurrency(amount),
-        `${((amount / totals.executedExpense) * 100).toFixed(1)}%`
+        totals.executedExpense > 0 ? `${((amount / totals.executedExpense) * 100).toFixed(1)}%` : '0%'
       ]);
 
     autoTable(doc, {
@@ -797,7 +846,7 @@ export const generateCashFlowReport = async (
       body: expenseData,
       margin: { left: pageWidth / 2 + 5, right: margin },
       tableWidth: (pageWidth - margin * 2 - 10) / 2,
-      styles: { fontSize: 7, cellPadding: 2 },
+      styles: { fontSize: 8, cellPadding: 3 },
       headStyles: { fillColor: warningColor, textColor: [255, 255, 255], fontStyle: 'bold' },
       columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' } },
     });

@@ -109,20 +109,52 @@ export default function CashFlow() {
     return recurringInstances.filter(i => i.recurring_charge?.currency === selectedCurrency);
   }, [recurringInstances, selectedCurrency]);
 
-  // Calculate totals
+  // Calculate current period date range
+  const currentPeriodRange = useMemo(() => {
+    let rangeStart: Date;
+    let rangeEnd: Date;
+    
+    if (viewPeriod === 'week') {
+      rangeStart = startOfWeek(currentDate, { weekStartsOn: 1 });
+      rangeEnd = endOfWeek(currentDate, { weekStartsOn: 1 });
+    } else if (viewPeriod === 'month') {
+      rangeStart = startOfMonth(currentDate);
+      rangeEnd = endOfMonth(currentDate);
+    } else {
+      rangeStart = startOfQuarter(currentDate);
+      rangeEnd = endOfQuarter(currentDate);
+    }
+    
+    return {
+      start: format(rangeStart, 'yyyy-MM-dd'),
+      end: format(rangeEnd, 'yyyy-MM-dd'),
+    };
+  }, [viewPeriod, currentDate]);
+
+  // Calculate totals based on current period
   const totals = useMemo(() => {
     const totalBalance = accounts
       .filter(a => a.currency === selectedCurrency && a.account_type !== 'credit' && a.is_active)
       .reduce((sum, a) => sum + a.current_balance, 0);
 
-    const projectedIncome = filteredEntries
+    // Filter entries by current period
+    const periodEntries = filteredEntries.filter(
+      e => e.scheduled_date >= currentPeriodRange.start && e.scheduled_date <= currentPeriodRange.end
+    );
+    
+    // Filter recurring instances by current period
+    const periodInstances = filteredInstances.filter(
+      i => i.due_date >= currentPeriodRange.start && i.due_date <= currentPeriodRange.end
+    );
+
+    const projectedIncome = periodEntries
       .filter(e => e.type === 'income' && !e.is_executed)
       .reduce((sum, e) => sum + e.amount, 0);
 
-    const projectedExpense = filteredEntries
+    const projectedExpense = periodEntries
       .filter(e => e.type === 'expense' && !e.is_executed)
       .reduce((sum, e) => sum + e.amount, 0) +
-      filteredInstances
+      periodInstances
         .filter(i => i.status === 'pending' || i.status === 'overdue')
         .reduce((sum, i) => sum + (i.expected_amount || 0), 0);
 
@@ -132,7 +164,7 @@ export default function CashFlow() {
       projectedExpense,
       projectedBalance: totalBalance + projectedIncome - projectedExpense,
     };
-  }, [accounts, filteredEntries, filteredInstances, selectedCurrency]);
+  }, [accounts, filteredEntries, filteredInstances, selectedCurrency, currentPeriodRange]);
 
   // Navigation handlers
   const handleNavigate = (direction: 'prev' | 'next') => {

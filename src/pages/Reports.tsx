@@ -225,6 +225,22 @@ export default function Reports() {
         return a.accountAlias.localeCompare(b.accountAlias);
       });
 
+      // Check for negative balances BEFORE showing confirmation dialog
+      const accountsWithNegativeBalance = accountBalances.filter(a => a.currentBalance < 0);
+      if (accountsWithNegativeBalance.length > 0) {
+        const accountsList = accountsWithNegativeBalance
+          .map(a => `• ${a.accountAlias} (${a.bankName}): ${formatCurrency(a.currentBalance, a.currency)}`)
+          .join('\n');
+        toast.error(
+          `No se puede generar el reporte. Las siguientes cuentas tienen saldo negativo:\n\n${accountsList}`,
+          {
+            icon: <AlertCircle className="h-4 w-4" />,
+            duration: 8000,
+          }
+        );
+        return;
+      }
+
       // Store prepared data and show confirmation dialog
       setPreparedReportData({ banksData, accountBalances });
       setShowConfirmDialog(true);

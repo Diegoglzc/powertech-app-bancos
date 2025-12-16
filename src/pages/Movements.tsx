@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Select,
   SelectContent,
@@ -49,6 +50,8 @@ import { useCategories } from '@/hooks/useCategories';
 import { useContacts } from '@/hooks/useContacts';
 import { useBankAccounts } from '@/hooks/useBankAccounts';
 import { useMovements, useCreateMovement, useCreateTransfer, useDeleteMovement } from '@/hooks/useMovements';
+import { useCreatePayrollMovements } from '@/hooks/useCreatePayrollMovements';
+import { PayrollBreakdownPanel, PayrollItem, PayrollType } from '@/components/movements/PayrollBreakdownPanel';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -100,6 +103,7 @@ export default function Movements() {
   const createMovement = useCreateMovement();
   const createTransfer = useCreateTransfer();
   const deleteMovement = useDeleteMovement();
+  const createPayrollMovements = useCreatePayrollMovements();
   
   // Form state
   const [formData, setFormData] = useState({
@@ -116,6 +120,11 @@ export default function Movements() {
     destinationAccountId: '',
     exchangeRate: '',
   });
+
+  // Payroll breakdown state
+  const [isPayrollBreakdown, setIsPayrollBreakdown] = useState(false);
+  const [payrollType, setPayrollType] = useState<PayrollType>('nomina');
+  const [payrollItems, setPayrollItems] = useState<PayrollItem[]>([]);
 
   const activeAccounts = accounts.filter(a => a.is_active);
 
@@ -146,6 +155,10 @@ export default function Movements() {
 
   // Check if category requires reference or description
   const requiresReference = selectedCategory?.input_mode === 'reference';
+
+  // Check if category is "Pago de Nómina"
+  const isPayrollCategory = selectedCategory?.name?.toLowerCase() === 'pago de nómina';
+  const showPayrollCheckbox = isPayrollCategory && formData.amount && parseFloat(formData.amount) > 0;
 
   // Filter contacts by type (clients for income, suppliers for expense)
   const filteredContacts = useMemo(() => {
@@ -248,6 +261,9 @@ export default function Movements() {
       destinationAccountId: '',
       exchangeRate: '',
     });
+    setIsPayrollBreakdown(false);
+    setPayrollType('nomina');
+    setPayrollItems([]);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -285,26 +301,64 @@ export default function Movements() {
         toast.error('Por favor selecciona una categoría');
         return;
       }
-      
-      const finalDescription = requiresReference 
-        ? generatedDescription 
-        : (selectedCategory ? `${selectedCategory.name} - ${formData.description}` : formData.description);
-      
-      createMovement.mutate({
-        account_id: formData.accountId,
-        movement_date: formData.date,
-        type: formData.type,
-        category_id: formData.categoryId,
-        amount: parseFloat(formData.amount),
-        description: finalDescription,
-        reference: formData.reference || null,
-        contact_id: formData.contactId || null,
-      }, {
-        onSuccess: () => {
-          setIsDialogOpen(false);
-          resetForm();
+
+      // Handle payroll breakdown
+      if (isPayrollBreakdown && isPayrollCategory) {
+        const totalBreakdown = payrollItems.reduce((sum, item) => sum + (parseFloat(item.amount) || 0), 0);
+        const originalAmount = parseFloat(formData.amount);
+        
+        if (Math.abs(totalBreakdown - originalAmount) > 0.01) {
+          toast.error('El total desglosado debe ser igual al monto original');
+          return;
         }
-      });
+        
+        if (payrollItems.length === 0) {
+          toast.error('Debes agregar al menos un empleado al desglose');
+          return;
+        }
+        
+        const hasInvalidItems = payrollItems.some(item => !item.employeeName.trim() || parseFloat(item.amount) <= 0);
+        if (hasInvalidItems) {
+          toast.error('Todos los empleados deben tener nombre y monto válido');
+          return;
+        }
+
+        createPayrollMovements.mutate({
+          accountId: formData.accountId,
+          date: formData.date,
+          categoryId: formData.categoryId,
+          categoryName: selectedCategory?.name || 'Pago de Nómina',
+          payrollType,
+          items: payrollItems,
+          contactId: formData.contactId || null,
+        }, {
+          onSuccess: () => {
+            setIsDialogOpen(false);
+            resetForm();
+          }
+        });
+      } else {
+        // Normal movement
+        const finalDescription = requiresReference 
+          ? generatedDescription 
+          : (selectedCategory ? `${selectedCategory.name} - ${formData.description}` : formData.description);
+        
+        createMovement.mutate({
+          account_id: formData.accountId,
+          movement_date: formData.date,
+          type: formData.type,
+          category_id: formData.categoryId,
+          amount: parseFloat(formData.amount),
+          description: finalDescription,
+          reference: formData.reference || null,
+          contact_id: formData.contactId || null,
+        }, {
+          onSuccess: () => {
+            setIsDialogOpen(false);
+            resetForm();
+          }
+        });
+      }
     }
   };
 
@@ -419,7 +473,7 @@ export default function Movements() {
                 Nuevo Movimiento
               </Button>
             </DialogTrigger>
-            <DialogContent className="sm:max-w-[600px]">
+            <DialogContent className="sm:max-w-[700px] max-h-[90vh] overflow-y-auto">
               <DialogHeader>
                 <DialogTitle>Registrar Nuevo Movimiento</DialogTitle>
                 <DialogDescription>
@@ -593,7 +647,13 @@ export default function Movements() {
                         <Label htmlFor="category">Categoría *</Label>
                         <Select 
                           value={formData.categoryId} 
-                          onValueChange={(v) => setFormData({...formData, categoryId: v})}
+                          onValueChange={(v) => {
+                            setFormData({...formData, categoryId: v});
+                            // Reset payroll breakdown when category changes
+                            setIsPayrollBreakdown(false);
+                            setPayrollItems([]);
+                            setPayrollType('nomina');
+                          }}
                         >
                           <SelectTrigger>
                             <SelectValue placeholder="Seleccionar categoría" />
@@ -630,6 +690,41 @@ export default function Movements() {
                       />
                     </div>
                   </div>
+
+                  {/* Payroll Breakdown Checkbox - Only for "Pago de Nómina" category */}
+                  {showPayrollCheckbox && (
+                    <div className="flex items-center space-x-2">
+                      <Checkbox
+                        id="payrollBreakdown"
+                        checked={isPayrollBreakdown}
+                        onCheckedChange={(checked) => {
+                          setIsPayrollBreakdown(checked === true);
+                          if (!checked) {
+                            setPayrollItems([]);
+                            setPayrollType('nomina');
+                          }
+                        }}
+                      />
+                      <Label
+                        htmlFor="payrollBreakdown"
+                        className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer"
+                      >
+                        Desglosar por empleado
+                      </Label>
+                    </div>
+                  )}
+
+                  {/* Payroll Breakdown Panel */}
+                  {showPayrollCheckbox && isPayrollBreakdown && selectedAccount && (
+                    <PayrollBreakdownPanel
+                      totalAmount={parseFloat(formData.amount) || 0}
+                      currency={selectedAccount.currency}
+                      payrollType={payrollType}
+                      items={payrollItems}
+                      onPayrollTypeChange={setPayrollType}
+                      onItemsChange={setPayrollItems}
+                    />
+                  )}
 
                   {/* Row 4: Contact (Client/Supplier) */}
                   {formData.type !== 'transfer' && (
@@ -719,9 +814,13 @@ export default function Movements() {
                   <Button 
                     type="submit" 
                     className="bg-primary text-primary-foreground hover:bg-primary/90"
-                    disabled={createMovement.isPending || createTransfer.isPending}
+                    disabled={createMovement.isPending || createTransfer.isPending || createPayrollMovements.isPending}
                   >
-                    {(createMovement.isPending || createTransfer.isPending) ? 'Guardando...' : 'Guardar Movimiento'}
+                    {(createMovement.isPending || createTransfer.isPending || createPayrollMovements.isPending) 
+                      ? 'Guardando...' 
+                      : isPayrollBreakdown 
+                        ? `Guardar ${payrollItems.length} Movimientos`
+                        : 'Guardar Movimiento'}
                   </Button>
                 </DialogFooter>
               </form>

@@ -411,12 +411,12 @@ export const generateCashFlowReport = async (
         }
       }
       
-      // Hollow circles for projected
+      // Hollow circles for projected - small points
       projectedPoints.forEach((p) => {
         doc.setFillColor(255, 255, 255);
         doc.setDrawColor(...colorProjected);
-        doc.setLineWidth(1);
-        doc.circle(p.x, p.y, 2.5, 'FD');
+        doc.setLineWidth(0.8);
+        doc.circle(p.x, p.y, 1.5, 'FD');
       });
     }
 
@@ -431,10 +431,10 @@ export const generateCashFlowReport = async (
         }
       }
       
-      // Filled circles for executed
+      // Filled circles for executed - small points
       executedPoints.forEach((p) => {
         doc.setFillColor(...colorExecuted);
-        doc.circle(p.x, p.y, 2.5, 'F');
+        doc.circle(p.x, p.y, 1.5, 'F');
       });
     }
 
@@ -458,20 +458,20 @@ export const generateCashFlowReport = async (
     
     // Projected legend
     doc.setDrawColor(...colorProjected);
-    doc.setLineWidth(1);
+    doc.setLineWidth(0.8);
     doc.line(legendCenterX - 80, legendY, legendCenterX - 68, legendY);
     doc.setFillColor(255, 255, 255);
     doc.setDrawColor(...colorProjected);
-    doc.circle(legendCenterX - 74, legendY, 2, 'FD');
+    doc.circle(legendCenterX - 74, legendY, 1.5, 'FD');
     doc.setTextColor(80, 80, 80);
     doc.text('Proyectado', legendCenterX - 64, legendY + 2);
     
     // Executed legend
     doc.setDrawColor(...colorExecuted);
-    doc.setLineWidth(1.5);
+    doc.setLineWidth(1);
     doc.line(legendCenterX + 15, legendY, legendCenterX + 27, legendY);
     doc.setFillColor(...colorExecuted);
-    doc.circle(legendCenterX + 21, legendY, 2, 'F');
+    doc.circle(legendCenterX + 21, legendY, 1.5, 'F');
     doc.setTextColor(80, 80, 80);
     doc.text('Realizado', legendCenterX + 31, legendY + 2);
   };
@@ -829,12 +829,12 @@ export const generateCashFlowReport = async (
       }
     }
 
-    // Draw points
+    // Draw points - small
     points.forEach((p) => {
       doc.setFillColor(...primaryColor);
       doc.setDrawColor(...secondaryColor);
       doc.setLineWidth(0.5);
-      doc.circle(p.x, p.y, 2, 'FD');
+      doc.circle(p.x, p.y, 1.5, 'FD');
     });
 
     // X-axis labels

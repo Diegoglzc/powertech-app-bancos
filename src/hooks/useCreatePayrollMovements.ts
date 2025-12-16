@@ -35,7 +35,7 @@ export const useCreatePayrollMovements = () => {
       // Get current account balance
       const { data: account, error: accountError } = await supabase
         .from('bank_accounts')
-        .select('current_balance')
+        .select('current_balance, account_alias')
         .eq('id', accountId)
         .single();
 
@@ -44,6 +44,14 @@ export const useCreatePayrollMovements = () => {
       let currentBalance = Number(account.current_balance);
       const payrollLabel = payrollTypeLabels[payrollType];
       const movements = [];
+
+      // Calculate total payroll amount
+      const totalAmount = items.reduce((sum, item) => sum + parseFloat(item.amount), 0);
+
+      // Validate balance won't go negative
+      if (currentBalance - totalAmount < 0) {
+        throw new Error(`Saldo insuficiente en la cuenta "${account.account_alias}". Saldo actual: ${currentBalance.toLocaleString('es-MX', { minimumFractionDigits: 2 })}, Total de nómina: ${totalAmount.toLocaleString('es-MX', { minimumFractionDigits: 2 })}`);
+      }
 
       // Save employee names for predictive text (insert or ignore if exists)
       const employeeNames = items.map(item => item.employeeName.trim()).filter(Boolean);

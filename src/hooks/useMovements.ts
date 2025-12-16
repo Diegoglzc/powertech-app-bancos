@@ -123,7 +123,7 @@ export const useCreateMovement = () => {
       // Get current account balance
       const { data: account, error: accountError } = await supabase
         .from('bank_accounts')
-        .select('current_balance')
+        .select('current_balance, account_alias')
         .eq('id', movement.account_id)
         .single();
 
@@ -138,6 +138,11 @@ export const useCreateMovement = () => {
         balanceAfter = currentBalance + amount;
       } else {
         balanceAfter = currentBalance - amount;
+      }
+
+      // Validate balance won't go negative
+      if (balanceAfter < 0) {
+        throw new Error(`Saldo insuficiente en la cuenta "${account.account_alias}". Saldo actual: ${currentBalance.toLocaleString('es-MX', { minimumFractionDigits: 2 })}, Monto del movimiento: ${amount.toLocaleString('es-MX', { minimumFractionDigits: 2 })}`);
       }
 
       // Insert movement
@@ -198,7 +203,7 @@ export const useCreateTransfer = () => {
       // Get source account balance
       const { data: sourceAccount, error: sourceError } = await supabase
         .from('bank_accounts')
-        .select('current_balance')
+        .select('current_balance, account_alias')
         .eq('id', sourceAccountId)
         .single();
 
@@ -215,6 +220,11 @@ export const useCreateTransfer = () => {
 
       const sourceBalanceAfter = Number(sourceAccount.current_balance) - sourceAmount;
       const destBalanceAfter = Number(destAccount.current_balance) + destinationAmount;
+
+      // Validate source balance won't go negative
+      if (sourceBalanceAfter < 0) {
+        throw new Error(`Saldo insuficiente en la cuenta "${sourceAccount.account_alias}". Saldo actual: ${Number(sourceAccount.current_balance).toLocaleString('es-MX', { minimumFractionDigits: 2 })}, Monto del traspaso: ${sourceAmount.toLocaleString('es-MX', { minimumFractionDigits: 2 })}`);
+      }
 
       // Insert expense movement (source)
       const { error: expenseError } = await supabase
@@ -288,10 +298,10 @@ export const useDeleteMovement = () => {
 
       if (getError) throw getError;
 
-      // Get current account balance
+      // Get current account balance and alias
       const { data: account, error: accountError } = await supabase
         .from('bank_accounts')
-        .select('current_balance')
+        .select('current_balance, account_alias')
         .eq('id', movement.account_id)
         .single();
 
@@ -303,6 +313,11 @@ export const useDeleteMovement = () => {
         newBalance = Number(account.current_balance) - Number(movement.amount);
       } else {
         newBalance = Number(account.current_balance) + Number(movement.amount);
+      }
+
+      // Validate balance won't go negative when deleting an income
+      if (newBalance < 0) {
+        throw new Error(`No se puede eliminar este movimiento. La cuenta "${account.account_alias}" quedaría con saldo negativo.`);
       }
 
       // Delete movement

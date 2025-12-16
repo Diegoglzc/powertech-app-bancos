@@ -524,7 +524,7 @@ export default function CashFlow() {
                         <button
                           key={type}
                           type="button"
-                          onClick={() => setFormData({...formData, movementType: type, categoryId: ''})}
+                          onClick={() => setFormData({...formData, movementType: type, categoryId: '', contactId: ''})}
                           className={cn(
                             'flex items-center justify-center gap-2 rounded-lg border-2 p-3 transition-all',
                             formData.movementType === type 
@@ -588,11 +588,17 @@ export default function CashFlow() {
                         <SelectValue placeholder="Seleccionar (opcional)" />
                       </SelectTrigger>
                       <SelectContent>
-                        {contacts.filter(c => c.is_active).map(c => (
-                          <SelectItem key={c.id} value={c.id}>
-                            {c.name}
-                          </SelectItem>
-                        ))}
+                        {contacts
+                          .filter(c => c.is_active && (
+                            formData.movementType === 'income' 
+                              ? c.type === 'cliente' 
+                              : c.type === 'proveedor'
+                          ))
+                          .map(c => (
+                            <SelectItem key={c.id} value={c.id}>
+                              {c.name}
+                            </SelectItem>
+                          ))}
                       </SelectContent>
                     </Select>
                   </div>

@@ -45,6 +45,15 @@ export const useCreatePayrollMovements = () => {
       const payrollLabel = payrollTypeLabels[payrollType];
       const movements = [];
 
+      // Save employee names for predictive text (insert or ignore if exists)
+      const employeeNames = items.map(item => item.employeeName.trim()).filter(Boolean);
+      for (const name of employeeNames) {
+        await supabase
+          .from('payroll_employees')
+          .upsert({ name }, { onConflict: 'name', ignoreDuplicates: true })
+          .select();
+      }
+
       // Create one movement per employee
       for (const item of items) {
         const amount = parseFloat(item.amount);
@@ -88,6 +97,7 @@ export const useCreatePayrollMovements = () => {
       queryClient.invalidateQueries({ queryKey: ['bank-movements'] });
       queryClient.invalidateQueries({ queryKey: ['recent-movements'] });
       queryClient.invalidateQueries({ queryKey: ['bank-accounts'] });
+      queryClient.invalidateQueries({ queryKey: ['payroll-employees'] });
       toast.success(`${data.count} movimientos de nómina registrados correctamente`);
     },
     onError: (error) => {

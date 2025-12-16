@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/table';
 import { Plus, Trash2, AlertCircle, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { usePayrollEmployees } from '@/hooks/usePayrollEmployees';
 
 export type PayrollType = 'nomina' | 'aguinaldo' | 'ptu';
 
@@ -50,6 +51,72 @@ const formatCurrency = (amount: number, currency: string) => {
   }).format(amount);
 };
 
+interface AutocompleteInputProps {
+  value: string;
+  onChange: (value: string) => void;
+  suggestions: string[];
+  placeholder?: string;
+}
+
+function AutocompleteInput({ value, onChange, suggestions, placeholder }: AutocompleteInputProps) {
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [filteredSuggestions, setFilteredSuggestions] = useState<string[]>([]);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (value.trim()) {
+      const filtered = suggestions.filter(s => 
+        s.toLowerCase().includes(value.toLowerCase()) && 
+        s.toLowerCase() !== value.toLowerCase()
+      );
+      setFilteredSuggestions(filtered.slice(0, 5));
+    } else {
+      setFilteredSuggestions([]);
+    }
+  }, [value, suggestions]);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
+        setShowSuggestions(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  return (
+    <div ref={wrapperRef} className="relative">
+      <Input
+        ref={inputRef}
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onFocus={() => setShowSuggestions(true)}
+        className="input-focus"
+      />
+      {showSuggestions && filteredSuggestions.length > 0 && (
+        <div className="absolute z-50 w-full mt-1 bg-popover border border-border rounded-md shadow-lg max-h-40 overflow-auto">
+          {filteredSuggestions.map((suggestion, index) => (
+            <button
+              key={index}
+              type="button"
+              className="w-full px-3 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground"
+              onClick={() => {
+                onChange(suggestion);
+                setShowSuggestions(false);
+              }}
+            >
+              {suggestion}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function PayrollBreakdownPanel({
   totalAmount,
   currency,
@@ -58,6 +125,9 @@ export function PayrollBreakdownPanel({
   onPayrollTypeChange,
   onItemsChange,
 }: PayrollBreakdownPanelProps) {
+  const { data: employees = [] } = usePayrollEmployees();
+  const employeeNames = useMemo(() => employees.map(e => e.name), [employees]);
+
   const addItem = () => {
     const newItem: PayrollItem = {
       id: crypto.randomUUID(),
@@ -125,11 +195,11 @@ export function PayrollBreakdownPanel({
             {items.map((item) => (
               <TableRow key={item.id}>
                 <TableCell className="py-2">
-                  <Input
+                  <AutocompleteInput
                     placeholder="Nombre del empleado"
                     value={item.employeeName}
-                    onChange={(e) => updateItem(item.id, 'employeeName', e.target.value)}
-                    className="input-focus"
+                    onChange={(value) => updateItem(item.id, 'employeeName', value)}
+                    suggestions={employeeNames}
                   />
                 </TableCell>
                 <TableCell className="py-2">

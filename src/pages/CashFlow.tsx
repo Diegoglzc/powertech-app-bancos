@@ -591,8 +591,8 @@ export default function CashFlow() {
                         {contacts
                           .filter(c => c.is_active && (
                             formData.movementType === 'income' 
-                              ? c.type === 'cliente' 
-                              : c.type === 'proveedor'
+                              ? c.type === 'client' 
+                              : c.type === 'supplier'
                           ))
                           .map(c => (
                             <SelectItem key={c.id} value={c.id}>

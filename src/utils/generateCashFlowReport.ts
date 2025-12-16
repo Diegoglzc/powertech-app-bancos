@@ -376,12 +376,21 @@ export const generateCashFlowReport = async (
         }
       }
       
-      // Draw projected points (hollow circles)
-      projectedPoints.forEach(p => {
+      // Draw projected points (hollow circles) with value labels
+      projectedPoints.forEach((p, idx) => {
         doc.setFillColor(255, 255, 255);
         doc.setDrawColor(...colorProjected);
         doc.setLineWidth(1.5);
         doc.circle(p.x, p.y, 3, 'FD');
+        
+        // Value label above the point
+        doc.setFontSize(6);
+        doc.setTextColor(...colorProjected);
+        doc.setFont('helvetica', 'bold');
+        const valueLabel = formatAxisValue(p.value);
+        // Position above the point, offset slightly if not first/last to avoid overlap
+        const labelY = Math.max(chartStartY + 5, p.y - 6);
+        doc.text(valueLabel, p.x, labelY, { align: 'center' });
       });
     }
 
@@ -396,10 +405,19 @@ export const generateCashFlowReport = async (
         }
       }
       
-      // Draw executed points (filled circles)
-      executedPoints.forEach(p => {
+      // Draw executed points (filled circles) with value labels
+      executedPoints.forEach((p, idx) => {
         doc.setFillColor(...colorExecuted);
         doc.circle(p.x, p.y, 3, 'F');
+        
+        // Value label below the point
+        doc.setFontSize(6);
+        doc.setTextColor(...colorExecuted);
+        doc.setFont('helvetica', 'bold');
+        const valueLabel = formatAxisValue(p.value);
+        // Position below the point
+        const labelY = Math.min(chartStartY + chartHeight - 2, p.y + 9);
+        doc.text(valueLabel, p.x, labelY, { align: 'center' });
       });
     }
 

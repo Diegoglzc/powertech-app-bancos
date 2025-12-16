@@ -716,45 +716,210 @@ export const generateCashFlowReport = async (
   doc.setFont('helvetica', 'bold');
   doc.text(formatCurrency(projectedBalance), margin + (boxWidth + 5) * 3 + 5, yPosition + 20);
 
-  yPosition += boxHeight + 15;
+  yPosition += boxHeight + 10;
 
-  // Deviation summary box
-  const incomeDeviation = totals.projectedIncome > 0 
-    ? ((totals.executedIncome - totals.projectedIncome) / totals.projectedIncome * 100) 
-    : 0;
-  const expenseDeviation = totals.projectedExpense > 0 
-    ? ((totals.executedExpense - totals.projectedExpense) / totals.projectedExpense * 100) 
-    : 0;
+  // === Daily Balance Chart ===
+  // Draw simple line chart for daily balance
+  const drawBalanceChart = (
+    startX: number, 
+    startY: number, 
+    width: number, 
+    height: number
+  ) => {
+    const chartMarginLeft = 45;
+    const chartMarginRight = 15;
+    const chartMarginTop = 18;
+    const chartMarginBottom = 18;
+    const chartWidth = width - chartMarginLeft - chartMarginRight;
+    const chartHeight = height - chartMarginTop - chartMarginBottom;
 
-  doc.setFillColor(250, 250, 255);
-  doc.roundedRect(margin, yPosition, pageWidth - margin * 2, 35, 2, 2, 'F');
-  
-  doc.setFontSize(10);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...secondaryColor);
-  doc.text('DESVIACIÓN PROYECTADO VS REAL', margin + 5, yPosition + 10);
+    // Title
+    doc.setFontSize(10);
+    doc.setTextColor(...secondaryColor);
+    doc.setFont('helvetica', 'bold');
+    doc.text('Saldo Diario del Período', startX + width / 2, startY + 10, { align: 'center' });
+
+    // Background
+    doc.setFillColor(252, 252, 252);
+    doc.setDrawColor(230, 230, 230);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(startX + chartMarginLeft - 5, startY + chartMarginTop - 3, chartWidth + 10, chartHeight + 6, 2, 2, 'FD');
+
+    const chartStartX = startX + chartMarginLeft;
+    const chartStartY = startY + chartMarginTop;
+
+    // Calculate daily balances
+    const dailyPeriods = eachDayOfInterval({ start, end });
+    const dailyBalances: { date: Date; balance: number }[] = [];
+    let runningBalance = currentBalance;
+    
+    // Sort movements by date
+    const sortedMovements = [...filteredMovements].sort((a, b) => 
+      a.movement_date.localeCompare(b.movement_date)
+    );
+    
+    // Calculate balance for each day based on movements
+    dailyPeriods.forEach(day => {
+      const dayStr = format(day, 'yyyy-MM-dd');
+      const dayMovements = sortedMovements.filter(m => m.movement_date === dayStr);
+      
+      dayMovements.forEach(m => {
+        if (m.type === 'income') {
+          runningBalance += m.amount;
+        } else if (m.type === 'expense') {
+          runningBalance -= m.amount;
+        }
+      });
+      
+      dailyBalances.push({ date: day, balance: runningBalance });
+    });
+
+    // If no data, show placeholder
+    if (dailyBalances.length === 0) {
+      doc.setFontSize(9);
+      doc.setTextColor(...grayColor);
+      doc.text('Sin datos de balance para el período', startX + width / 2, startY + height / 2, { align: 'center' });
+      return;
+    }
+
+    // Calculate min/max for scaling
+    const allBalances = dailyBalances.map(d => d.balance);
+    let maxBalance = Math.max(...allBalances);
+    let minBalance = Math.min(...allBalances);
+    
+    // Add padding
+    const range = maxBalance - minBalance || 1000;
+    maxBalance = maxBalance + range * 0.1;
+    minBalance = Math.max(0, minBalance - range * 0.1);
+    const adjustedRange = maxBalance - minBalance;
+
+    // Draw Y-axis labels and grid lines
+    doc.setFont('helvetica', 'normal');
+    const ySteps = 4;
+    for (let i = 0; i <= ySteps; i++) {
+      const y = chartStartY + (chartHeight * i / ySteps);
+      const value = maxBalance - (adjustedRange * i / ySteps);
+      
+      doc.setDrawColor(240, 240, 240);
+      doc.setLineWidth(0.2);
+      doc.line(chartStartX, y, chartStartX + chartWidth, y);
+      
+      doc.setFontSize(6);
+      doc.setTextColor(130, 130, 130);
+      doc.text(formatAxisValue(value), chartStartX - 5, y + 2, { align: 'right' });
+    }
+
+    // Draw line and points
+    const pointSpacing = dailyBalances.length > 1 ? chartWidth / (dailyBalances.length - 1) : chartWidth / 2;
+    const points: { x: number; y: number; balance: number }[] = [];
+
+    dailyBalances.forEach((d, i) => {
+      const x = dailyBalances.length > 1 ? chartStartX + (i * pointSpacing) : chartStartX + chartWidth / 2;
+      const normalizedBalance = (d.balance - minBalance) / adjustedRange;
+      const y = chartStartY + chartHeight - (normalizedBalance * chartHeight);
+      points.push({ x, y: Math.max(chartStartY, Math.min(chartStartY + chartHeight, y)), balance: d.balance });
+    });
+
+    // Draw line
+    if (points.length > 1) {
+      doc.setDrawColor(...secondaryColor);
+      doc.setLineWidth(1.2);
+      for (let i = 0; i < points.length - 1; i++) {
+        doc.line(points[i].x, points[i].y, points[i + 1].x, points[i + 1].y);
+      }
+    }
+
+    // Draw points
+    points.forEach((p) => {
+      doc.setFillColor(...primaryColor);
+      doc.setDrawColor(...secondaryColor);
+      doc.setLineWidth(0.5);
+      doc.circle(p.x, p.y, 2, 'FD');
+    });
+
+    // X-axis labels
+    doc.setFontSize(6);
+    doc.setTextColor(130, 130, 130);
+    const maxLabels = Math.min(dailyBalances.length, 10);
+    const labelStep = Math.max(1, Math.ceil(dailyBalances.length / maxLabels));
+    dailyBalances.forEach((d, i) => {
+      if (i % labelStep === 0 || i === dailyBalances.length - 1) {
+        const x = dailyBalances.length > 1 ? chartStartX + (i * pointSpacing) : chartStartX + chartWidth / 2;
+        doc.text(format(d.date, 'dd/MM', { locale: es }), x, chartStartY + chartHeight + 10, { align: 'center' });
+      }
+    });
+  };
+
+  // Draw balance chart
+  const balanceChartHeight = 65;
+  drawBalanceChart(margin, yPosition, pageWidth - margin * 2, balanceChartHeight);
+  yPosition += balanceChartHeight + 8;
+
+  // === Real Income vs Other Income Analysis (moved to page 1) ===
+  let realIncome = 0;
+  let otherIncome = 0;
+
+  filteredMovements
+    .filter(m => m.type === 'income')
+    .forEach(m => {
+      const catName = (m.category?.name || '').toLowerCase().trim();
+      const isRealIncome = REAL_INCOME_CATEGORIES.some(rc => catName === rc);
+      if (isRealIncome) {
+        realIncome += m.amount;
+      } else {
+        otherIncome += m.amount;
+      }
+    });
+
+  const otherIncomePercentage = realIncome > 0 ? (otherIncome / realIncome) * 100 : (otherIncome > 0 ? 100 : 0);
+  const hasAlert = otherIncomePercentage > 20;
+
+  // Income source analysis box (compact for page 1)
+  doc.setFillColor(hasAlert ? 255 : 245, hasAlert ? 245 : 247, hasAlert ? 245 : 250);
+  doc.roundedRect(margin, yPosition, pageWidth - margin * 2, 32, 2, 2, 'F');
 
   doc.setFontSize(9);
-  doc.setFont('helvetica', 'normal');
-  
-  // Income deviation
-  doc.setTextColor(...grayColor);
-  doc.text('Ingresos:', margin + 10, yPosition + 22);
-  doc.text(`Proyectado: ${formatCurrency(totals.projectedIncome)}`, margin + 45, yPosition + 22);
-  doc.text(`Real: ${formatCurrency(totals.executedIncome)}`, margin + 110, yPosition + 22);
-  doc.setTextColor(incomeDeviation >= 0 ? incomeGreenDark[0] : expenseRedDark[0], incomeDeviation >= 0 ? incomeGreenDark[1] : expenseRedDark[1], incomeDeviation >= 0 ? incomeGreenDark[2] : expenseRedDark[2]);
   doc.setFont('helvetica', 'bold');
-  doc.text(`Desv: ${incomeDeviation >= 0 ? '+' : ''}${incomeDeviation.toFixed(1)}%`, margin + 165, yPosition + 22);
+  doc.setTextColor(...secondaryColor);
+  doc.text('ANÁLISIS DE FUENTES DE INGRESO', margin + 5, yPosition + 8);
 
-  // Expense deviation
-  doc.setTextColor(...grayColor);
+  // Data in compact layout
+  const col1X = margin + 10;
+  const col2X = margin + 90;
+  
+  doc.setFontSize(8);
   doc.setFont('helvetica', 'normal');
-  doc.text('Egresos:', margin + 10, yPosition + 30);
-  doc.text(`Proyectado: ${formatCurrency(totals.projectedExpense)}`, margin + 45, yPosition + 30);
-  doc.text(`Real: ${formatCurrency(totals.executedExpense)}`, margin + 110, yPosition + 30);
-  doc.setTextColor(expenseDeviation <= 0 ? incomeGreenDark[0] : expenseRedDark[0], expenseDeviation <= 0 ? incomeGreenDark[1] : expenseRedDark[1], expenseDeviation <= 0 ? incomeGreenDark[2] : expenseRedDark[2]);
+  doc.setTextColor(...grayColor);
+  doc.text('Ingresos Reales (Pago de Cliente):', col1X, yPosition + 18);
+  doc.setTextColor(...incomeGreenDark);
   doc.setFont('helvetica', 'bold');
-  doc.text(`Desv: ${expenseDeviation >= 0 ? '+' : ''}${expenseDeviation.toFixed(1)}%`, margin + 165, yPosition + 30);
+  doc.text(formatCurrency(realIncome), col1X, yPosition + 26);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(...grayColor);
+  doc.text('Otros Ingresos:', col2X, yPosition + 18);
+  if (hasAlert) {
+    doc.setTextColor(...expenseRedDark);
+  } else {
+    doc.setTextColor(...secondaryColor);
+  }
+  doc.setFont('helvetica', 'bold');
+  doc.text(`${formatCurrency(otherIncome)} (${otherIncomePercentage.toFixed(1)}%)`, col2X, yPosition + 26);
+
+  // Alert badge (positioned to not overlap)
+  if (hasAlert) {
+    const alertX = pageWidth - margin - 50;
+    doc.setFillColor(...expenseRedDark);
+    doc.roundedRect(alertX, yPosition + 5, 45, 22, 2, 2, 'F');
+    doc.setFontSize(7);
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.text('ALERTA', alertX + 22.5, yPosition + 13, { align: 'center' });
+    doc.setFontSize(6);
+    doc.setFont('helvetica', 'normal');
+    doc.text('Alta dependencia', alertX + 22.5, yPosition + 19, { align: 'center' });
+    doc.text('financiamientos (>20%)', alertX + 22.5, yPosition + 24, { align: 'center' });
+  }
 
   // ==================== PAGE 2: TENDENCIA (both line charts) ====================
   doc.addPage();
@@ -855,77 +1020,9 @@ export const generateCashFlowReport = async (
     'Egresos por Categoría'
   );
 
-  // ==================== PAGE 4: Analysis tables and alerts ====================
+  // ==================== PAGE 4: Deviation table and category details ====================
   doc.addPage();
   yPosition = addHeader();
-
-  // === Real Income vs Other Income Alert ===
-  let realIncome = 0;
-  let otherIncome = 0;
-
-  filteredMovements
-    .filter(m => m.type === 'income')
-    .forEach(m => {
-      const catName = (m.category?.name || '').toLowerCase().trim();
-      const isRealIncome = REAL_INCOME_CATEGORIES.some(rc => catName === rc);
-      if (isRealIncome) {
-        realIncome += m.amount;
-      } else {
-        otherIncome += m.amount;
-      }
-    });
-
-  const otherIncomePercentage = realIncome > 0 ? (otherIncome / realIncome) * 100 : (otherIncome > 0 ? 100 : 0);
-  const hasAlert = otherIncomePercentage > 20;
-
-  // Real vs Other Income indicator box
-  doc.setFillColor(hasAlert ? 255 : 245, hasAlert ? 245 : 247, hasAlert ? 245 : 250);
-  doc.roundedRect(margin, yPosition, pageWidth - margin * 2, 40, 2, 2, 'F');
-
-  doc.setFontSize(10);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...secondaryColor);
-  doc.text('ANÁLISIS DE FUENTES DE INGRESO (REALIZADOS)', margin + 5, yPosition + 10);
-
-  // Two columns for the data
-  const col1X = margin + 10;
-  const col2X = margin + 95;
-  
-  doc.setFontSize(9);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...grayColor);
-  doc.text('Ingresos Reales (Pago de Cliente):', col1X, yPosition + 22);
-  doc.setTextColor(...incomeGreenDark);
-  doc.setFont('helvetica', 'bold');
-  doc.text(formatCurrency(realIncome), col1X, yPosition + 32);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...grayColor);
-  doc.text('Otros Ingresos (Financiamientos, etc.):', col2X, yPosition + 22);
-  if (hasAlert) {
-    doc.setTextColor(...expenseRedDark);
-  } else {
-    doc.setTextColor(...secondaryColor);
-  }
-  doc.setFont('helvetica', 'bold');
-  doc.text(`${formatCurrency(otherIncome)} (${otherIncomePercentage.toFixed(1)}% de ingresos reales)`, col2X, yPosition + 32);
-
-  // Alert if other income > 20% of real income
-  if (hasAlert) {
-    const alertX = pageWidth - margin - 65;
-    doc.setFillColor(...expenseRedDark);
-    doc.roundedRect(alertX, yPosition + 8, 60, 25, 2, 2, 'F');
-    doc.setFontSize(9);
-    doc.setTextColor(255, 255, 255);
-    doc.setFont('helvetica', 'bold');
-    doc.text('ALERTA', alertX + 30, yPosition + 18, { align: 'center' });
-    doc.setFontSize(7);
-    doc.setFont('helvetica', 'normal');
-    doc.text('Dependencia alta de', alertX + 30, yPosition + 25, { align: 'center' });
-    doc.text('financiamientos (>20%)', alertX + 30, yPosition + 30, { align: 'center' });
-  }
-
-  yPosition += 50;
 
   // === DEVIATION TABLE PER PERIOD ===
   doc.setFontSize(11);
@@ -954,6 +1051,30 @@ export const generateCashFlowReport = async (
     ];
   });
 
+  // Calculate totals for footer row
+  const totalProjIncome = lineChartData.reduce((sum, d) => sum + d.projectedIncome, 0);
+  const totalExecIncome = lineChartData.reduce((sum, d) => sum + d.executedIncome, 0);
+  const totalProjExpense = lineChartData.reduce((sum, d) => sum + d.projectedExpense, 0);
+  const totalExecExpense = lineChartData.reduce((sum, d) => sum + d.executedExpense, 0);
+  
+  const totalIncDev = totalProjIncome > 0 
+    ? ((totalExecIncome - totalProjIncome) / totalProjIncome * 100) 
+    : (totalExecIncome > 0 ? 100 : 0);
+  const totalExpDev = totalProjExpense > 0 
+    ? ((totalExecExpense - totalProjExpense) / totalProjExpense * 100) 
+    : (totalExecExpense > 0 ? 100 : 0);
+
+  // Add totals row
+  deviationTableData.push([
+    'TOTAL',
+    formatCurrency(totalProjIncome),
+    formatCurrency(totalExecIncome),
+    `${totalIncDev >= 0 ? '+' : ''}${totalIncDev.toFixed(1)}%`,
+    formatCurrency(totalProjExpense),
+    formatCurrency(totalExecExpense),
+    `${totalExpDev >= 0 ? '+' : ''}${totalExpDev.toFixed(1)}%`,
+  ]);
+
   autoTable(doc, {
     startY: yPosition,
     head: [[
@@ -979,6 +1100,12 @@ export const generateCashFlowReport = async (
       6: { halign: 'right', cellWidth: 20 },
     },
     didParseCell: (data) => {
+      // Style totals row
+      if (data.section === 'body' && data.row.index === deviationTableData.length - 1) {
+        data.cell.styles.fontStyle = 'bold';
+        data.cell.styles.fillColor = [245, 245, 245];
+      }
+      
       // Color deviation cells
       if (data.section === 'body') {
         const text = String(data.cell.text[0] || '');

@@ -277,7 +277,7 @@ export const generateCashFlowReport = async (
     return categoryTotals;
   };
 
-  // Draw professional line chart - FULL WIDTH with Y-axis labels
+  // Draw professional line chart - clean and minimal like reference
   const drawLineChart = (
     startX: number, 
     startY: number, 
@@ -288,48 +288,53 @@ export const generateCashFlowReport = async (
     colorProjected: [number, number, number],
     colorExecuted: [number, number, number]
   ) => {
-    const chartMarginLeft = 45; // Space for Y-axis labels
-    const chartMarginRight = 15;
-    const chartMarginTop = 20;
-    const chartMarginBottom = 30;
+    const chartMarginLeft = 50; // More space for Y-axis labels
+    const chartMarginRight = 20;
+    const chartMarginTop = 25;
+    const chartMarginBottom = 25;
     const chartWidth = width - chartMarginLeft - chartMarginRight;
     const chartHeight = height - chartMarginTop - chartMarginBottom;
 
     // Title
-    doc.setFontSize(11);
+    doc.setFontSize(10);
     doc.setTextColor(...secondaryColor);
     doc.setFont('helvetica', 'bold');
-    doc.text(title, startX + width / 2, startY + 12, { align: 'center' });
+    doc.text(title, startX + width / 2, startY + 10, { align: 'center' });
 
-    // Background
-    doc.setFillColor(...lightGray);
-    doc.roundedRect(startX, startY + 16, width, height - 16, 3, 3, 'F');
+    // Background - subtle
+    doc.setFillColor(250, 250, 250);
+    doc.roundedRect(startX + 5, startY + 14, width - 10, height - 18, 2, 2, 'F');
 
     const chartStartX = startX + chartMarginLeft;
-    const chartStartY = startY + chartMarginTop + 4;
+    const chartStartY = startY + chartMarginTop;
 
-    // Calculate max value for scaling
+    // Calculate max value for scaling with nice round numbers
     const allValues = data.flatMap(d => [d.projected, d.executed]).filter(v => v > 0);
-    const maxValue = allValues.length > 0 ? Math.max(...allValues) * 1.1 : 1000;
+    let maxValue = allValues.length > 0 ? Math.max(...allValues) : 1000;
+    
+    // Round up to nice number
+    const magnitude = Math.pow(10, Math.floor(Math.log10(maxValue)));
+    maxValue = Math.ceil(maxValue / magnitude) * magnitude * 1.2;
 
-    // Draw Y-axis labels and grid lines
-    doc.setFontSize(7);
-    doc.setTextColor(...grayColor);
-    const ySteps = 5;
+    // Draw Y-axis labels and grid lines - only 4 steps for clean look
+    doc.setFont('helvetica', 'normal');
+    const ySteps = 4;
     for (let i = 0; i <= ySteps; i++) {
       const y = chartStartY + (chartHeight * i / ySteps);
       const value = maxValue - (maxValue * i / ySteps);
       
-      // Grid line
-      doc.setDrawColor(220, 220, 220);
-      doc.setLineWidth(0.2);
+      // Grid line - very subtle
+      doc.setDrawColor(230, 230, 230);
+      doc.setLineWidth(0.1);
       doc.line(chartStartX, y, chartStartX + chartWidth, y);
       
       // Y-axis label
-      doc.text(formatAxisValue(value), startX + chartMarginLeft - 5, y + 1, { align: 'right' });
+      doc.setFontSize(7);
+      doc.setTextColor(150, 150, 150);
+      doc.text(formatAxisValue(value), chartStartX - 8, y + 1, { align: 'right' });
     }
 
-    // Draw data points and lines
+    // Collect points
     const pointSpacing = data.length > 1 ? chartWidth / (data.length - 1) : chartWidth / 2;
     
     const projectedPoints: { x: number; y: number; value: number }[] = [];
@@ -349,23 +354,24 @@ export const generateCashFlowReport = async (
       }
     });
 
-    // Draw projected line (DASHED)
+    // Draw projected line (DASHED) - thin
     if (projectedPoints.length > 0) {
       doc.setDrawColor(...colorProjected);
-      doc.setLineWidth(1.5);
+      doc.setLineWidth(0.8);
       
       if (projectedPoints.length > 1) {
         for (let i = 0; i < projectedPoints.length - 1; i++) {
           const dx = projectedPoints[i + 1].x - projectedPoints[i].x;
           const dy = projectedPoints[i + 1].y - projectedPoints[i].y;
-          const dashLength = 4;
-          const gapLength = 3;
           const totalLength = Math.sqrt(dx * dx + dy * dy);
-          const steps = Math.floor(totalLength / (dashLength + gapLength));
+          const dashLen = 3;
+          const gapLen = 2;
+          const segmentLen = dashLen + gapLen;
+          const numSegments = Math.floor(totalLength / segmentLen);
           
-          for (let s = 0; s < steps; s++) {
-            const startRatio = (s * (dashLength + gapLength)) / totalLength;
-            const endRatio = Math.min(((s * (dashLength + gapLength)) + dashLength) / totalLength, 1);
+          for (let s = 0; s < numSegments; s++) {
+            const startRatio = (s * segmentLen) / totalLength;
+            const endRatio = Math.min((s * segmentLen + dashLen) / totalLength, 1);
             doc.line(
               projectedPoints[i].x + dx * startRatio,
               projectedPoints[i].y + dy * startRatio,
@@ -376,28 +382,19 @@ export const generateCashFlowReport = async (
         }
       }
       
-      // Draw projected points (hollow circles) with value labels
-      projectedPoints.forEach((p, idx) => {
+      // Small hollow circles for projected
+      projectedPoints.forEach((p) => {
         doc.setFillColor(255, 255, 255);
         doc.setDrawColor(...colorProjected);
-        doc.setLineWidth(1.5);
-        doc.circle(p.x, p.y, 3, 'FD');
-        
-        // Value label above the point
-        doc.setFontSize(6);
-        doc.setTextColor(...colorProjected);
-        doc.setFont('helvetica', 'bold');
-        const valueLabel = formatAxisValue(p.value);
-        // Position above the point, offset slightly if not first/last to avoid overlap
-        const labelY = Math.max(chartStartY + 5, p.y - 6);
-        doc.text(valueLabel, p.x, labelY, { align: 'center' });
+        doc.setLineWidth(0.8);
+        doc.circle(p.x, p.y, 1.5, 'FD');
       });
     }
 
-    // Draw executed line (SOLID)
+    // Draw executed line (SOLID) - thin
     if (executedPoints.length > 0) {
       doc.setDrawColor(...colorExecuted);
-      doc.setLineWidth(2);
+      doc.setLineWidth(1);
       
       if (executedPoints.length > 1) {
         for (let i = 0; i < executedPoints.length - 1; i++) {
@@ -405,58 +402,49 @@ export const generateCashFlowReport = async (
         }
       }
       
-      // Draw executed points (filled circles) with value labels
-      executedPoints.forEach((p, idx) => {
+      // Small filled circles for executed
+      executedPoints.forEach((p) => {
         doc.setFillColor(...colorExecuted);
-        doc.circle(p.x, p.y, 3, 'F');
-        
-        // Value label below the point
-        doc.setFontSize(6);
-        doc.setTextColor(...colorExecuted);
-        doc.setFont('helvetica', 'bold');
-        const valueLabel = formatAxisValue(p.value);
-        // Position below the point
-        const labelY = Math.min(chartStartY + chartHeight - 2, p.y + 9);
-        doc.text(valueLabel, p.x, labelY, { align: 'center' });
+        doc.circle(p.x, p.y, 1.5, 'F');
       });
     }
 
     // Draw x-axis labels
     doc.setFontSize(7);
-    doc.setTextColor(...grayColor);
-    const maxLabels = Math.min(data.length, 12);
+    doc.setTextColor(150, 150, 150);
+    doc.setFont('helvetica', 'normal');
+    const maxLabels = Math.min(data.length, 10);
     const labelStep = Math.max(1, Math.ceil(data.length / maxLabels));
     data.forEach((d, i) => {
       if (i % labelStep === 0 || i === data.length - 1) {
         const x = data.length > 1 ? chartStartX + (i * pointSpacing) : chartStartX + chartWidth / 2;
-        doc.text(d.label, x, chartStartY + chartHeight + 10, { align: 'center' });
+        doc.text(d.label, x, chartStartY + chartHeight + 12, { align: 'center' });
       }
     });
 
-    // Legend at the bottom right corner
-    const legendY = startY + height - 6;
-    const legendX = startX + width - 15;
-    doc.setFontSize(7);
+    // Compact legend at bottom center
+    const legendY = startY + height - 4;
+    const legendCenterX = startX + width / 2;
+    doc.setFontSize(6);
     
-    // Executed legend (solid line)
-    doc.setDrawColor(...colorExecuted);
-    doc.setLineWidth(2);
-    doc.line(legendX - 75, legendY, legendX - 60, legendY);
-    doc.setFillColor(...colorExecuted);
-    doc.circle(legendX - 67.5, legendY, 2, 'F');
-    doc.setTextColor(...grayColor);
-    doc.text('Realizado', legendX - 55, legendY + 1);
-    
-    // Projected legend (dashed line)
+    // Projected legend
     doc.setDrawColor(...colorProjected);
-    doc.setLineWidth(1.5);
-    doc.line(legendX - 155, legendY, legendX - 148, legendY);
-    doc.line(legendX - 145, legendY, legendX - 138, legendY);
+    doc.setLineWidth(0.8);
+    doc.line(legendCenterX - 75, legendY, legendCenterX - 65, legendY);
     doc.setFillColor(255, 255, 255);
     doc.setDrawColor(...colorProjected);
-    doc.circle(legendX - 146.5, legendY, 2, 'FD');
-    doc.setTextColor(...grayColor);
-    doc.text('Proyectado', legendX - 133, legendY + 1);
+    doc.circle(legendCenterX - 70, legendY, 1.2, 'FD');
+    doc.setTextColor(100, 100, 100);
+    doc.text('Proyectado', legendCenterX - 62, legendY + 1);
+    
+    // Executed legend
+    doc.setDrawColor(...colorExecuted);
+    doc.setLineWidth(1);
+    doc.line(legendCenterX + 10, legendY, legendCenterX + 20, legendY);
+    doc.setFillColor(...colorExecuted);
+    doc.circle(legendCenterX + 15, legendY, 1.2, 'F');
+    doc.setTextColor(100, 100, 100);
+    doc.text('Realizado', legendCenterX + 23, legendY + 1);
   };
 
   // Draw stacked bar chart for categories - FULL WIDTH with Y-axis labels and percentages
@@ -469,25 +457,25 @@ export const generateCashFlowReport = async (
     periodLabels: string[],
     title: string
   ) => {
-    const chartMarginLeft = 45; // Space for Y-axis labels
-    const chartMarginRight = 15;
-    const chartMarginTop = 20;
-    const chartMarginBottom = 45; // Space for legend
+    const chartMarginLeft = 50; // More space for Y-axis labels
+    const chartMarginRight = 20;
+    const chartMarginTop = 22;
+    const chartMarginBottom = 35; // Space for legend
     const chartWidth = width - chartMarginLeft - chartMarginRight;
     const chartHeight = height - chartMarginTop - chartMarginBottom;
 
     // Title
-    doc.setFontSize(11);
+    doc.setFontSize(10);
     doc.setTextColor(...secondaryColor);
     doc.setFont('helvetica', 'bold');
-    doc.text(title, startX + width / 2, startY + 12, { align: 'center' });
+    doc.text(title, startX + width / 2, startY + 10, { align: 'center' });
 
-    // Background
-    doc.setFillColor(...lightGray);
-    doc.roundedRect(startX, startY + 16, width, height - 16, 3, 3, 'F');
+    // Background - subtle
+    doc.setFillColor(250, 250, 250);
+    doc.roundedRect(startX + 5, startY + 14, width - 10, height - 18, 2, 2, 'F');
 
     const chartStartX = startX + chartMarginLeft;
-    const chartStartY = startY + chartMarginTop + 4;
+    const chartStartY = startY + chartMarginTop;
 
     // Get all unique categories
     const allCategories = new Set<string>();
@@ -503,10 +491,10 @@ export const generateCashFlowReport = async (
 
     // Generate distinct colors for categories
     const categoryColors: [number, number, number][] = categories.map((_, i) => {
-      const hues = [0, 210, 120, 45, 280, 180, 330, 60, 30, 150]; // Various hues
+      const hues = [0, 210, 120, 45, 280, 180, 330, 60, 30, 150];
       const hue = hues[i % hues.length];
-      const saturation = 0.7;
-      const lightness = 0.45;
+      const saturation = 0.65;
+      const lightness = 0.5;
       const c = (1 - Math.abs(2 * lightness - 1)) * saturation;
       const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
       const m = lightness - c / 2;
@@ -531,29 +519,38 @@ export const generateCashFlowReport = async (
       cats.forEach(v => total += v);
       return total;
     });
-    const maxTotal = periodTotals.length > 0 ? Math.max(...periodTotals) * 1.1 : 1000;
+    
+    // Round max to nice number
+    let maxTotal = periodTotals.length > 0 ? Math.max(...periodTotals) : 1000;
+    if (maxTotal > 0) {
+      const magnitude = Math.pow(10, Math.floor(Math.log10(maxTotal)));
+      maxTotal = Math.ceil(maxTotal / magnitude) * magnitude * 1.2;
+    } else {
+      maxTotal = 1000;
+    }
 
-    // Draw Y-axis labels and grid lines
-    doc.setFontSize(7);
-    doc.setTextColor(...grayColor);
-    const ySteps = 5;
+    // Draw Y-axis labels and grid lines - 4 steps
+    doc.setFont('helvetica', 'normal');
+    const ySteps = 4;
     for (let i = 0; i <= ySteps; i++) {
       const y = chartStartY + (chartHeight * i / ySteps);
       const value = maxTotal - (maxTotal * i / ySteps);
       
-      // Grid line
-      doc.setDrawColor(220, 220, 220);
-      doc.setLineWidth(0.2);
+      // Grid line - very subtle
+      doc.setDrawColor(230, 230, 230);
+      doc.setLineWidth(0.1);
       doc.line(chartStartX, y, chartStartX + chartWidth, y);
       
       // Y-axis label
+      doc.setFontSize(7);
+      doc.setTextColor(150, 150, 150);
       if (value >= 0) {
-        doc.text(formatAxisValue(value), startX + chartMarginLeft - 5, y + 1, { align: 'right' });
+        doc.text(formatAxisValue(value), chartStartX - 8, y + 1, { align: 'right' });
       }
     }
 
-    // Draw bars
-    const barWidth = Math.min(chartWidth / periodLabels.length * 0.65, 30);
+    // Draw bars - cleaner proportions
+    const barWidth = Math.min(chartWidth / periodLabels.length * 0.5, 25);
     const barSpacing = chartWidth / periodLabels.length;
 
     periodLabels.forEach((label, periodIdx) => {
@@ -574,11 +571,11 @@ export const generateCashFlowReport = async (
           
           // Show percentage if bar is tall enough
           const percentage = total > 0 ? (value / total * 100) : 0;
-          if (clampedBarHeight > 12) {
-            doc.setFontSize(6);
+          if (clampedBarHeight > 10) {
+            doc.setFontSize(5);
             doc.setTextColor(255, 255, 255);
             doc.setFont('helvetica', 'bold');
-            doc.text(`${percentage.toFixed(0)}%`, x + barWidth / 2, currentY - clampedBarHeight / 2 + 2, { align: 'center' });
+            doc.text(`${percentage.toFixed(0)}%`, x + barWidth / 2, currentY - clampedBarHeight / 2 + 1.5, { align: 'center' });
           }
           
           currentY -= clampedBarHeight;
@@ -588,9 +585,9 @@ export const generateCashFlowReport = async (
 
     // X-axis labels
     doc.setFontSize(7);
-    doc.setTextColor(...grayColor);
+    doc.setTextColor(150, 150, 150);
     doc.setFont('helvetica', 'normal');
-    const maxLabels = Math.min(periodLabels.length, 12);
+    const maxLabels = Math.min(periodLabels.length, 10);
     const labelStep = Math.max(1, Math.ceil(periodLabels.length / maxLabels));
     periodLabels.forEach((label, i) => {
       if (i % labelStep === 0 || i === periodLabels.length - 1) {
@@ -599,22 +596,21 @@ export const generateCashFlowReport = async (
       }
     });
 
-    // Compact legend at the bottom - horizontal layout
-    const legendStartY = startY + height - 12;
-    const legendItemWidth = Math.min((width - 20) / categories.length, 60);
-    const totalLegendWidth = Math.min(categories.length * legendItemWidth, width - 20);
+    // Compact legend at the bottom center
+    const legendStartY = startY + height - 6;
+    const legendItemWidth = Math.min((width - 30) / Math.max(categories.length, 1), 55);
+    const totalLegendWidth = categories.length * legendItemWidth;
     const legendStartX = startX + (width - totalLegendWidth) / 2;
     
-    doc.setFontSize(6);
+    doc.setFontSize(5);
     categories.forEach((cat, i) => {
       const x = legendStartX + (i * legendItemWidth);
       
       doc.setFillColor(...categoryColors[i]);
-      doc.rect(x, legendStartY - 3, 5, 5, 'F');
-      doc.setTextColor(...grayColor);
-      // Truncate long names
-      const displayName = cat.length > 12 ? cat.substring(0, 11) + '…' : cat;
-      doc.text(displayName, x + 7, legendStartY + 1);
+      doc.rect(x, legendStartY - 2, 4, 4, 'F');
+      doc.setTextColor(100, 100, 100);
+      const displayName = cat.length > 10 ? cat.substring(0, 9) + '…' : cat;
+      doc.text(displayName, x + 6, legendStartY + 1);
     });
   };
 
@@ -704,7 +700,7 @@ export const generateCashFlowReport = async (
   });
 
   const fullChartWidth = pageWidth - margin * 2;
-  const lineChartHeight = 55; // Compact but readable
+  const lineChartHeight = 70; // More height for better proportions
 
   // Income line chart (GREEN tones)
   drawLineChart(
@@ -753,7 +749,7 @@ export const generateCashFlowReport = async (
     expenseCategoryData.set(periodLabels[idx], expenseData);
   });
 
-  const stackedChartHeight = 65;
+  const stackedChartHeight = 75; // More height for better proportions
 
   // Income stacked bar chart
   drawStackedBarChart(

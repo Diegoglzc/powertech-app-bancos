@@ -927,6 +927,83 @@ export const generateCashFlowReport = async (
 
   yPosition += 50;
 
+  // === DEVIATION TABLE PER PERIOD ===
+  doc.setFontSize(11);
+  doc.setTextColor(...secondaryColor);
+  doc.setFont('helvetica', 'bold');
+  doc.text('DESVIACIÓN POR PERÍODO', margin, yPosition);
+  yPosition += 5;
+
+  // Build deviation table data
+  const deviationTableData = lineChartData.map((d, idx) => {
+    const incDev = d.projectedIncome > 0 
+      ? ((d.executedIncome - d.projectedIncome) / d.projectedIncome * 100) 
+      : (d.executedIncome > 0 ? 100 : 0);
+    const expDev = d.projectedExpense > 0 
+      ? ((d.executedExpense - d.projectedExpense) / d.projectedExpense * 100) 
+      : (d.executedExpense > 0 ? 100 : 0);
+    
+    return [
+      periods[idx].label,
+      formatCurrency(d.projectedIncome),
+      formatCurrency(d.executedIncome),
+      `${incDev >= 0 ? '+' : ''}${incDev.toFixed(1)}%`,
+      formatCurrency(d.projectedExpense),
+      formatCurrency(d.executedExpense),
+      `${expDev >= 0 ? '+' : ''}${expDev.toFixed(1)}%`,
+    ];
+  });
+
+  autoTable(doc, {
+    startY: yPosition,
+    head: [[
+      'Período',
+      'Ing. Proy.',
+      'Ing. Real',
+      'Desv. %',
+      'Egr. Proy.',
+      'Egr. Real',
+      'Desv. %'
+    ]],
+    body: deviationTableData,
+    margin: { left: margin, right: margin },
+    styles: { fontSize: 7, cellPadding: 2 },
+    headStyles: { fillColor: secondaryColor, textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7 },
+    columnStyles: { 
+      0: { cellWidth: 25 },
+      1: { halign: 'right', cellWidth: 25 },
+      2: { halign: 'right', cellWidth: 25 },
+      3: { halign: 'right', cellWidth: 20 },
+      4: { halign: 'right', cellWidth: 25 },
+      5: { halign: 'right', cellWidth: 25 },
+      6: { halign: 'right', cellWidth: 20 },
+    },
+    didParseCell: (data) => {
+      // Color deviation cells
+      if (data.section === 'body') {
+        const text = String(data.cell.text[0] || '');
+        // Income deviation (column 3) - positive is good (green)
+        if (data.column.index === 3) {
+          if (text.startsWith('+')) {
+            data.cell.styles.textColor = incomeGreenDark;
+          } else if (text.startsWith('-')) {
+            data.cell.styles.textColor = expenseRedDark;
+          }
+        }
+        // Expense deviation (column 6) - negative is good (green)
+        if (data.column.index === 6) {
+          if (text.startsWith('-')) {
+            data.cell.styles.textColor = incomeGreenDark;
+          } else if (text.startsWith('+')) {
+            data.cell.styles.textColor = expenseRedDark;
+          }
+        }
+      }
+    },
+  });
+
+  yPosition = (doc as any).lastAutoTable.finalY + 15;
+
   // Category summary tables
   doc.setFontSize(11);
   doc.setTextColor(...secondaryColor);

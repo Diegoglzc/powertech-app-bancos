@@ -386,7 +386,7 @@ export const generateCashFlowReport = async (
     // Draw projected line (DASHED)
     if (projectedPoints.length > 0) {
       doc.setDrawColor(...colorProjected);
-      doc.setLineWidth(1.2);
+      doc.setLineWidth(0.6);
       
       if (projectedPoints.length > 1) {
         for (let i = 0; i < projectedPoints.length - 1; i++) {
@@ -423,7 +423,7 @@ export const generateCashFlowReport = async (
     // Draw executed line (SOLID)
     if (executedPoints.length > 0) {
       doc.setDrawColor(...colorExecuted);
-      doc.setLineWidth(1.5);
+      doc.setLineWidth(0.75);
       
       if (executedPoints.length > 1) {
         for (let i = 0; i < executedPoints.length - 1; i++) {
@@ -823,7 +823,7 @@ export const generateCashFlowReport = async (
     // Draw line
     if (points.length > 1) {
       doc.setDrawColor(...secondaryColor);
-      doc.setLineWidth(1.2);
+      doc.setLineWidth(0.6);
       for (let i = 0; i < points.length - 1; i++) {
         doc.line(points[i].x, points[i].y, points[i + 1].x, points[i + 1].y);
       }

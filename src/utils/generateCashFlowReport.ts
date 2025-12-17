@@ -54,16 +54,23 @@ export const determineGranularity = (startDate: Date, endDate: Date): ReportGran
   return 'monthly';
 };
 
+export interface ExchangeRateInfo {
+  rate: number;
+  date: string;
+  source: string;
+}
+
 export const generateCashFlowReport = async (
   startDate: string,
   endDate: string,
   entries: CashFlowEntry[],
   recurringInstances: RecurringInstance[],
-  currency: 'MXN' | 'USD',
+  currency: 'MXN' | 'USD' | 'COMBINED',
   currentBalance: number,
   logoBase64?: string,
   forceGranularity?: ReportGranularity,
-  bankMovements?: BankMovement[]
+  bankMovements?: BankMovement[],
+  exchangeRateInfo?: ExchangeRateInfo
 ) => {
   const doc = new jsPDF();
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -88,11 +95,14 @@ export const generateCashFlowReport = async (
   const end = new Date(endDate + 'T12:00:00');
   const granularity = forceGranularity || determineGranularity(start, end);
 
+  // For combined reports, use MXN as display currency
+  const displayCurrency = currency === 'COMBINED' ? 'MXN' : currency;
+
   // Format currency helper
   const formatCurrency = (amount: number): string => {
     return new Intl.NumberFormat('es-MX', {
       style: 'currency',
-      currency: currency === 'USD' ? 'USD' : 'MXN',
+      currency: displayCurrency === 'USD' ? 'USD' : 'MXN',
       minimumFractionDigits: 0,
       maximumFractionDigits: 0,
     }).format(amount);
@@ -108,24 +118,58 @@ export const generateCashFlowReport = async (
     return amount.toFixed(0);
   };
 
+  // Convert amount to MXN if needed (for combined reports)
+  const convertToMXN = (amount: number, accountCurrency: string): number => {
+    if (currency !== 'COMBINED') return amount;
+    if (accountCurrency === 'USD' && exchangeRateInfo) {
+      return amount * exchangeRateInfo.rate;
+    }
+    return amount;
+  };
+
   // Filter data by currency AND date range (period only)
-  const filteredEntries = entries.filter(e => 
-    e.account?.currency === currency &&
-    e.scheduled_date >= startDate &&
-    e.scheduled_date <= endDate
-  );
-  const filteredInstances = recurringInstances.filter(i => 
-    i.recurring_charge?.currency === currency &&
-    i.due_date >= startDate &&
-    i.due_date <= endDate
-  );
+  const filteredEntries = entries.filter(e => {
+    const inDateRange = e.scheduled_date >= startDate && e.scheduled_date <= endDate;
+    if (currency === 'COMBINED') {
+      return inDateRange && (e.account?.currency === 'MXN' || e.account?.currency === 'USD');
+    }
+    return e.account?.currency === currency && inDateRange;
+  }).map(e => ({
+    ...e,
+    amount: convertToMXN(e.amount, e.account?.currency || 'MXN')
+  }));
+
+  const filteredInstances = recurringInstances.filter(i => {
+    const inDateRange = i.due_date >= startDate && i.due_date <= endDate;
+    if (currency === 'COMBINED') {
+      return inDateRange && (i.recurring_charge?.currency === 'MXN' || i.recurring_charge?.currency === 'USD');
+    }
+    return i.recurring_charge?.currency === currency && inDateRange;
+  }).map(i => ({
+    ...i,
+    expected_amount: convertToMXN(i.expected_amount, i.recurring_charge?.currency || 'MXN'),
+    actual_amount: i.actual_amount ? convertToMXN(i.actual_amount, i.recurring_charge?.currency || 'MXN') : null
+  }));
   
   // Filter bank movements by currency and date range
-  const filteredMovements = (bankMovements || []).filter(m =>
-    m.account?.currency === currency &&
-    m.movement_date >= startDate &&
-    m.movement_date <= endDate
-  );
+  const filteredMovements = (bankMovements || []).filter(m => {
+    const inDateRange = m.movement_date >= startDate && m.movement_date <= endDate;
+    if (currency === 'COMBINED') {
+      return inDateRange && (m.account?.currency === 'MXN' || m.account?.currency === 'USD');
+    }
+    return m.account?.currency === currency && inDateRange;
+  }).map(m => ({
+    ...m,
+    amount: convertToMXN(m.amount, m.account?.currency || 'MXN')
+  }));
+
+  // Currency display text
+  const getCurrencyDisplayText = () => {
+    if (currency === 'COMBINED') {
+      return 'Combinado (MXN + USD)';
+    }
+    return currency;
+  };
 
   // Header function for each page
   const addHeader = () => {
@@ -155,7 +199,13 @@ export const generateCashFlowReport = async (
     
     doc.setFontSize(10);
     doc.setFont('helvetica', 'normal');
-    doc.text(`${format(start, 'dd/MM/yyyy')} - ${format(end, 'dd/MM/yyyy')} (${currency})`, pageWidth - margin, 26, { align: 'right' });
+    doc.text(`${format(start, 'dd/MM/yyyy')} - ${format(end, 'dd/MM/yyyy')} (${getCurrencyDisplayText()})`, pageWidth - margin, 26, { align: 'right' });
+
+    // Add exchange rate note for combined reports
+    if (currency === 'COMBINED' && exchangeRateInfo) {
+      doc.setFontSize(8);
+      doc.text(`T.C. DOF: $${exchangeRateInfo.rate.toFixed(4)} MXN/USD (${exchangeRateInfo.date})`, pageWidth - margin, 34, { align: 'right' });
+    }
 
     doc.setFillColor(...primaryColor);
     doc.rect(0, 40, pageWidth, 3, 'F');

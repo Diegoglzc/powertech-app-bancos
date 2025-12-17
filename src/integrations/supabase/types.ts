@@ -277,6 +277,30 @@ export type Database = {
         }
         Relationships: []
       }
+      exchange_rates: {
+        Row: {
+          created_at: string
+          id: string
+          rate_date: string
+          source: string
+          usd_to_mxn: number
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          rate_date: string
+          source?: string
+          usd_to_mxn: number
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          rate_date?: string
+          source?: string
+          usd_to_mxn?: number
+        }
+        Relationships: []
+      }
       movement_categories: {
         Row: {
           created_at: string

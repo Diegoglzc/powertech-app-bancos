@@ -43,11 +43,13 @@ import { formatCurrency, MovementType, CURRENCIES } from '@/types';
 import { toast } from 'sonner';
 import { useCashFlowEntries, useCreateCashFlowEntry, useUpdateCashFlowEntry, useDeleteCashFlowEntry, useExecuteCashFlowEntry } from '@/hooks/useCashFlowEntries';
 import { useRecurringChargeInstances, useUpdateChargeInstance } from '@/hooks/useRecurringCharges';
-import { generateCashFlowReport } from '@/utils/generateCashFlowReport';
+import { generateCashFlowReport, ExchangeRateInfo } from '@/utils/generateCashFlowReport';
 import { useCategories } from '@/hooks/useCategories';
 import { useBankAccounts } from '@/hooks/useBankAccounts';
 import { useContacts } from '@/hooks/useContacts';
 import { useCreateMovement, useMovements } from '@/hooks/useMovements';
+import { useExchangeRate } from '@/hooks/useExchangeRate';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 
 const YEARS = Array.from({ length: 10 }, (_, i) => new Date().getFullYear() - 5 + i);
 const LOGO_PATH = '/lovable-uploads/e5453cd0-d0ec-4ff0-acaa-e9fb2a3de0e9.png';
@@ -60,6 +62,8 @@ export default function CashFlow() {
   const [selectedCurrency, setSelectedCurrency] = useState<'MXN' | 'USD'>('MXN');
   const [isExporting, setIsExporting] = useState(false);
   const [logoBase64, setLogoBase64] = useState<string | undefined>(undefined);
+  const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  const [exportCurrency, setExportCurrency] = useState<'MXN' | 'USD' | 'COMBINED'>('MXN');
   
   // Detail panel state
   const [detailPanelOpen, setDetailPanelOpen] = useState(false);
@@ -92,6 +96,7 @@ export default function CashFlow() {
   const { data: cashFlowEntries = [] } = useCashFlowEntries(dateRange.start, dateRange.end);
   const { data: recurringInstances = [] } = useRecurringChargeInstances();
   const { data: bankMovements = [] } = useMovements({ startDate: dateRange.start, endDate: dateRange.end });
+  const { data: exchangeRateData, isLoading: isLoadingExchangeRate } = useExchangeRate();
   
   // Mutations
   const createEntry = useCreateCashFlowEntry();
@@ -205,6 +210,7 @@ export default function CashFlow() {
   // Export PDF handler
   const handleExportPDF = async () => {
     setIsExporting(true);
+    setExportDialogOpen(false);
     try {
       // Determine date range based on current view
       let rangeStart: Date;
@@ -235,16 +241,40 @@ export default function CashFlow() {
         account: m.account ? { account_alias: m.account.account_alias, currency: m.account.currency } : null,
       }));
 
+      // Get balance based on export currency
+      let balanceForReport = totals.balance;
+      if (exportCurrency === 'COMBINED') {
+        const mxnBalance = accounts
+          .filter(a => a.currency === 'MXN' && a.account_type !== 'credit' && a.is_active)
+          .reduce((sum, a) => sum + a.current_balance, 0);
+        const usdBalance = accounts
+          .filter(a => a.currency === 'USD' && a.account_type !== 'credit' && a.is_active)
+          .reduce((sum, a) => sum + a.current_balance, 0);
+        balanceForReport = mxnBalance + (usdBalance * (exchangeRateData?.rate || 1));
+      } else if (exportCurrency !== selectedCurrency) {
+        balanceForReport = accounts
+          .filter(a => a.currency === exportCurrency && a.account_type !== 'credit' && a.is_active)
+          .reduce((sum, a) => sum + a.current_balance, 0);
+      }
+
+      // Prepare exchange rate info for combined reports
+      const exchangeRateInfo: ExchangeRateInfo | undefined = exportCurrency === 'COMBINED' && exchangeRateData ? {
+        rate: exchangeRateData.rate,
+        date: exchangeRateData.date,
+        source: exchangeRateData.source,
+      } : undefined;
+
       await generateCashFlowReport(
         format(rangeStart, 'yyyy-MM-dd'),
         format(rangeEnd, 'yyyy-MM-dd'),
         cashFlowEntries,
         recurringInstances,
-        selectedCurrency,
-        totals.balance,
+        exportCurrency,
+        balanceForReport,
         logoBase64,
         granularity,
-        movementsForReport
+        movementsForReport,
+        exchangeRateInfo
       );
       toast.success('Reporte de flujo de efectivo generado');
     } catch (error) {
@@ -457,19 +487,78 @@ export default function CashFlow() {
         <div className="flex-1" />
 
         <div className="flex gap-2">
-          <Button variant="outline" onClick={handleExportPDF} disabled={isExporting}>
-            {isExporting ? (
-              <>
-                <Download className="h-4 w-4 mr-2 animate-spin" />
-                Generando...
-              </>
-            ) : (
-              <>
-                <Download className="h-4 w-4 mr-2" />
-                Exportar PDF
-              </>
-            )}
-          </Button>
+          <Dialog open={exportDialogOpen} onOpenChange={setExportDialogOpen}>
+            <DialogTrigger asChild>
+              <Button variant="outline" disabled={isExporting}>
+                {isExporting ? (
+                  <>
+                    <Download className="h-4 w-4 mr-2 animate-spin" />
+                    Generando...
+                  </>
+                ) : (
+                  <>
+                    <Download className="h-4 w-4 mr-2" />
+                    Exportar PDF
+                  </>
+                )}
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>Exportar Reporte de Flujo de Efectivo</DialogTitle>
+                <DialogDescription>
+                  Selecciona la moneda en la que deseas generar el reporte
+                </DialogDescription>
+              </DialogHeader>
+              <div className="py-4">
+                <RadioGroup 
+                  value={exportCurrency} 
+                  onValueChange={(v) => setExportCurrency(v as 'MXN' | 'USD' | 'COMBINED')}
+                  className="space-y-3"
+                >
+                  <div className="flex items-center space-x-3">
+                    <RadioGroupItem value="MXN" id="mxn" />
+                    <Label htmlFor="mxn" className="cursor-pointer">
+                      <span className="font-medium">Pesos Mexicanos (MXN)</span>
+                      <p className="text-sm text-muted-foreground">Solo movimientos en MXN</p>
+                    </Label>
+                  </div>
+                  <div className="flex items-center space-x-3">
+                    <RadioGroupItem value="USD" id="usd" />
+                    <Label htmlFor="usd" className="cursor-pointer">
+                      <span className="font-medium">Dólares (USD)</span>
+                      <p className="text-sm text-muted-foreground">Solo movimientos en USD</p>
+                    </Label>
+                  </div>
+                  <div className="flex items-center space-x-3">
+                    <RadioGroupItem value="COMBINED" id="combined" />
+                    <Label htmlFor="combined" className="cursor-pointer">
+                      <span className="font-medium">Combinado (MXN + USD)</span>
+                      <p className="text-sm text-muted-foreground">
+                        Todos los movimientos convertidos a MXN usando T.C. DOF
+                        {exchangeRateData && (
+                          <span className="block text-xs text-primary mt-1">
+                            T.C. actual: ${exchangeRateData.rate.toFixed(4)} MXN/USD ({exchangeRateData.date})
+                          </span>
+                        )}
+                      </p>
+                    </Label>
+                  </div>
+                </RadioGroup>
+              </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setExportDialogOpen(false)}>
+                  Cancelar
+                </Button>
+                <Button 
+                  onClick={handleExportPDF} 
+                  disabled={isExporting || (exportCurrency === 'COMBINED' && isLoadingExchangeRate)}
+                >
+                  {isExporting ? 'Generando...' : 'Generar PDF'}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
 
           <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
             <DialogTrigger asChild>

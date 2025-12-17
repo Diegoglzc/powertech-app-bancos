@@ -397,7 +397,84 @@ export default function Settings() {
               </div>
             </div>
 
-            <div className="flex justify-end">
+            {/* Color Preview */}
+            <div className="border rounded-lg overflow-hidden">
+              <div className="text-sm font-medium px-4 py-2 bg-muted/50 border-b">
+                Vista Previa
+              </div>
+              <div className="p-4 space-y-4">
+                {/* Mini sidebar preview */}
+                <div className="flex gap-4">
+                  <div 
+                    className="w-48 rounded-lg p-3 space-y-2"
+                    style={{ backgroundColor: secondaryColor }}
+                  >
+                    <div className="text-xs font-medium text-white/50 uppercase tracking-wider">
+                      Barra Lateral
+                    </div>
+                    <div 
+                      className="rounded px-3 py-2 text-sm font-medium"
+                      style={{ backgroundColor: primaryColor, color: secondaryColor }}
+                    >
+                      Elemento Activo
+                    </div>
+                    <div className="rounded px-3 py-2 text-sm text-white/70 hover:bg-white/10">
+                      Elemento Inactivo
+                    </div>
+                  </div>
+                  
+                  {/* Content area preview */}
+                  <div className="flex-1 space-y-3">
+                    <div className="flex gap-2">
+                      <button
+                        className="px-4 py-2 rounded-md text-sm font-medium transition-colors"
+                        style={{ backgroundColor: primaryColor, color: secondaryColor }}
+                      >
+                        Botón Primario
+                      </button>
+                      <button
+                        className="px-4 py-2 rounded-md text-sm font-medium border transition-colors"
+                        style={{ borderColor: primaryColor, color: secondaryColor }}
+                      >
+                        Botón Outline
+                      </button>
+                      <span
+                        className="px-3 py-1 rounded-full text-xs font-medium"
+                        style={{ backgroundColor: accentColor, color: 'white' }}
+                      >
+                        Badge
+                      </span>
+                    </div>
+                    
+                    <div className="flex items-center gap-4 text-sm">
+                      <span style={{ color: secondaryColor }} className="font-medium">
+                        Texto Principal
+                      </span>
+                      <span className="text-muted-foreground">
+                        Texto Secundario
+                      </span>
+                    </div>
+                    
+                    <div 
+                      className="w-full h-1 rounded-full"
+                      style={{ backgroundColor: primaryColor }}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <Button 
+                variant="outline" 
+                onClick={() => {
+                  setPrimaryColor('#bfce4d');
+                  setSecondaryColor('#1d363c');
+                  setAccentColor('#2a8a6e');
+                }}
+              >
+                Restaurar Predeterminados
+              </Button>
               <Button onClick={handleSaveColors} disabled={updateSettings.isPending}>
                 {updateSettings.isPending ? 'Guardando...' : 'Guardar Colores'}
               </Button>

@@ -98,15 +98,20 @@ export default function Settings() {
   const fetchAccounts = async () => {
     const { data } = await supabase
       .from('bank_accounts')
-      .select('id, account_alias, currency, bank_id, banks(name)')
+      .select('id, account_alias, currency, bank_id, initial_balance, initial_balance_date, banks(name)')
       .eq('is_active', true)
       .order('account_alias');
     
     if (data) {
       setAccounts(data);
       const balances: Record<string, number> = {};
+      let hasDate = false;
       data.forEach(acc => {
-        balances[acc.id] = 0;
+        balances[acc.id] = acc.initial_balance || 0;
+        if (acc.initial_balance_date && !hasDate) {
+          setInitialBalanceDate(acc.initial_balance_date);
+          hasDate = true;
+        }
       });
       setInitialBalances(balances);
     }

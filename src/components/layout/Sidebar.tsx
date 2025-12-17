@@ -3,6 +3,7 @@ import { LayoutDashboard, ArrowLeftRight, Building2, Tags, Users, TrendingUp, Fi
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
+import { useCompanySettings } from '@/hooks/useCompanySettings';
 
 interface SidebarProps {
   isAdmin?: boolean;
@@ -62,11 +63,15 @@ const adminNavigation = [
 export function Sidebar({ isAdmin = false }: SidebarProps) {
   const location = useLocation();
   const { signOut } = useAuth();
+  const { settings } = useCompanySettings();
 
   const handleSignOut = async () => {
     await signOut();
     toast.success('Sesión cerrada correctamente');
   };
+
+  // Use custom logo or default
+  const logoUrl = settings?.logo_url || '/lovable-uploads/e5453cd0-d0ec-4ff0-acaa-e9fb2a3de0e9.png';
 
   return (
     <aside
@@ -77,9 +82,9 @@ export function Sidebar({ isAdmin = false }: SidebarProps) {
         {/* Logo */}
         <div className="flex h-16 items-center justify-center border-b border-sidebar-border px-3">
           <img
-            alt="Power Tech"
+            alt="Logo"
             className="h-10 w-full max-w-[200px] object-contain"
-            src="/lovable-uploads/e5453cd0-d0ec-4ff0-acaa-e9fb2a3de0e9.png"
+            src={logoUrl}
           />
         </div>
 

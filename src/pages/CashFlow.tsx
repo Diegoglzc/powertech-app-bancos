@@ -50,11 +50,13 @@ import { useContacts } from '@/hooks/useContacts';
 import { useCreateMovement, useMovements } from '@/hooks/useMovements';
 import { useExchangeRate } from '@/hooks/useExchangeRate';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { useCompanySettings } from '@/hooks/useCompanySettings';
 
 const YEARS = Array.from({ length: 10 }, (_, i) => new Date().getFullYear() - 5 + i);
-const LOGO_PATH = '/lovable-uploads/e5453cd0-d0ec-4ff0-acaa-e9fb2a3de0e9.png';
+const DEFAULT_LOGO_PATH = '/lovable-uploads/e5453cd0-d0ec-4ff0-acaa-e9fb2a3de0e9.png';
 
 export default function CashFlow() {
+  const { settings: companySettings } = useCompanySettings();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [viewPeriod, setViewPeriod] = useState<'week' | 'month' | 'quarter'>('week');
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -189,11 +191,12 @@ export default function CashFlow() {
     setSelectedYear(today.getFullYear());
   };
 
-  // Load logo for PDF export
+  // Load logo for PDF export (use custom or default)
   useEffect(() => {
     const loadLogo = async () => {
       try {
-        const response = await fetch(LOGO_PATH);
+        const logoPath = companySettings?.logo_url || DEFAULT_LOGO_PATH;
+        const response = await fetch(logoPath);
         const blob = await response.blob();
         const reader = new FileReader();
         reader.onloadend = () => {
@@ -205,7 +208,7 @@ export default function CashFlow() {
       }
     };
     loadLogo();
-  }, []);
+  }, [companySettings?.logo_url]);
 
   // Export PDF handler
   const handleExportPDF = async () => {

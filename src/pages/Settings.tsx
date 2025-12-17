@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
-import { Settings as SettingsIcon, AlertTriangle, Trash2, RefreshCw } from 'lucide-react';
+import { Settings as SettingsIcon, AlertTriangle, Trash2, RefreshCw, Upload, Palette, Image } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,11 +20,41 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
+import { useCompanySettings } from '@/hooks/useCompanySettings';
 
 type ResetType = 'complete' | 'partial';
 
+// Helper to convert hex to HSL
+function hexToHsl(hex: string): string {
+  const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+  if (!result) return '0 0% 0%';
+  
+  let r = parseInt(result[1], 16) / 255;
+  let g = parseInt(result[2], 16) / 255;
+  let b = parseInt(result[3], 16) / 255;
+  
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  let h = 0, s = 0;
+  const l = (max + min) / 2;
+  
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case r: h = ((g - b) / d + (g < b ? 6 : 0)) / 6; break;
+      case g: h = ((b - r) / d + 2) / 6; break;
+      case b: h = ((r - g) / d + 4) / 6; break;
+    }
+  }
+  
+  return `${Math.round(h * 360)} ${Math.round(s * 100)}% ${Math.round(l * 100)}%`;
+}
+
 export default function Settings() {
   const { isAdmin } = useAuth();
+  const { settings, isLoading, updateSettings, uploadLogo, resetSettings } = useCompanySettings();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
   const [confirmDialogOpen, setConfirmDialogOpen] = useState(false);
   const [resetType, setResetType] = useState<ResetType>('partial');
@@ -33,6 +63,36 @@ export default function Settings() {
   const [showInitialBalances, setShowInitialBalances] = useState(false);
   const [initialBalances, setInitialBalances] = useState<Record<string, number>>({});
   const [accounts, setAccounts] = useState<any[]>([]);
+  
+  // Local color state
+  const [primaryColor, setPrimaryColor] = useState('#bfce4d');
+  const [secondaryColor, setSecondaryColor] = useState('#1d363c');
+  const [accentColor, setAccentColor] = useState('#2a8a6e');
+  const [isUploadingLogo, setIsUploadingLogo] = useState(false);
+
+  // Sync colors from settings
+  useEffect(() => {
+    if (settings) {
+      setPrimaryColor(settings.primary_color);
+      setSecondaryColor(settings.secondary_color);
+      setAccentColor(settings.accent_color);
+    }
+  }, [settings]);
+
+  // Apply colors to CSS variables
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--primary', hexToHsl(primaryColor));
+    root.style.setProperty('--sidebar-primary', hexToHsl(primaryColor));
+    root.style.setProperty('--ring', hexToHsl(primaryColor));
+    root.style.setProperty('--sidebar-background', hexToHsl(secondaryColor));
+    root.style.setProperty('--foreground', hexToHsl(secondaryColor));
+    root.style.setProperty('--card-foreground', hexToHsl(secondaryColor));
+    root.style.setProperty('--popover-foreground', hexToHsl(secondaryColor));
+    root.style.setProperty('--primary-foreground', hexToHsl(secondaryColor));
+    root.style.setProperty('--secondary', hexToHsl(accentColor));
+    root.style.setProperty('--accent', hexToHsl(accentColor));
+  }, [primaryColor, secondaryColor, accentColor]);
 
   const fetchAccounts = async () => {
     const { data } = await supabase
@@ -49,6 +109,44 @@ export default function Settings() {
       });
       setInitialBalances(balances);
     }
+  };
+
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    
+    if (!file.type.startsWith('image/')) {
+      toast.error('Por favor selecciona una imagen válida');
+      return;
+    }
+    
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error('El archivo es muy grande. Máximo 5MB');
+      return;
+    }
+    
+    setIsUploadingLogo(true);
+    const url = await uploadLogo(file);
+    if (url) {
+      updateSettings.mutate({ logo_url: url });
+    }
+    setIsUploadingLogo(false);
+    
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  const handleRemoveLogo = () => {
+    updateSettings.mutate({ logo_url: null });
+  };
+
+  const handleSaveColors = () => {
+    updateSettings.mutate({
+      primary_color: primaryColor,
+      secondary_color: secondaryColor,
+      accent_color: accentColor,
+    });
   };
 
   const handleOpenResetDialog = () => {
@@ -75,34 +173,30 @@ export default function Settings() {
     try {
       if (resetType === 'complete') {
         // Complete reset: delete everything in order (due to foreign keys)
-        // 1. Delete recurring charge instances
         await supabase.from('recurring_charge_instances').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-        // 2. Delete recurring charges
         await supabase.from('recurring_charges').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-        // 3. Delete cash flow entries
         await supabase.from('cash_flow_entries').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-        // 4. Delete bank movements
         await supabase.from('bank_movements').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-        // 5. Delete bank accounts
         await supabase.from('bank_accounts').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-        // 6. Delete banks
         await supabase.from('banks').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-        // 7. Delete contacts
         await supabase.from('contacts').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-        // 8. Delete payroll employees
         await supabase.from('payroll_employees').delete().neq('id', '00000000-0000-0000-0000-000000000000');
+        
+        // Reset branding
+        await resetSettings();
+        
+        // Reset local color state
+        setPrimaryColor('#bfce4d');
+        setSecondaryColor('#1d363c');
+        setAccentColor('#2a8a6e');
 
         toast.success('Reseteo completo realizado correctamente. La aplicación está lista para una nueva configuración.');
         setConfirmDialogOpen(false);
       } else {
         // Partial reset: only reset balances and delete movements
-        // 1. Delete recurring charge instances
         await supabase.from('recurring_charge_instances').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-        // 2. Delete cash flow entries
         await supabase.from('cash_flow_entries').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-        // 3. Delete bank movements
         await supabase.from('bank_movements').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-        // 4. Reset all account balances to 0
         await supabase
           .from('bank_accounts')
           .update({ current_balance: 0, initial_balance: 0 })
@@ -111,7 +205,6 @@ export default function Settings() {
         toast.success('Reseteo parcial realizado. Los saldos están en cero.');
         setConfirmDialogOpen(false);
         
-        // Fetch accounts for initial balance entry
         await fetchAccounts();
         setShowInitialBalances(true);
       }
@@ -147,65 +240,207 @@ export default function Settings() {
     }
   };
 
+  if (isLoading) {
+    return (
+      <MainLayout title="Configuración">
+        <div className="flex items-center justify-center h-64">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+        </div>
+      </MainLayout>
+    );
+  }
+
   return (
     <MainLayout title="Configuración">
       <div className="max-w-2xl mx-auto space-y-6">
+        {/* Logo Configuration */}
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <SettingsIcon className="h-5 w-5" />
-              Configuración
+              <Image className="h-5 w-5" />
+              Logo de la Empresa
             </CardTitle>
             <CardDescription>
-              Ajustes generales de la aplicación
+              Sube el logo de tu empresa. Se usará en la aplicación y en los reportes PDF.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex items-center gap-6">
+              {/* Logo Preview */}
+              <div className="w-40 h-24 border-2 border-dashed border-border rounded-lg flex items-center justify-center bg-muted/30 overflow-hidden">
+                {settings?.logo_url ? (
+                  <img 
+                    src={settings.logo_url} 
+                    alt="Logo" 
+                    className="max-w-full max-h-full object-contain"
+                  />
+                ) : (
+                  <span className="text-sm text-muted-foreground">Sin logo</span>
+                )}
+              </div>
+              
+              {/* Upload Controls */}
+              <div className="flex flex-col gap-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleLogoUpload}
+                  className="hidden"
+                />
+                <Button 
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isUploadingLogo}
+                  variant="outline"
+                >
+                  <Upload className="h-4 w-4 mr-2" />
+                  {isUploadingLogo ? 'Subiendo...' : 'Subir Logo'}
+                </Button>
+                {settings?.logo_url && (
+                  <Button 
+                    variant="ghost" 
+                    size="sm"
+                    onClick={handleRemoveLogo}
+                    className="text-destructive hover:text-destructive"
+                  >
+                    Eliminar logo
+                  </Button>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  Formatos: PNG, JPG. Máximo 5MB.
+                </p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Color Configuration */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Palette className="h-5 w-5" />
+              Colores de la Aplicación
+            </CardTitle>
+            <CardDescription>
+              Personaliza los colores de tu aplicación.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
-            {/* General Settings Section */}
-            <div className="space-y-4">
-              <h3 className="text-lg font-medium">General</h3>
-              <p className="text-sm text-muted-foreground">
-                Configuraciones generales de la aplicación.
-              </p>
+            <div className="grid gap-6">
+              {/* Primary Color */}
+              <div className="flex items-center gap-4">
+                <div className="flex-1">
+                  <Label>Color Primario</Label>
+                  <p className="text-xs text-muted-foreground">
+                    Botones, acentos y elementos destacados
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={primaryColor}
+                    onChange={(e) => setPrimaryColor(e.target.value)}
+                    className="w-12 h-10 rounded border border-border cursor-pointer"
+                  />
+                  <Input 
+                    value={primaryColor}
+                    onChange={(e) => setPrimaryColor(e.target.value)}
+                    className="w-28 font-mono text-sm"
+                  />
+                </div>
+              </div>
+
+              {/* Secondary Color */}
+              <div className="flex items-center gap-4">
+                <div className="flex-1">
+                  <Label>Color Secundario</Label>
+                  <p className="text-xs text-muted-foreground">
+                    Barra lateral, textos principales y encabezados
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={secondaryColor}
+                    onChange={(e) => setSecondaryColor(e.target.value)}
+                    className="w-12 h-10 rounded border border-border cursor-pointer"
+                  />
+                  <Input 
+                    value={secondaryColor}
+                    onChange={(e) => setSecondaryColor(e.target.value)}
+                    className="w-28 font-mono text-sm"
+                  />
+                </div>
+              </div>
+
+              {/* Accent Color */}
+              <div className="flex items-center gap-4">
+                <div className="flex-1">
+                  <Label>Color de Acento</Label>
+                  <p className="text-xs text-muted-foreground">
+                    Badges, iconos secundarios y elementos de interfaz
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={accentColor}
+                    onChange={(e) => setAccentColor(e.target.value)}
+                    className="w-12 h-10 rounded border border-border cursor-pointer"
+                  />
+                  <Input 
+                    value={accentColor}
+                    onChange={(e) => setAccentColor(e.target.value)}
+                    className="w-28 font-mono text-sm"
+                  />
+                </div>
+              </div>
             </div>
 
-            <Separator />
-
-            {/* Danger Zone */}
-            {isAdmin && (
-              <div className="space-y-4">
-                <h3 className="text-lg font-medium text-destructive flex items-center gap-2">
-                  <AlertTriangle className="h-5 w-5" />
-                  Zona de Peligro
-                </h3>
-                <p className="text-sm text-muted-foreground">
-                  Estas acciones son irreversibles. Procede con precaución.
-                </p>
-
-                <Card className="border-destructive/50 bg-destructive/5">
-                  <CardContent className="pt-6">
-                    <div className="flex items-start justify-between gap-4">
-                      <div className="space-y-1">
-                        <h4 className="font-medium">Resetear Aplicación</h4>
-                        <p className="text-sm text-muted-foreground">
-                          Elimina datos de la aplicación para comenzar de nuevo. Útil para replicar en otras empresas.
-                        </p>
-                      </div>
-                      <Button 
-                        variant="destructive" 
-                        onClick={handleOpenResetDialog}
-                        className="shrink-0"
-                      >
-                        <Trash2 className="h-4 w-4 mr-2" />
-                        Resetear
-                      </Button>
-                    </div>
-                  </CardContent>
-                </Card>
-              </div>
-            )}
+            <div className="flex justify-end">
+              <Button onClick={handleSaveColors} disabled={updateSettings.isPending}>
+                {updateSettings.isPending ? 'Guardando...' : 'Guardar Colores'}
+              </Button>
+            </div>
           </CardContent>
         </Card>
+
+        {/* Danger Zone */}
+        {isAdmin && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-destructive">
+                <AlertTriangle className="h-5 w-5" />
+                Zona de Peligro
+              </CardTitle>
+              <CardDescription>
+                Estas acciones son irreversibles. Procede con precaución.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Card className="border-destructive/50 bg-destructive/5">
+                <CardContent className="pt-6">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="space-y-1">
+                      <h4 className="font-medium">Resetear Aplicación</h4>
+                      <p className="text-sm text-muted-foreground">
+                        Elimina datos de la aplicación para comenzar de nuevo. Útil para replicar en otras empresas.
+                      </p>
+                    </div>
+                    <Button 
+                      variant="destructive" 
+                      onClick={handleOpenResetDialog}
+                      className="shrink-0"
+                    >
+                      <Trash2 className="h-4 w-4 mr-2" />
+                      Resetear
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Initial Balances Card */}
         {showInitialBalances && accounts.length > 0 && (
@@ -279,7 +514,7 @@ export default function Settings() {
                     Reseteo Completo
                   </Label>
                   <p className="text-sm text-muted-foreground">
-                    Elimina toda la información: clientes, proveedores, cuentas bancarias, saldos y movimientos. 
+                    Elimina toda la información: clientes, proveedores, cuentas bancarias, saldos, movimientos, <strong>logo y colores personalizados</strong>. 
                     La aplicación queda completamente vacía.
                   </p>
                 </div>
@@ -293,7 +528,7 @@ export default function Settings() {
                   </Label>
                   <p className="text-sm text-muted-foreground">
                     Pone todos los saldos en cero y elimina los movimientos bancarios. 
-                    Mantiene las cuentas bancarias, clientes y proveedores existentes.
+                    Mantiene las cuentas bancarias, clientes, proveedores, <strong>logo y colores</strong>.
                   </p>
                 </div>
               </div>
@@ -320,8 +555,8 @@ export default function Settings() {
             <AlertDialogDescription className="space-y-4">
               <p>
                 {resetType === 'complete' 
-                  ? 'Esta acción eliminará TODA la información de la aplicación: clientes, proveedores, bancos, cuentas bancarias y movimientos.'
-                  : 'Esta acción eliminará todos los movimientos bancarios y pondrá todos los saldos en cero. Se mantendrán las cuentas, clientes y proveedores.'}
+                  ? 'Esta acción eliminará TODA la información de la aplicación: clientes, proveedores, bancos, cuentas bancarias, movimientos, logo y colores personalizados.'
+                  : 'Esta acción eliminará todos los movimientos bancarios y pondrá todos los saldos en cero. Se mantendrán las cuentas, clientes, proveedores, logo y colores.'}
               </p>
               <p className="font-medium">Esta acción es IRREVERSIBLE.</p>
               <div className="pt-2">

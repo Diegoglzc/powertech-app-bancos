@@ -56,8 +56,9 @@ import { useRecurringChargeInstances } from '@/hooks/useRecurringCharges';
 import { useMovements } from '@/hooks/useMovements';
 import { useAuth } from '@/contexts/AuthContext';
 import { useExchangeRate } from '@/hooks/useExchangeRate';
+import { useCompanySettings } from '@/hooks/useCompanySettings';
 
-const LOGO_PATH = '/lovable-uploads/e5453cd0-d0ec-4ff0-acaa-e9fb2a3de0e9.png';
+const DEFAULT_LOGO_PATH = '/lovable-uploads/e5453cd0-d0ec-4ff0-acaa-e9fb2a3de0e9.png';
 
 interface AccountBalancePreview {
   accountAlias: string;
@@ -75,6 +76,7 @@ export default function Reports() {
   const { isAdmin } = useAuth();
   const { data: accounts } = useBankAccounts();
   const { data: banks } = useBanks();
+  const { settings: companySettings } = useCompanySettings();
   
   const [dailyReportDate, setDailyReportDate] = useState(new Date().toISOString().split('T')[0]);
   const [dailyReportBank, setDailyReportBank] = useState('all');
@@ -97,11 +99,12 @@ export default function Reports() {
   const { data: recurringInstances = [] } = useRecurringChargeInstances();
   const { data: bankMovements = [] } = useMovements({ startDate: cashFlowStartDate, endDate: cashFlowEndDate });
 
-  // Load logo as base64 on mount
+  // Load logo as base64 (use custom or default)
   useEffect(() => {
     const loadLogo = async () => {
       try {
-        const response = await fetch(LOGO_PATH);
+        const logoPath = companySettings?.logo_url || DEFAULT_LOGO_PATH;
+        const response = await fetch(logoPath);
         const blob = await response.blob();
         const reader = new FileReader();
         reader.onloadend = () => {
@@ -113,7 +116,7 @@ export default function Reports() {
       }
     };
     loadLogo();
-  }, []);
+  }, [companySettings?.logo_url]);
 
   const formatCurrency = (amount: number, currency: string) => {
     return new Intl.NumberFormat('es-MX', {

@@ -61,7 +61,7 @@ export default function Settings() {
   const [confirmText, setConfirmText] = useState('');
   const [isResetting, setIsResetting] = useState(false);
   const [showInitialBalances, setShowInitialBalances] = useState(false);
-  const [initialBalances, setInitialBalances] = useState<Record<string, number>>({});
+  const [initialBalances, setInitialBalances] = useState<Record<string, string>>({});
   const [initialBalanceDate, setInitialBalanceDate] = useState(new Date().toISOString().split('T')[0]);
   const [accounts, setAccounts] = useState<any[]>([]);
   
@@ -112,10 +112,10 @@ export default function Settings() {
     const rows = data ?? [];
     setAccounts(rows);
 
-    const balances: Record<string, number> = {};
+    const balances: Record<string, string> = {};
     let hasDate = false;
     rows.forEach((acc) => {
-      balances[acc.id] = acc.initial_balance || 0;
+      balances[acc.id] = (acc.initial_balance || 0).toString();
       if (acc.initial_balance_date && !hasDate) {
         setInitialBalanceDate(acc.initial_balance_date);
         hasDate = true;
@@ -240,7 +240,8 @@ export default function Settings() {
   const handleSaveInitialBalances = async () => {
     setIsResetting(true);
     try {
-      for (const [accountId, balance] of Object.entries(initialBalances)) {
+      for (const [accountId, balanceStr] of Object.entries(initialBalances)) {
+        const balance = parseFloat(balanceStr) || 0;
         await supabase
           .from('bank_accounts')
           .update({ 
@@ -637,16 +638,19 @@ export default function Settings() {
                         </div>
                         <div className="w-48">
                           <Input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            value={initialBalances[account.id] || 0}
-                            onChange={(e) =>
-                              setInitialBalances((prev) => ({
-                                ...prev,
-                                [account.id]: parseFloat(e.target.value) || 0,
-                              }))
-                            }
+                            type="text"
+                            inputMode="decimal"
+                            value={initialBalances[account.id] || ''}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              // Allow only numbers and one decimal point
+                              if (val === '' || /^\d*\.?\d*$/.test(val)) {
+                                setInitialBalances((prev) => ({
+                                  ...prev,
+                                  [account.id]: val,
+                                }));
+                              }
+                            }}
                             placeholder="0.00"
                           />
                         </div>

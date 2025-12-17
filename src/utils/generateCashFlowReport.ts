@@ -411,12 +411,12 @@ export const generateCashFlowReport = async (
         }
       }
       
-      // Hollow circles for projected - small points
+      // Hollow circles for projected - very small points
       projectedPoints.forEach((p) => {
         doc.setFillColor(255, 255, 255);
         doc.setDrawColor(...colorProjected);
-        doc.setLineWidth(0.8);
-        doc.circle(p.x, p.y, 1.5, 'FD');
+        doc.setLineWidth(0.5);
+        doc.circle(p.x, p.y, 0.75, 'FD');
       });
     }
 
@@ -431,10 +431,10 @@ export const generateCashFlowReport = async (
         }
       }
       
-      // Filled circles for executed - small points
+      // Filled circles for executed - very small points
       executedPoints.forEach((p) => {
         doc.setFillColor(...colorExecuted);
-        doc.circle(p.x, p.y, 1.5, 'F');
+        doc.circle(p.x, p.y, 0.75, 'F');
       });
     }
 
@@ -462,7 +462,7 @@ export const generateCashFlowReport = async (
     doc.line(legendCenterX - 80, legendY, legendCenterX - 68, legendY);
     doc.setFillColor(255, 255, 255);
     doc.setDrawColor(...colorProjected);
-    doc.circle(legendCenterX - 74, legendY, 1.5, 'FD');
+    doc.circle(legendCenterX - 74, legendY, 0.75, 'FD');
     doc.setTextColor(80, 80, 80);
     doc.text('Proyectado', legendCenterX - 64, legendY + 2);
     
@@ -471,7 +471,7 @@ export const generateCashFlowReport = async (
     doc.setLineWidth(1);
     doc.line(legendCenterX + 15, legendY, legendCenterX + 27, legendY);
     doc.setFillColor(...colorExecuted);
-    doc.circle(legendCenterX + 21, legendY, 1.5, 'F');
+    doc.circle(legendCenterX + 21, legendY, 0.75, 'F');
     doc.setTextColor(80, 80, 80);
     doc.text('Realizado', legendCenterX + 31, legendY + 2);
   };
@@ -829,12 +829,12 @@ export const generateCashFlowReport = async (
       }
     }
 
-    // Draw points - small
+    // Draw points - very small
     points.forEach((p) => {
       doc.setFillColor(...primaryColor);
       doc.setDrawColor(...secondaryColor);
-      doc.setLineWidth(0.5);
-      doc.circle(p.x, p.y, 1.5, 'FD');
+      doc.setLineWidth(0.3);
+      doc.circle(p.x, p.y, 0.75, 'FD');
     });
 
     // X-axis labels
@@ -920,6 +920,73 @@ export const generateCashFlowReport = async (
     doc.text('Alta dependencia', alertX + 22.5, yPosition + 19, { align: 'center' });
     doc.text('financiamientos (>20%)', alertX + 22.5, yPosition + 24, { align: 'center' });
   }
+
+  yPosition += 38;
+
+  // === Category Breakdown Tables (Income + Expense side by side) ===
+  doc.setFontSize(9);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(...secondaryColor);
+  doc.text('DETALLE POR CATEGORÍA (REALIZADOS)', margin, yPosition);
+  yPosition += 5;
+
+  // Calculate category totals from bank movements
+  const incomeCategoryTotals = new Map<string, number>();
+  const expenseCategoryTotals = new Map<string, number>();
+  
+  filteredMovements.forEach(m => {
+    const catName = m.category?.name || 'Sin categoría';
+    if (m.type === 'income') {
+      incomeCategoryTotals.set(catName, (incomeCategoryTotals.get(catName) || 0) + m.amount);
+    } else if (m.type === 'expense') {
+      expenseCategoryTotals.set(catName, (expenseCategoryTotals.get(catName) || 0) + m.amount);
+    }
+  });
+
+  const totalIncomeForCategories = Array.from(incomeCategoryTotals.values()).reduce((a, b) => a + b, 0);
+  const totalExpenseForCategories = Array.from(expenseCategoryTotals.values()).reduce((a, b) => a + b, 0);
+
+  // Sort by amount descending
+  const sortedIncomeCategories = Array.from(incomeCategoryTotals.entries()).sort((a, b) => b[1] - a[1]);
+  const sortedExpenseCategories = Array.from(expenseCategoryTotals.entries()).sort((a, b) => b[1] - a[1]);
+
+  const tableWidth = (pageWidth - margin * 2 - 10) / 2;
+  
+  // Income category table (left side)
+  autoTable(doc, {
+    startY: yPosition,
+    head: [[{ content: 'Categoría de Ingreso', colSpan: 1 }, 'Monto', '% del Total']],
+    body: sortedIncomeCategories.length > 0 
+      ? sortedIncomeCategories.slice(0, 5).map(([cat, amount]) => [
+          cat.length > 20 ? cat.substring(0, 20) + '...' : cat,
+          formatCurrency(amount),
+          totalIncomeForCategories > 0 ? `${((amount / totalIncomeForCategories) * 100).toFixed(1)}%` : '0%'
+        ])
+      : [['Sin datos', '-', '-']],
+    margin: { left: margin, right: pageWidth - margin - tableWidth },
+    tableWidth: tableWidth,
+    styles: { fontSize: 7, cellPadding: 2 },
+    headStyles: { fillColor: incomeGreenDark, textColor: [255, 255, 255], fontStyle: 'bold' },
+    alternateRowStyles: { fillColor: [245, 250, 245] },
+  });
+
+  // Expense category table (right side)
+  autoTable(doc, {
+    startY: yPosition,
+    head: [[{ content: 'Categoría de Egreso', colSpan: 1 }, 'Monto', '% del Total']],
+    body: sortedExpenseCategories.length > 0 
+      ? sortedExpenseCategories.slice(0, 5).map(([cat, amount]) => [
+          cat.length > 20 ? cat.substring(0, 20) + '...' : cat,
+          formatCurrency(amount),
+          totalExpenseForCategories > 0 ? `${((amount / totalExpenseForCategories) * 100).toFixed(1)}%` : '0%'
+        ])
+      : [['Sin datos', '-', '-']],
+    margin: { left: margin + tableWidth + 10, right: margin },
+    tableWidth: tableWidth,
+    styles: { fontSize: 7, cellPadding: 2 },
+    headStyles: { fillColor: expenseRedDark, textColor: [255, 255, 255], fontStyle: 'bold' },
+    alternateRowStyles: { fillColor: [255, 245, 245] },
+  });
 
   // ==================== PAGE 2: TENDENCIA (both line charts) ====================
   doc.addPage();

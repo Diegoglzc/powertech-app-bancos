@@ -1,1 +1,4 @@
 project_id = "lkuugotpmdsmxibaavfw"
+
+[functions.get-exchange-rate]
+verify_jwt = false

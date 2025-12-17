@@ -42,7 +42,8 @@ import {
   TrendingUp,
   Clock,
   Loader2,
-  AlertCircle
+  AlertCircle,
+  DollarSign
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useBankAccounts } from '@/hooks/useBankAccounts';
@@ -54,6 +55,8 @@ import { useCashFlowEntries } from '@/hooks/useCashFlowEntries';
 import { useRecurringChargeInstances } from '@/hooks/useRecurringCharges';
 import { useMovements } from '@/hooks/useMovements';
 import { useAuth } from '@/contexts/AuthContext';
+import { useExchangeRate } from '@/hooks/useExchangeRate';
+
 const LOGO_PATH = '/lovable-uploads/e5453cd0-d0ec-4ff0-acaa-e9fb2a3de0e9.png';
 
 interface AccountBalancePreview {
@@ -84,7 +87,10 @@ export default function Reports() {
   const [cashFlowStartDate, setCashFlowStartDate] = useState(new Date().toISOString().split('T')[0]);
   const [cashFlowEndDate, setCashFlowEndDate] = useState(new Date().toISOString().split('T')[0]);
   const [isGeneratingCashFlow, setIsGeneratingCashFlow] = useState(false);
-  const [cashFlowCurrency, setCashFlowCurrency] = useState<'MXN' | 'USD'>('MXN');
+  const [cashFlowCurrency, setCashFlowCurrency] = useState<'MXN' | 'USD' | 'COMBINED'>('MXN');
+  
+  // Exchange rate for combined reports
+  const { data: exchangeRateData, isLoading: isLoadingExchangeRate } = useExchangeRate();
 
   // Cash flow data
   const { data: cashFlowEntries = [] } = useCashFlowEntries(cashFlowStartDate, cashFlowEndDate);
@@ -289,30 +295,86 @@ export default function Reports() {
 
     setIsGeneratingCashFlow(true);
     try {
-      // Calculate current balance for the selected currency
-      const filteredAccounts = accounts?.filter(a => a.currency === cashFlowCurrency && a.account_type !== 'credit' && a.is_active) || [];
-      const currentBalance = filteredAccounts.reduce((sum, a) => sum + a.current_balance, 0);
+      let currentBalance = 0;
+      let reportCurrency: 'MXN' | 'USD' = 'MXN';
+      let movementsForReport: any[] = [];
+      let entriesForReport: any[] = [];
+      let instancesForReport: any[] = [];
+
+      if (cashFlowCurrency === 'COMBINED') {
+        // Combined report: convert USD to MXN using exchange rate
+        const exchangeRate = exchangeRateData?.rate || 17.5;
+        
+        // Get all accounts (both currencies)
+        const allAccounts = accounts?.filter(a => a.account_type !== 'credit' && a.is_active) || [];
+        
+        // Calculate combined balance in MXN
+        currentBalance = allAccounts.reduce((sum, a) => {
+          if (a.currency === 'USD') {
+            return sum + (a.current_balance * exchangeRate);
+          }
+          return sum + a.current_balance;
+        }, 0);
+
+        // Transform all movements to MXN
+        movementsForReport = bankMovements.map(m => ({
+          id: m.id,
+          movement_date: m.movement_date,
+          type: m.type as 'income' | 'expense' | 'transfer',
+          amount: m.account?.currency === 'USD' ? m.amount * exchangeRate : m.amount,
+          description: m.description,
+          category: m.category ? { name: m.category.name } : null,
+          contact: m.contact ? { name: m.contact.name } : null,
+          account: { account_alias: m.account?.account_alias || '', currency: 'MXN' },
+        }));
+
+        // Transform all entries to MXN
+        entriesForReport = cashFlowEntries.map(e => ({
+          ...e,
+          amount: e.account?.currency === 'USD' ? e.amount * exchangeRate : e.amount,
+          account: e.account ? { ...e.account, currency: 'MXN' } : null,
+        }));
+
+        // Transform all recurring instances to MXN
+        instancesForReport = recurringInstances.map(i => ({
+          ...i,
+          expected_amount: i.recurring_charge?.currency === 'USD' ? i.expected_amount * exchangeRate : i.expected_amount,
+          actual_amount: i.actual_amount ? (i.recurring_charge?.currency === 'USD' ? i.actual_amount * exchangeRate : i.actual_amount) : null,
+          recurring_charge: i.recurring_charge ? { ...i.recurring_charge, currency: 'MXN' } : null,
+        }));
+
+        toast.info(`Reporte combinado usando T.C. ${exchangeRate.toFixed(4)} MXN/USD (${exchangeRateData?.date || 'N/A'})`);
+        reportCurrency = 'MXN';
+
+      } else {
+        // Single currency report
+        reportCurrency = cashFlowCurrency;
+        const filteredAccounts = accounts?.filter(a => a.currency === cashFlowCurrency && a.account_type !== 'credit' && a.is_active) || [];
+        currentBalance = filteredAccounts.reduce((sum, a) => sum + a.current_balance, 0);
+
+        movementsForReport = bankMovements.map(m => ({
+          id: m.id,
+          movement_date: m.movement_date,
+          type: m.type as 'income' | 'expense' | 'transfer',
+          amount: m.amount,
+          description: m.description,
+          category: m.category ? { name: m.category.name } : null,
+          contact: m.contact ? { name: m.contact.name } : null,
+          account: m.account ? { account_alias: m.account.account_alias, currency: m.account.currency } : null,
+        }));
+
+        entriesForReport = cashFlowEntries;
+        instancesForReport = recurringInstances;
+      }
 
       const granularity = determineGranularity(new Date(cashFlowStartDate), new Date(cashFlowEndDate));
-
-      // Transform bank movements to the format expected by the report
-      const movementsForReport = bankMovements.map(m => ({
-        id: m.id,
-        movement_date: m.movement_date,
-        type: m.type as 'income' | 'expense' | 'transfer',
-        amount: m.amount,
-        description: m.description,
-        category: m.category ? { name: m.category.name } : null,
-        contact: m.contact ? { name: m.contact.name } : null,
-        account: m.account ? { account_alias: m.account.account_alias, currency: m.account.currency } : null,
-      }));
 
       await generateCashFlowReport(
         cashFlowStartDate,
         cashFlowEndDate,
-        cashFlowEntries,
-        recurringInstances,
-        cashFlowCurrency,
+        entriesForReport,
+        instancesForReport,
+        reportCurrency,
         currentBalance,
         logoBase64,
         granularity,
@@ -467,15 +529,28 @@ export default function Reports() {
 
               <div className="space-y-2">
                 <Label>Moneda</Label>
-                <Select value={cashFlowCurrency} onValueChange={(v) => setCashFlowCurrency(v as 'MXN' | 'USD')}>
+                <Select value={cashFlowCurrency} onValueChange={(v) => setCashFlowCurrency(v as 'MXN' | 'USD' | 'COMBINED')}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="MXN">MXN - Peso Mexicano</SelectItem>
                     <SelectItem value="USD">USD - Dólar</SelectItem>
+                    <SelectItem value="COMBINED">Combinado (MXN + USD)</SelectItem>
                   </SelectContent>
                 </Select>
+                {cashFlowCurrency === 'COMBINED' && (
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground bg-muted/50 p-2 rounded">
+                    <DollarSign className="h-3 w-3" />
+                    {isLoadingExchangeRate ? (
+                      <span>Cargando tipo de cambio...</span>
+                    ) : exchangeRateData ? (
+                      <span>T.C. {exchangeRateData.rate.toFixed(4)} MXN/USD ({exchangeRateData.date}) - Fuente: {exchangeRateData.source}</span>
+                    ) : (
+                      <span>T.C. no disponible, se usará valor por defecto</span>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="pt-2">

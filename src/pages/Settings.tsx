@@ -62,6 +62,7 @@ export default function Settings() {
   const [isResetting, setIsResetting] = useState(false);
   const [showInitialBalances, setShowInitialBalances] = useState(false);
   const [initialBalances, setInitialBalances] = useState<Record<string, number>>({});
+  const [initialBalanceDate, setInitialBalanceDate] = useState(new Date().toISOString().split('T')[0]);
   const [accounts, setAccounts] = useState<any[]>([]);
   
   // Local color state
@@ -220,15 +221,14 @@ export default function Settings() {
     setIsResetting(true);
     try {
       for (const [accountId, balance] of Object.entries(initialBalances)) {
-        if (balance > 0) {
-          await supabase
-            .from('bank_accounts')
-            .update({ 
-              current_balance: balance,
-              initial_balance: balance 
-            })
-            .eq('id', accountId);
-        }
+        await supabase
+          .from('bank_accounts')
+          .update({ 
+            current_balance: balance,
+            initial_balance: balance,
+            initial_balance_date: initialBalanceDate
+          })
+          .eq('id', accountId);
       }
       
       toast.success('Saldos iniciales guardados correctamente');
@@ -482,6 +482,42 @@ export default function Settings() {
           </CardContent>
         </Card>
 
+        {/* Initial Balances Configuration */}
+        {isAdmin && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <RefreshCw className="h-5 w-5" />
+                Saldos Iniciales
+              </CardTitle>
+              <CardDescription>
+                Configura los saldos iniciales de las cuentas como punto de partida.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="flex items-start justify-between gap-4">
+                <div className="space-y-1">
+                  <h4 className="font-medium">Configurar Saldos de Inicio</h4>
+                  <p className="text-sm text-muted-foreground">
+                    Establece los saldos iniciales con una fecha de inicio sin generar movimientos bancarios.
+                  </p>
+                </div>
+                <Button 
+                  variant="outline" 
+                  onClick={async () => {
+                    await fetchAccounts();
+                    setShowInitialBalances(true);
+                  }}
+                  className="shrink-0"
+                >
+                  <RefreshCw className="h-4 w-4 mr-2" />
+                  Configurar
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
         {/* Danger Zone */}
         {isAdmin && (
           <Card>
@@ -528,33 +564,54 @@ export default function Settings() {
                 Configurar Saldos Iniciales
               </CardTitle>
               <CardDescription>
-                Ingresa los saldos iniciales para cada cuenta bancaria
+                Establece los saldos iniciales como punto de partida. No se generarán movimientos bancarios.
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4">
-              {accounts.map((account) => (
-                <div key={account.id} className="flex items-center gap-4">
-                  <div className="flex-1">
-                    <Label className="text-sm font-medium">{account.account_alias}</Label>
-                    <p className="text-xs text-muted-foreground">
-                      {(account.banks as any)?.name} - {account.currency}
-                    </p>
+            <CardContent className="space-y-6">
+              {/* Date field */}
+              <div className="p-4 bg-muted/50 rounded-lg space-y-2">
+                <Label htmlFor="initialBalanceDate" className="text-sm font-medium">
+                  Fecha de Inicio de Operaciones
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  Esta será la fecha a partir de la cual comenzarás a registrar movimientos.
+                </p>
+                <Input
+                  id="initialBalanceDate"
+                  type="date"
+                  value={initialBalanceDate}
+                  onChange={(e) => setInitialBalanceDate(e.target.value)}
+                  className="w-48"
+                />
+              </div>
+
+              {/* Account balances */}
+              <div className="space-y-4">
+                <Label className="text-sm font-medium">Saldos por Cuenta</Label>
+                {accounts.map((account) => (
+                  <div key={account.id} className="flex items-center gap-4 p-3 border rounded-lg">
+                    <div className="flex-1">
+                      <span className="text-sm font-medium">{account.account_alias}</span>
+                      <p className="text-xs text-muted-foreground">
+                        {(account.banks as any)?.name} - {account.currency}
+                      </p>
+                    </div>
+                    <div className="w-48">
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={initialBalances[account.id] || 0}
+                        onChange={(e) => setInitialBalances(prev => ({
+                          ...prev,
+                          [account.id]: parseFloat(e.target.value) || 0
+                        }))}
+                        placeholder="0.00"
+                      />
+                    </div>
                   </div>
-                  <div className="w-48">
-                    <Input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={initialBalances[account.id] || 0}
-                      onChange={(e) => setInitialBalances(prev => ({
-                        ...prev,
-                        [account.id]: parseFloat(e.target.value) || 0
-                      }))}
-                      placeholder="0.00"
-                    />
-                  </div>
-                </div>
-              ))}
+                ))}
+              </div>
               
               <div className="flex justify-end gap-2 pt-4">
                 <Button variant="outline" onClick={() => setShowInitialBalances(false)}>

@@ -26,6 +26,7 @@ export type Database = {
           current_balance: number
           id: string
           initial_balance: number
+          initial_balance_date: string | null
           is_active: boolean
           updated_at: string
         }
@@ -40,6 +41,7 @@ export type Database = {
           current_balance?: number
           id?: string
           initial_balance?: number
+          initial_balance_date?: string | null
           is_active?: boolean
           updated_at?: string
         }
@@ -54,6 +56,7 @@ export type Database = {
           current_balance?: number
           id?: string
           initial_balance?: number
+          initial_balance_date?: string | null
           is_active?: boolean
           updated_at?: string
         }

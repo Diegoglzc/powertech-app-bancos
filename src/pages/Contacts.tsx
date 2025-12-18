@@ -77,6 +77,7 @@ export default function Contacts() {
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [activeTab, setActiveTab] = useState('clients');
   
   const [clientForm, setClientForm] = useState({
     name: '',
@@ -268,7 +269,7 @@ export default function Contacts() {
 
   return (
     <MainLayout title="Clientes y Proveedores" subtitle="Directorio de contactos comerciales">
-      <Tabs defaultValue="clients" className="space-y-6">
+      <Tabs defaultValue="clients" className="space-y-6" onValueChange={(value) => setActiveTab(value)}>
         <div className="flex flex-col sm:flex-row gap-4">
           <TabsList>
             <TabsTrigger value="clients" className="gap-2">
@@ -292,87 +293,90 @@ export default function Contacts() {
           </div>
           
           <div className="flex gap-2">
-            <Dialog open={isClientDialogOpen} onOpenChange={setIsClientDialogOpen}>
-              <DialogTrigger asChild>
-                <Button variant="outline">
-                  <Plus className="h-4 w-4 mr-2" />
-                  Nuevo Cliente
-                </Button>
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>Registrar Nuevo Cliente</DialogTitle>
-                  <DialogDescription>
-                    Agregue un nuevo cliente al directorio
-                  </DialogDescription>
-                </DialogHeader>
-                <form onSubmit={handleClientSubmit}>
-                  <div className="space-y-4 py-4">
-                    <div className="space-y-2">
-                      <Label>Nombre / Razón Social *</Label>
-                      <Input
-                        placeholder="Nombre del cliente..."
-                        value={clientForm.name}
-                        onChange={(e) => setClientForm({...clientForm, name: e.target.value})}
-                        className="input-focus"
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>RFC</Label>
-                      <Input
-                        placeholder="RFC del cliente..."
-                        value={clientForm.rfc}
-                        onChange={(e) => setClientForm({...clientForm, rfc: e.target.value.toUpperCase()})}
-                        className="input-focus"
-                        maxLength={13}
-                      />
-                    </div>
-                    <div className="grid grid-cols-2 gap-4">
+            {activeTab === 'clients' && (
+              <Dialog open={isClientDialogOpen} onOpenChange={setIsClientDialogOpen}>
+                <DialogTrigger asChild>
+                  <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
+                    <Plus className="h-4 w-4 mr-2" />
+                    Nuevo Cliente
+                  </Button>
+                </DialogTrigger>
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle>Registrar Nuevo Cliente</DialogTitle>
+                    <DialogDescription>
+                      Agregue un nuevo cliente al directorio
+                    </DialogDescription>
+                  </DialogHeader>
+                  <form onSubmit={handleClientSubmit}>
+                    <div className="space-y-4 py-4">
                       <div className="space-y-2">
-                        <Label>Email</Label>
+                        <Label>Nombre / Razón Social *</Label>
                         <Input
-                          type="email"
-                          placeholder="correo@ejemplo.com"
-                          value={clientForm.email}
-                          onChange={(e) => setClientForm({...clientForm, email: e.target.value})}
+                          placeholder="Nombre del cliente..."
+                          value={clientForm.name}
+                          onChange={(e) => setClientForm({...clientForm, name: e.target.value})}
                           className="input-focus"
                         />
                       </div>
                       <div className="space-y-2">
-                        <Label>Teléfono</Label>
+                        <Label>RFC</Label>
                         <Input
-                          placeholder="00 0000 0000"
-                          value={clientForm.phone}
-                          onChange={(e) => setClientForm({...clientForm, phone: e.target.value})}
+                          placeholder="RFC del cliente..."
+                          value={clientForm.rfc}
+                          onChange={(e) => setClientForm({...clientForm, rfc: e.target.value.toUpperCase()})}
                           className="input-focus"
+                          maxLength={13}
                         />
                       </div>
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="space-y-2">
+                          <Label>Email</Label>
+                          <Input
+                            type="email"
+                            placeholder="correo@ejemplo.com"
+                            value={clientForm.email}
+                            onChange={(e) => setClientForm({...clientForm, email: e.target.value})}
+                            className="input-focus"
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label>Teléfono</Label>
+                          <Input
+                            placeholder="00 0000 0000"
+                            value={clientForm.phone}
+                            onChange={(e) => setClientForm({...clientForm, phone: e.target.value})}
+                            className="input-focus"
+                          />
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                  <DialogFooter>
-                    <Button type="button" variant="outline" onClick={() => setIsClientDialogOpen(false)}>
-                      Cancelar
-                    </Button>
-                    <Button 
-                      type="submit" 
-                      className="bg-primary text-primary-foreground hover:bg-primary/90"
-                      disabled={createContact.isPending}
-                    >
-                      {createContact.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-                      Guardar Cliente
-                    </Button>
-                  </DialogFooter>
-                </form>
-              </DialogContent>
-            </Dialog>
+                    <DialogFooter>
+                      <Button type="button" variant="outline" onClick={() => setIsClientDialogOpen(false)}>
+                        Cancelar
+                      </Button>
+                      <Button 
+                        type="submit" 
+                        className="bg-primary text-primary-foreground hover:bg-primary/90"
+                        disabled={createContact.isPending}
+                      >
+                        {createContact.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                        Guardar Cliente
+                      </Button>
+                    </DialogFooter>
+                  </form>
+                </DialogContent>
+              </Dialog>
+            )}
 
-            <Dialog open={isSupplierDialogOpen} onOpenChange={setIsSupplierDialogOpen}>
-              <DialogTrigger asChild>
-                <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
-                  <Plus className="h-4 w-4 mr-2" />
-                  Nuevo Proveedor
-                </Button>
-              </DialogTrigger>
+            {activeTab === 'suppliers' && (
+              <Dialog open={isSupplierDialogOpen} onOpenChange={setIsSupplierDialogOpen}>
+                <DialogTrigger asChild>
+                  <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
+                    <Plus className="h-4 w-4 mr-2" />
+                    Nuevo Proveedor
+                  </Button>
+                </DialogTrigger>
               <DialogContent>
                 <DialogHeader>
                   <DialogTitle>Registrar Nuevo Proveedor</DialogTitle>
@@ -439,6 +443,7 @@ export default function Contacts() {
                 </form>
               </DialogContent>
             </Dialog>
+            )}
           </div>
         </div>
 

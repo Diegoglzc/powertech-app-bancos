@@ -33,7 +33,8 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Plus, Search, Edit, Trash2, Users } from 'lucide-react';
+import { Plus, Search, Edit, Trash2, Users, AlertTriangle, Loader2 } from 'lucide-react';
+import { toast } from 'sonner';
 import {
   useAllCollaborators,
   useCreateCollaborator,
@@ -48,6 +49,8 @@ export default function Collaborators() {
   const [editingCollaborator, setEditingCollaborator] = useState<Collaborator | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [collaboratorToDelete, setCollaboratorToDelete] = useState<string | null>(null);
+  const [deactivateDialogOpen, setDeactivateDialogOpen] = useState(false);
+  const [collaboratorToDeactivate, setCollaboratorToDeactivate] = useState<Collaborator | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
 
   const { data: collaborators = [], isLoading } = useAllCollaborators();
@@ -138,6 +141,39 @@ export default function Collaborators() {
         },
       });
     }
+  };
+
+  const handleToggleStatus = (collaborator: Collaborator) => {
+    if (collaborator.is_active) {
+      // Show warning dialog when deactivating
+      setCollaboratorToDeactivate(collaborator);
+      setDeactivateDialogOpen(true);
+    } else {
+      // Reactivate directly
+      toggleStatus.mutate(
+        { id: collaborator.id, is_active: true },
+        {
+          onSuccess: () => {
+            toast.success('Colaborador reactivado correctamente');
+          },
+        }
+      );
+    }
+  };
+
+  const confirmDeactivate = () => {
+    if (!collaboratorToDeactivate) return;
+    
+    toggleStatus.mutate(
+      { id: collaboratorToDeactivate.id, is_active: false },
+      {
+        onSuccess: () => {
+          toast.success('Colaborador desactivado. Será eliminado automáticamente en 20 días si no se reactiva.');
+          setDeactivateDialogOpen(false);
+          setCollaboratorToDeactivate(null);
+        },
+      }
+    );
   };
 
   return (
@@ -308,12 +344,7 @@ export default function Collaborators() {
                     <Badge
                       variant={collaborator.is_active ? 'default' : 'secondary'}
                       className="cursor-pointer"
-                      onClick={() =>
-                        toggleStatus.mutate({
-                          id: collaborator.id,
-                          is_active: !collaborator.is_active,
-                        })
-                      }
+                      onClick={() => handleToggleStatus(collaborator)}
                     >
                       {collaborator.is_active ? 'Activo' : 'Inactivo'}
                     </Badge>
@@ -360,6 +391,41 @@ export default function Collaborators() {
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               Eliminar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Deactivation Warning Dialog */}
+      <AlertDialog open={deactivateDialogOpen} onOpenChange={setDeactivateDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-amber-500" />
+              Desactivar colaborador
+            </AlertDialogTitle>
+            <AlertDialogDescription className="space-y-3">
+              <p>
+                Estás por desactivar a <strong>{collaboratorToDeactivate?.name}</strong>.
+              </p>
+              <div className="rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 p-3 text-amber-800 dark:text-amber-200 text-sm">
+                <strong>Importante:</strong> Los colaboradores inactivos se eliminan automáticamente 
+                después de <strong>20 días</strong> para mantener limpia la base de datos.
+                Los movimientos asociados no se verán afectados.
+              </div>
+              <p className="text-sm">
+                Puedes reactivar el colaborador en cualquier momento antes de que se cumpla el plazo.
+              </p>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmDeactivate}
+              className="bg-amber-600 text-white hover:bg-amber-700"
+            >
+              {toggleStatus.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              Desactivar
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

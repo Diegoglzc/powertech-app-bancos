@@ -150,16 +150,20 @@ export function useToggleCollaboratorStatus() {
 
   return useMutation({
     mutationFn: async ({ id, is_active }: { id: string; is_active: boolean }) => {
+      const updateData: { is_active: boolean; deactivated_at: string | null } = {
+        is_active,
+        deactivated_at: is_active ? null : new Date().toISOString(),
+      };
+
       const { error } = await supabase
         .from('collaborators')
-        .update({ is_active })
+        .update(updateData)
         .eq('id', id);
 
       if (error) throw error;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['collaborators'] });
-      toast.success('Estado del colaborador actualizado');
     },
     onError: () => {
       toast.error('Error al actualizar el estado');

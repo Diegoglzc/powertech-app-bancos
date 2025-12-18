@@ -159,9 +159,14 @@ export function useToggleContactStatus() {
   
   return useMutation({
     mutationFn: async ({ id, isActive }: { id: string; isActive: boolean }) => {
+      const updateData: { is_active: boolean; deactivated_at: string | null } = {
+        is_active: isActive,
+        deactivated_at: isActive ? null : new Date().toISOString(),
+      };
+
       const { data, error } = await supabase
         .from('contacts')
-        .update({ is_active: isActive })
+        .update(updateData)
         .eq('id', id)
         .select()
         .single();
@@ -171,7 +176,6 @@ export function useToggleContactStatus() {
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['contacts'] });
-      toast.success(`Contacto ${variables.isActive ? 'activado' : 'desactivado'} correctamente`);
     },
     onError: (error) => {
       toast.error('Error al cambiar estado: ' + error.message);

@@ -53,10 +53,16 @@ export function RecurringChargeInstances({ chargeId }: RecurringChargeInstancesP
     const paidAmount = amount || instance.expected_amount;
     const paidDate = paymentDate || getLocalDateString();
     const paymentAccountId = accountId || charge.account_id;
+    
+    if (!paymentAccountId) {
+      toast.error('No se encontró la cuenta de pago');
+      return;
+    }
+    
     setProcessingInstance(instance.id);
 
     try {
-      // 1. Create the bank movement
+      // 1. Create the bank movement FIRST
       const movement = await createMovement.mutateAsync({
         account_id: paymentAccountId,
         category_id: charge.category_id || undefined,
@@ -68,7 +74,12 @@ export function RecurringChargeInstances({ chargeId }: RecurringChargeInstancesP
         reference: `CR-${instance.id.slice(0, 8)}`,
       });
 
-      // 2. Update the instance with the movement_id
+      // Validate movement was created successfully
+      if (!movement || !movement.id) {
+        throw new Error('El movimiento no se creó correctamente');
+      }
+
+      // 2. Update the instance with the movement_id ONLY after movement is confirmed
       await updateInstance.mutateAsync({
         id: instance.id,
         status: 'paid',
@@ -78,8 +89,9 @@ export function RecurringChargeInstances({ chargeId }: RecurringChargeInstancesP
       });
 
       toast.success('Pago registrado y movimiento creado');
-    } catch (error) {
-      toast.error('Error al procesar el pago');
+    } catch (error: any) {
+      console.error('Error al procesar el pago:', error);
+      toast.error(error?.message || 'Error al procesar el pago');
     } finally {
       setProcessingInstance(null);
       setEditingInstance(null);

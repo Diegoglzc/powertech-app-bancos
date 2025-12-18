@@ -244,6 +244,39 @@ export type Database = {
           },
         ]
       }
+      collaborators: {
+        Row: {
+          branch: string
+          created_at: string
+          id: string
+          is_active: boolean
+          manages_petty_cash: boolean
+          name: string
+          updated_at: string
+          uses_travel_expenses: boolean
+        }
+        Insert: {
+          branch: string
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          manages_petty_cash?: boolean
+          name: string
+          updated_at?: string
+          uses_travel_expenses?: boolean
+        }
+        Update: {
+          branch?: string
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          manages_petty_cash?: boolean
+          name?: string
+          updated_at?: string
+          uses_travel_expenses?: boolean
+        }
+        Relationships: []
+      }
       company_settings: {
         Row: {
           accent_color: string | null

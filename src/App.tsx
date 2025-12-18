@@ -14,6 +14,7 @@ import CashFlow from "./pages/CashFlow";
 import Reports from "./pages/Reports";
 import RecurringCharges from "./pages/RecurringCharges";
 import UnidentifiedPayments from "./pages/UnidentifiedPayments";
+import Collaborators from "./pages/Collaborators";
 import Auth from "./pages/Auth";
 import NotFound from "./pages/NotFound";
 import Profile from "./pages/Profile";
@@ -37,6 +38,7 @@ const App = () => (
             <Route path="/contactos" element={<ProtectedRoute><Contacts /></ProtectedRoute>} />
             <Route path="/cargos-recurrentes" element={<ProtectedRoute><RecurringCharges /></ProtectedRoute>} />
             <Route path="/pagos-no-identificados" element={<ProtectedRoute><UnidentifiedPayments /></ProtectedRoute>} />
+            <Route path="/colaboradores" element={<ProtectedRoute><Collaborators /></ProtectedRoute>} />
             <Route path="/flujo-efectivo" element={<ProtectedRoute requireAdmin><CashFlow /></ProtectedRoute>} />
             <Route path="/reportes" element={<ProtectedRoute><Reports /></ProtectedRoute>} />
             <Route path="/perfil" element={<ProtectedRoute><Profile /></ProtectedRoute>} />

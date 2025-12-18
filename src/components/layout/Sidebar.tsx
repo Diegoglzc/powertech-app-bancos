@@ -1,5 +1,5 @@
 import { NavLink, useLocation } from 'react-router-dom';
-import { LayoutDashboard, ArrowLeftRight, Building2, Tags, Users, TrendingUp, FileText, CalendarClock, LogOut, HelpCircle } from 'lucide-react';
+import { LayoutDashboard, ArrowLeftRight, Building2, Tags, Users, TrendingUp, FileText, CalendarClock, LogOut, HelpCircle, UserCheck } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
@@ -44,6 +44,11 @@ const navigation = [
     name: 'Pagos No Identificados',
     href: '/pagos-no-identificados',
     icon: HelpCircle
+  },
+  {
+    name: 'Colaboradores',
+    href: '/colaboradores',
+    icon: UserCheck
   }
 ];
 

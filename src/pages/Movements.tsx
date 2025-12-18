@@ -47,7 +47,7 @@ import { cn } from '@/lib/utils';
 import { format, parseISO } from 'date-fns';
 import { toast } from 'sonner';
 import { useCategories } from '@/hooks/useCategories';
-import { useContacts } from '@/hooks/useContacts';
+import { useContacts, useCreateContact } from '@/hooks/useContacts';
 import { useBankAccounts } from '@/hooks/useBankAccounts';
 import { useMovements, useCreateMovement, useCreateTransfer, useDeleteMovement } from '@/hooks/useMovements';
 import { useCreatePayrollMovements } from '@/hooks/useCreatePayrollMovements';
@@ -104,6 +104,16 @@ export default function Movements() {
   const createTransfer = useCreateTransfer();
   const deleteMovement = useDeleteMovement();
   const createPayrollMovements = useCreatePayrollMovements();
+  const createContact = useCreateContact();
+  
+  // New contact inline form state
+  const [isNewContactDialogOpen, setIsNewContactDialogOpen] = useState(false);
+  const [newContactForm, setNewContactForm] = useState({
+    name: '',
+    rfc: '',
+    email: '',
+    phone: '',
+  });
   
   // Form state
   const [formData, setFormData] = useState({
@@ -264,6 +274,8 @@ export default function Movements() {
     setIsPayrollBreakdown(false);
     setPayrollType('nomina');
     setPayrollItems([]);
+    setIsNewContactDialogOpen(false);
+    setNewContactForm({ name: '', rfc: '', email: '', phone: '' });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -733,21 +745,132 @@ export default function Movements() {
                         {formData.type === 'income' ? 'Cliente' : 'Proveedor'}
                         {requiresReference ? ' *' : ''}
                       </Label>
-                      <Select 
-                        value={formData.contactId} 
-                        onValueChange={(v) => setFormData({...formData, contactId: v})}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder={`Seleccionar ${formData.type === 'income' ? 'cliente' : 'proveedor'}${requiresReference ? '' : ' (opcional)'}`} />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {filteredContacts.map(contact => (
-                            <SelectItem key={contact.id} value={contact.id}>
-                              {contact.name}
+                      <div className="flex gap-2">
+                        <Select 
+                          value={formData.contactId} 
+                          onValueChange={(v) => {
+                            if (v === '__new__') {
+                              setIsNewContactDialogOpen(true);
+                            } else {
+                              setFormData({...formData, contactId: v});
+                            }
+                          }}
+                        >
+                          <SelectTrigger className="flex-1">
+                            <SelectValue placeholder={`Seleccionar ${formData.type === 'income' ? 'cliente' : 'proveedor'}${requiresReference ? '' : ' (opcional)'}`} />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="__new__" className="text-primary font-medium">
+                              <span className="flex items-center gap-2">
+                                <Plus className="h-4 w-4" />
+                                Crear nuevo {formData.type === 'income' ? 'cliente' : 'proveedor'}
+                              </span>
                             </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                            {filteredContacts.map(contact => (
+                              <SelectItem key={contact.id} value={contact.id}>
+                                {contact.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      
+                      {/* Inline New Contact Dialog */}
+                      <Dialog open={isNewContactDialogOpen} onOpenChange={setIsNewContactDialogOpen}>
+                        <DialogContent>
+                          <DialogHeader>
+                            <DialogTitle>
+                              Crear Nuevo {formData.type === 'income' ? 'Cliente' : 'Proveedor'}
+                            </DialogTitle>
+                            <DialogDescription>
+                              Agrega un nuevo contacto rápidamente
+                            </DialogDescription>
+                          </DialogHeader>
+                          <div className="space-y-4 py-4">
+                            <div className="space-y-2">
+                              <Label>Nombre / Razón Social *</Label>
+                              <Input
+                                placeholder="Nombre..."
+                                value={newContactForm.name}
+                                onChange={(e) => setNewContactForm({...newContactForm, name: e.target.value})}
+                                className="input-focus"
+                              />
+                            </div>
+                            <div className="space-y-2">
+                              <Label>RFC</Label>
+                              <Input
+                                placeholder="RFC..."
+                                value={newContactForm.rfc}
+                                onChange={(e) => setNewContactForm({...newContactForm, rfc: e.target.value.toUpperCase()})}
+                                className="input-focus"
+                                maxLength={13}
+                              />
+                            </div>
+                            <div className="grid grid-cols-2 gap-4">
+                              <div className="space-y-2">
+                                <Label>Email</Label>
+                                <Input
+                                  type="email"
+                                  placeholder="correo@ejemplo.com"
+                                  value={newContactForm.email}
+                                  onChange={(e) => setNewContactForm({...newContactForm, email: e.target.value})}
+                                  className="input-focus"
+                                />
+                              </div>
+                              <div className="space-y-2">
+                                <Label>Teléfono</Label>
+                                <Input
+                                  placeholder="00 0000 0000"
+                                  value={newContactForm.phone}
+                                  onChange={(e) => setNewContactForm({...newContactForm, phone: e.target.value})}
+                                  className="input-focus"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                          <DialogFooter>
+                            <Button 
+                              type="button" 
+                              variant="outline" 
+                              onClick={() => {
+                                setIsNewContactDialogOpen(false);
+                                setNewContactForm({ name: '', rfc: '', email: '', phone: '' });
+                              }}
+                            >
+                              Cancelar
+                            </Button>
+                            <Button 
+                              type="button"
+                              className="bg-primary text-primary-foreground hover:bg-primary/90"
+                              disabled={createContact.isPending || !newContactForm.name.trim()}
+                              onClick={async () => {
+                                if (!newContactForm.name.trim()) {
+                                  toast.error('El nombre es requerido');
+                                  return;
+                                }
+                                try {
+                                  const result = await createContact.mutateAsync({
+                                    name: newContactForm.name,
+                                    type: formData.type === 'income' ? 'client' : 'supplier',
+                                    rfc: newContactForm.rfc || null,
+                                    email: newContactForm.email || null,
+                                    phone: newContactForm.phone || null,
+                                  });
+                                  if (result) {
+                                    setFormData({...formData, contactId: result.id});
+                                  }
+                                  setIsNewContactDialogOpen(false);
+                                  setNewContactForm({ name: '', rfc: '', email: '', phone: '' });
+                                } catch (error) {
+                                  // Error handled by mutation
+                                }
+                              }}
+                            >
+                              {createContact.isPending ? 'Guardando...' : 'Guardar'}
+                            </Button>
+                          </DialogFooter>
+                        </DialogContent>
+                      </Dialog>
                     </div>
                   )}
 

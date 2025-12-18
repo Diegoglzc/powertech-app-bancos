@@ -248,6 +248,7 @@ export type Database = {
         Row: {
           branch: string
           created_at: string
+          deactivated_at: string | null
           id: string
           is_active: boolean
           manages_petty_cash: boolean
@@ -258,6 +259,7 @@ export type Database = {
         Insert: {
           branch: string
           created_at?: string
+          deactivated_at?: string | null
           id?: string
           is_active?: boolean
           manages_petty_cash?: boolean
@@ -268,6 +270,7 @@ export type Database = {
         Update: {
           branch?: string
           created_at?: string
+          deactivated_at?: string | null
           id?: string
           is_active?: boolean
           manages_petty_cash?: boolean
@@ -310,6 +313,7 @@ export type Database = {
       contacts: {
         Row: {
           created_at: string
+          deactivated_at: string | null
           email: string | null
           id: string
           is_active: boolean
@@ -321,6 +325,7 @@ export type Database = {
         }
         Insert: {
           created_at?: string
+          deactivated_at?: string | null
           email?: string | null
           id?: string
           is_active?: boolean
@@ -332,6 +337,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          deactivated_at?: string | null
           email?: string | null
           id?: string
           is_active?: boolean

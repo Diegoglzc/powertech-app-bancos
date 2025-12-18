@@ -2,3 +2,6 @@ project_id = "lkuugotpmdsmxibaavfw"
 
 [functions.get-exchange-rate]
 verify_jwt = false
+
+[functions.cleanup-inactive-records]
+verify_jwt = false

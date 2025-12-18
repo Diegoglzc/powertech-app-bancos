@@ -55,7 +55,8 @@ import {
   Truck,
   Mail,
   Phone,
-  Loader2
+  Loader2,
+  AlertTriangle
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -75,6 +76,8 @@ export default function Contacts() {
   const [isSupplierDialogOpen, setIsSupplierDialogOpen] = useState(false);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [isDeactivateDialogOpen, setIsDeactivateDialogOpen] = useState(false);
+  const [contactToDeactivate, setContactToDeactivate] = useState<Contact | null>(null);
   const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState('clients');
@@ -180,10 +183,30 @@ export default function Contacts() {
   };
 
   const handleToggleStatus = async (contact: Contact) => {
+    if (contact.is_active) {
+      // Show warning dialog when deactivating
+      setContactToDeactivate(contact);
+      setIsDeactivateDialogOpen(true);
+    } else {
+      // Reactivate directly
+      await toggleStatus.mutateAsync({
+        id: contact.id,
+        isActive: true,
+      });
+      toast.success('Contacto reactivado correctamente');
+    }
+  };
+
+  const confirmDeactivate = async () => {
+    if (!contactToDeactivate) return;
+    
     await toggleStatus.mutateAsync({
-      id: contact.id,
-      isActive: !contact.is_active,
+      id: contactToDeactivate.id,
+      isActive: false,
     });
+    toast.success('Contacto desactivado. Será eliminado automáticamente en 20 días si no se reactiva.');
+    setIsDeactivateDialogOpen(false);
+    setContactToDeactivate(null);
   };
 
   const handleDelete = async () => {
@@ -613,6 +636,41 @@ export default function Contacts() {
                 Eliminar
               </AlertDialogAction>
             )}
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Deactivation Warning Dialog */}
+      <AlertDialog open={isDeactivateDialogOpen} onOpenChange={setIsDeactivateDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-amber-500" />
+              Desactivar {contactToDeactivate?.type === 'client' ? 'cliente' : 'proveedor'}
+            </AlertDialogTitle>
+            <AlertDialogDescription className="space-y-3">
+              <p>
+                Estás por desactivar a <strong>{contactToDeactivate?.name}</strong>.
+              </p>
+              <div className="rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 p-3 text-amber-800 dark:text-amber-200 text-sm">
+                <strong>Importante:</strong> Los contactos inactivos se eliminan automáticamente 
+                después de <strong>20 días</strong> para mantener limpia la base de datos.
+                Los movimientos asociados no se verán afectados.
+              </div>
+              <p className="text-sm">
+                Puedes reactivar el contacto en cualquier momento antes de que se cumpla el plazo.
+              </p>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmDeactivate}
+              className="bg-amber-600 text-white hover:bg-amber-700"
+            >
+              {toggleStatus.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              Desactivar
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

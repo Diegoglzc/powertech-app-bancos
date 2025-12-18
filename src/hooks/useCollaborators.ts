@@ -9,6 +9,7 @@ export interface Collaborator {
   manages_petty_cash: boolean;
   uses_travel_expenses: boolean;
   is_active: boolean;
+  deactivated_at: string | null;
   created_at: string;
   updated_at: string;
 }

@@ -33,7 +33,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Plus, Search, Edit, Trash2, Users, AlertTriangle, Loader2 } from 'lucide-react';
+import { Plus, Search, Edit, Trash2, Users, AlertTriangle, Loader2, Clock } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   useAllCollaborators,
@@ -43,6 +43,19 @@ import {
   useDeleteCollaborator,
   Collaborator,
 } from '@/hooks/useCollaborators';
+
+const DAYS_BEFORE_DELETION = 20;
+
+const calculateRemainingDays = (deactivatedAt: string | null): number | null => {
+  if (!deactivatedAt) return null;
+  const deactivatedDate = new Date(deactivatedAt);
+  const deleteDate = new Date(deactivatedDate);
+  deleteDate.setDate(deleteDate.getDate() + DAYS_BEFORE_DELETION);
+  const now = new Date();
+  const diffTime = deleteDate.getTime() - now.getTime();
+  const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+  return Math.max(0, diffDays);
+};
 
 export default function Collaborators() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -304,6 +317,7 @@ export default function Collaborators() {
               <TableHead>Sucursal</TableHead>
               <TableHead>Permisos</TableHead>
               <TableHead>Estado</TableHead>
+              <TableHead className="text-center">Días restantes</TableHead>
               <TableHead className="text-right">Acciones</TableHead>
             </TableRow>
           </TableHeader>
@@ -315,18 +329,21 @@ export default function Collaborators() {
                   <TableCell><Skeleton className="h-4 w-24" /></TableCell>
                   <TableCell><Skeleton className="h-4 w-40" /></TableCell>
                   <TableCell><Skeleton className="h-4 w-16" /></TableCell>
+                  <TableCell><Skeleton className="h-4 w-16" /></TableCell>
                   <TableCell><Skeleton className="h-4 w-20" /></TableCell>
                 </TableRow>
               ))
             ) : filteredCollaborators.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={5} className="text-center py-8 text-muted-foreground">
+                <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
                   <Users className="h-12 w-12 mx-auto mb-2 opacity-40" />
                   <p>No hay colaboradores registrados</p>
                 </TableCell>
               </TableRow>
             ) : (
-              filteredCollaborators.map((collaborator) => (
+              filteredCollaborators.map((collaborator) => {
+                const remainingDays = !collaborator.is_active ? calculateRemainingDays(collaborator.deactivated_at) : null;
+                return (
                 <TableRow key={collaborator.id}>
                   <TableCell className="font-medium">{collaborator.name}</TableCell>
                   <TableCell>{collaborator.branch}</TableCell>
@@ -349,6 +366,18 @@ export default function Collaborators() {
                       {collaborator.is_active ? 'Activo' : 'Inactivo'}
                     </Badge>
                   </TableCell>
+                  <TableCell className="text-center">
+                    {remainingDays !== null ? (
+                      <div className="flex items-center justify-center gap-1">
+                        <Clock className="h-3 w-3 text-amber-500" />
+                        <span className={remainingDays <= 5 ? 'text-destructive font-medium' : 'text-amber-600'}>
+                          {remainingDays} {remainingDays === 1 ? 'día' : 'días'}
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="text-muted-foreground">-</span>
+                    )}
+                  </TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-1">
                       <Button
@@ -369,7 +398,8 @@ export default function Collaborators() {
                     </div>
                   </TableCell>
                 </TableRow>
-              ))
+                );
+              })
             )}
           </TableBody>
         </Table>

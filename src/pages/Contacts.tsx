@@ -56,8 +56,22 @@ import {
   Mail,
   Phone,
   Loader2,
-  AlertTriangle
+  AlertTriangle,
+  Clock
 } from 'lucide-react';
+
+const DAYS_BEFORE_DELETION = 20;
+
+const calculateRemainingDays = (deactivatedAt: string | null): number | null => {
+  if (!deactivatedAt) return null;
+  const deactivatedDate = new Date(deactivatedAt);
+  const deleteDate = new Date(deactivatedDate);
+  deleteDate.setDate(deleteDate.getDate() + DAYS_BEFORE_DELETION);
+  const now = new Date();
+  const diffTime = deleteDate.getTime() - now.getTime();
+  const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+  return Math.max(0, diffDays);
+};
 import { toast } from 'sonner';
 import {
   useContacts,
@@ -233,45 +247,60 @@ export default function Contacts() {
     setIsDeleteDialogOpen(true);
   };
 
-  const renderContactRow = (contact: Contact) => (
-    <TableRow key={contact.id} className="table-row-hover">
-      <TableCell className="font-medium">{contact.name}</TableCell>
-      <TableCell className="font-mono text-sm">{contact.rfc || '-'}</TableCell>
-      <TableCell>
-        <div className="space-y-1">
-          {contact.email && (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Mail className="h-3 w-3" />
-              {contact.email}
-            </div>
+  const renderContactRow = (contact: Contact) => {
+    const remainingDays = !contact.is_active ? calculateRemainingDays(contact.deactivated_at) : null;
+    
+    return (
+      <TableRow key={contact.id} className="table-row-hover">
+        <TableCell className="font-medium">{contact.name}</TableCell>
+        <TableCell className="font-mono text-sm">{contact.rfc || '-'}</TableCell>
+        <TableCell>
+          <div className="space-y-1">
+            {contact.email && (
+              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Mail className="h-3 w-3" />
+                {contact.email}
+              </div>
+            )}
+            {contact.phone && (
+              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Phone className="h-3 w-3" />
+                {contact.phone}
+              </div>
+            )}
+          </div>
+        </TableCell>
+        <TableCell className="text-center">
+          {contact.is_active ? (
+            <Badge className="bg-success/10 text-success border-success/20">Activo</Badge>
+          ) : (
+            <Badge variant="secondary">Inactivo</Badge>
           )}
-          {contact.phone && (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Phone className="h-3 w-3" />
-              {contact.phone}
+        </TableCell>
+        <TableCell className="text-center">
+          {remainingDays !== null ? (
+            <div className="flex items-center justify-center gap-1">
+              <Clock className="h-3 w-3 text-amber-500" />
+              <span className={remainingDays <= 5 ? 'text-destructive font-medium' : 'text-amber-600'}>
+                {remainingDays} {remainingDays === 1 ? 'día' : 'días'}
+              </span>
             </div>
+          ) : (
+            <span className="text-muted-foreground">-</span>
           )}
-        </div>
-      </TableCell>
-      <TableCell className="text-center">
-        {contact.is_active ? (
-          <Badge className="bg-success/10 text-success border-success/20">Activo</Badge>
-        ) : (
-          <Badge variant="secondary">Inactivo</Badge>
-        )}
-      </TableCell>
-      <TableCell>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-8 w-8">
-              <MoreHorizontal className="h-4 w-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={() => openEditDialog(contact)}>
-              <Edit className="h-4 w-4 mr-2" />
-              Editar
-            </DropdownMenuItem>
+        </TableCell>
+        <TableCell>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="h-8 w-8">
+                <MoreHorizontal className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={() => openEditDialog(contact)}>
+                <Edit className="h-4 w-4 mr-2" />
+                Editar
+              </DropdownMenuItem>
             <DropdownMenuItem onClick={() => handleToggleStatus(contact)}>
               <Power className="h-4 w-4 mr-2" />
               {contact.is_active ? 'Desactivar' : 'Activar'}
@@ -284,11 +313,12 @@ export default function Contacts() {
               <Trash2 className="h-4 w-4 mr-2" />
               Eliminar
             </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </TableCell>
-    </TableRow>
-  );
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </TableCell>
+      </TableRow>
+    );
+  };
 
   return (
     <MainLayout title="Clientes y Proveedores" subtitle="Directorio de contactos comerciales">
@@ -484,6 +514,7 @@ export default function Contacts() {
                     <TableHead>RFC</TableHead>
                     <TableHead>Contacto</TableHead>
                     <TableHead className="text-center">Estado</TableHead>
+                    <TableHead className="text-center">Días restantes</TableHead>
                     <TableHead className="w-[80px]"></TableHead>
                   </TableRow>
                 </TableHeader>
@@ -515,6 +546,7 @@ export default function Contacts() {
                     <TableHead>RFC</TableHead>
                     <TableHead>Contacto</TableHead>
                     <TableHead className="text-center">Estado</TableHead>
+                    <TableHead className="text-center">Días restantes</TableHead>
                     <TableHead className="w-[80px]"></TableHead>
                   </TableRow>
                 </TableHeader>

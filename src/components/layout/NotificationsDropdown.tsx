@@ -3,16 +3,20 @@ import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { usePendingPayments, useUpdateChargeInstance } from '@/hooks/useRecurringCharges';
+import { usePendingPayments, useUpdateChargeInstance, RecurringChargeInstance } from '@/hooks/useRecurringCharges';
 import { useCashFlowEntries } from '@/hooks/useCashFlowEntries';
+import { useCreateMovement } from '@/hooks/useMovements';
 import { formatCurrency, Currency, formatDate } from '@/types';
 import { useNavigate } from 'react-router-dom';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { toast } from 'sonner';
 
 export function NotificationsDropdown() {
   const { data: pendingPayments = [] } = usePendingPayments();
   const updateInstance = useUpdateChargeInstance();
+  const createMovement = useCreateMovement();
   const navigate = useNavigate();
+  const [processingInstance, setProcessingInstance] = useState<string | null>(null);
 
   const today = new Date().toISOString().split('T')[0];
   
@@ -43,13 +47,49 @@ export function NotificationsDropdown() {
   const totalNotifications = pendingPayments.length + pendingCashFlowEntries.length;
   const totalOverdue = overduePayments.length + overdueCashFlow.length;
 
-  const handleMarkAsPaid = async (instanceId: string, amount: number) => {
-    await updateInstance.mutateAsync({
-      id: instanceId,
-      status: 'paid',
-      actual_amount: amount,
-      paid_date: today,
-    });
+  const handleMarkAsPaid = async (payment: RecurringChargeInstance & { recurring_charge?: any }) => {
+    const charge = payment.recurring_charge;
+    if (!charge?.account_id) {
+      toast.error('No se encontró la cuenta de pago');
+      return;
+    }
+
+    setProcessingInstance(payment.id);
+
+    try {
+      // 1. Create the bank movement FIRST
+      const movement = await createMovement.mutateAsync({
+        account_id: charge.account_id,
+        category_id: charge.category_id || undefined,
+        contact_id: charge.contact_id,
+        type: 'expense',
+        amount: payment.expected_amount,
+        description: charge.description,
+        movement_date: today,
+        reference: `CR-${payment.id.slice(0, 8)}`,
+      });
+
+      // Validate movement was created successfully
+      if (!movement || !movement.id) {
+        throw new Error('El movimiento no se creó correctamente');
+      }
+
+      // 2. Update the instance with the movement_id ONLY after movement is confirmed
+      await updateInstance.mutateAsync({
+        id: payment.id,
+        status: 'paid',
+        actual_amount: payment.expected_amount,
+        paid_date: today,
+        movement_id: movement.id,
+      });
+
+      toast.success('Pago registrado y movimiento creado');
+    } catch (error: any) {
+      console.error('Error al procesar el pago:', error);
+      toast.error(error?.message || 'Error al procesar el pago');
+    } finally {
+      setProcessingInstance(null);
+    }
   };
 
   const getDaysUntil = (dueDate: string) => {
@@ -119,8 +159,8 @@ export function NotificationsDropdown() {
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => handleMarkAsPaid(payment.id, payment.expected_amount)}
-                            disabled={updateInstance.isPending}
+                            onClick={() => handleMarkAsPaid(payment)}
+                            disabled={processingInstance === payment.id}
                           >
                             <Check className="h-3 w-3 mr-1" />
                             Pagado
@@ -209,8 +249,8 @@ export function NotificationsDropdown() {
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => handleMarkAsPaid(payment.id, payment.expected_amount)}
-                            disabled={updateInstance.isPending}
+                            onClick={() => handleMarkAsPaid(payment)}
+                            disabled={processingInstance === payment.id}
                           >
                             <Check className="h-3 w-3 mr-1" />
                             Pagado

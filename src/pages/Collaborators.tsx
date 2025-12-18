@@ -1,0 +1,369 @@
+import { useState } from 'react';
+import { MainLayout } from '@/components/layout/MainLayout';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Badge } from '@/components/ui/badge';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Plus, Search, Edit, Trash2, Users } from 'lucide-react';
+import {
+  useAllCollaborators,
+  useCreateCollaborator,
+  useUpdateCollaborator,
+  useToggleCollaboratorStatus,
+  useDeleteCollaborator,
+  Collaborator,
+} from '@/hooks/useCollaborators';
+
+export default function Collaborators() {
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [editingCollaborator, setEditingCollaborator] = useState<Collaborator | null>(null);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [collaboratorToDelete, setCollaboratorToDelete] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const { data: collaborators = [], isLoading } = useAllCollaborators();
+  const createCollaborator = useCreateCollaborator();
+  const updateCollaborator = useUpdateCollaborator();
+  const toggleStatus = useToggleCollaboratorStatus();
+  const deleteCollaborator = useDeleteCollaborator();
+
+  const [formData, setFormData] = useState({
+    name: '',
+    branch: '',
+    manages_petty_cash: false,
+    uses_travel_expenses: false,
+  });
+
+  const filteredCollaborators = collaborators.filter((c) =>
+    c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    c.branch.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  const resetForm = () => {
+    setFormData({
+      name: '',
+      branch: '',
+      manages_petty_cash: false,
+      uses_travel_expenses: false,
+    });
+    setEditingCollaborator(null);
+  };
+
+  const handleOpenDialog = (collaborator?: Collaborator) => {
+    if (collaborator) {
+      setEditingCollaborator(collaborator);
+      setFormData({
+        name: collaborator.name,
+        branch: collaborator.branch,
+        manages_petty_cash: collaborator.manages_petty_cash,
+        uses_travel_expenses: collaborator.uses_travel_expenses,
+      });
+    } else {
+      resetForm();
+    }
+    setIsDialogOpen(true);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (!formData.name.trim() || !formData.branch.trim()) {
+      return;
+    }
+
+    if (!formData.manages_petty_cash && !formData.uses_travel_expenses) {
+      return;
+    }
+
+    if (editingCollaborator) {
+      updateCollaborator.mutate(
+        { ...formData, id: editingCollaborator.id },
+        {
+          onSuccess: () => {
+            setIsDialogOpen(false);
+            resetForm();
+          },
+        }
+      );
+    } else {
+      createCollaborator.mutate(formData, {
+        onSuccess: () => {
+          setIsDialogOpen(false);
+          resetForm();
+        },
+      });
+    }
+  };
+
+  const handleDeleteClick = (id: string) => {
+    setCollaboratorToDelete(id);
+    setDeleteDialogOpen(true);
+  };
+
+  const handleConfirmDelete = () => {
+    if (collaboratorToDelete) {
+      deleteCollaborator.mutate(collaboratorToDelete, {
+        onSuccess: () => {
+          setDeleteDialogOpen(false);
+          setCollaboratorToDelete(null);
+        },
+      });
+    }
+  };
+
+  return (
+    <MainLayout title="Colaboradores" subtitle="Gestión de colaboradores de la empresa">
+      {/* Toolbar */}
+      <div className="flex flex-col sm:flex-row gap-4 mb-6">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            placeholder="Buscar por nombre o sucursal..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="pl-9 input-focus"
+          />
+        </div>
+
+        <Dialog open={isDialogOpen} onOpenChange={(open) => {
+          setIsDialogOpen(open);
+          if (!open) resetForm();
+        }}>
+          <DialogTrigger asChild>
+            <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
+              <Plus className="h-4 w-4 mr-2" />
+              Nuevo Colaborador
+            </Button>
+          </DialogTrigger>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>
+                {editingCollaborator ? 'Editar Colaborador' : 'Nuevo Colaborador'}
+              </DialogTitle>
+              <DialogDescription>
+                {editingCollaborator
+                  ? 'Modifica los datos del colaborador'
+                  : 'Registra un nuevo colaborador de la empresa'}
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={handleSubmit}>
+              <div className="space-y-4 py-4">
+                <div className="space-y-2">
+                  <Label htmlFor="name">Nombre *</Label>
+                  <Input
+                    id="name"
+                    placeholder="Nombre del colaborador"
+                    value={formData.name}
+                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                    className="input-focus"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="branch">Sucursal *</Label>
+                  <Input
+                    id="branch"
+                    placeholder="Sucursal donde trabaja"
+                    value={formData.branch}
+                    onChange={(e) => setFormData({ ...formData, branch: e.target.value })}
+                    className="input-focus"
+                  />
+                </div>
+
+                <div className="space-y-3">
+                  <Label>Permisos *</Label>
+                  <p className="text-sm text-muted-foreground">Selecciona al menos una opción</p>
+                  
+                  <div className="flex items-center space-x-2">
+                    <Checkbox
+                      id="petty_cash"
+                      checked={formData.manages_petty_cash}
+                      onCheckedChange={(checked) =>
+                        setFormData({ ...formData, manages_petty_cash: checked === true })
+                      }
+                    />
+                    <Label htmlFor="petty_cash" className="cursor-pointer">
+                      Gestiona caja chica
+                    </Label>
+                  </div>
+
+                  <div className="flex items-center space-x-2">
+                    <Checkbox
+                      id="travel_expenses"
+                      checked={formData.uses_travel_expenses}
+                      onCheckedChange={(checked) =>
+                        setFormData({ ...formData, uses_travel_expenses: checked === true })
+                      }
+                    />
+                    <Label htmlFor="travel_expenses" className="cursor-pointer">
+                      Utiliza viáticos
+                    </Label>
+                  </div>
+                </div>
+              </div>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setIsDialogOpen(false);
+                    resetForm();
+                  }}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={
+                    !formData.name.trim() ||
+                    !formData.branch.trim() ||
+                    (!formData.manages_petty_cash && !formData.uses_travel_expenses) ||
+                    createCollaborator.isPending ||
+                    updateCollaborator.isPending
+                  }
+                >
+                  {editingCollaborator ? 'Guardar Cambios' : 'Crear Colaborador'}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      </div>
+
+      {/* Table */}
+      <div className="rounded-lg border border-border bg-card">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Nombre</TableHead>
+              <TableHead>Sucursal</TableHead>
+              <TableHead>Permisos</TableHead>
+              <TableHead>Estado</TableHead>
+              <TableHead className="text-right">Acciones</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {isLoading ? (
+              [...Array(5)].map((_, i) => (
+                <TableRow key={i}>
+                  <TableCell><Skeleton className="h-4 w-32" /></TableCell>
+                  <TableCell><Skeleton className="h-4 w-24" /></TableCell>
+                  <TableCell><Skeleton className="h-4 w-40" /></TableCell>
+                  <TableCell><Skeleton className="h-4 w-16" /></TableCell>
+                  <TableCell><Skeleton className="h-4 w-20" /></TableCell>
+                </TableRow>
+              ))
+            ) : filteredCollaborators.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={5} className="text-center py-8 text-muted-foreground">
+                  <Users className="h-12 w-12 mx-auto mb-2 opacity-40" />
+                  <p>No hay colaboradores registrados</p>
+                </TableCell>
+              </TableRow>
+            ) : (
+              filteredCollaborators.map((collaborator) => (
+                <TableRow key={collaborator.id}>
+                  <TableCell className="font-medium">{collaborator.name}</TableCell>
+                  <TableCell>{collaborator.branch}</TableCell>
+                  <TableCell>
+                    <div className="flex gap-1 flex-wrap">
+                      {collaborator.manages_petty_cash && (
+                        <Badge variant="outline" className="text-xs">Caja Chica</Badge>
+                      )}
+                      {collaborator.uses_travel_expenses && (
+                        <Badge variant="outline" className="text-xs">Viáticos</Badge>
+                      )}
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    <Badge
+                      variant={collaborator.is_active ? 'default' : 'secondary'}
+                      className="cursor-pointer"
+                      onClick={() =>
+                        toggleStatus.mutate({
+                          id: collaborator.id,
+                          is_active: !collaborator.is_active,
+                        })
+                      }
+                    >
+                      {collaborator.is_active ? 'Activo' : 'Inactivo'}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex justify-end gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => handleOpenDialog(collaborator)}
+                      >
+                        <Edit className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="text-destructive hover:text-destructive"
+                        onClick={() => handleDeleteClick(collaborator.id)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </div>
+
+      {/* Delete Confirmation Dialog */}
+      <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Eliminar colaborador?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Esta acción no se puede deshacer. El colaborador será eliminado permanentemente.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDelete}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              Eliminar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </MainLayout>
+  );
+}

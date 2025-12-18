@@ -51,6 +51,7 @@ import { useContacts, useCreateContact } from '@/hooks/useContacts';
 import { useBankAccounts } from '@/hooks/useBankAccounts';
 import { useMovements, useCreateMovement, useCreateTransfer, useDeleteMovement } from '@/hooks/useMovements';
 import { useCreatePayrollMovements } from '@/hooks/useCreatePayrollMovements';
+import { useCollaborators } from '@/hooks/useCollaborators';
 import { PayrollBreakdownPanel, PayrollItem, PayrollType } from '@/components/movements/PayrollBreakdownPanel';
 import {
   AlertDialog,
@@ -71,6 +72,16 @@ const typeConfig = {
   expense: { icon: ArrowUpRight, label: 'Egreso', badgeClass: 'badge-expense' },
   transfer: { icon: ArrowLeftRight, label: 'Traspaso', badgeClass: 'badge-transfer' },
 };
+
+const TRAVEL_EXPENSE_CONCEPTS = [
+  'Alimentación Personal',
+  'Casetas',
+  'Gasolina (GV)',
+  'Hospedaje',
+  'Transportación',
+  'Varios (GV)',
+  'No deducibles (GV)',
+];
 
 const formatCurrency = (amount: number, currency: string) => {
   return new Intl.NumberFormat('es-MX', {
@@ -136,6 +147,10 @@ export default function Movements() {
   const [payrollType, setPayrollType] = useState<PayrollType>('nomina');
   const [payrollItems, setPayrollItems] = useState<PayrollItem[]>([]);
 
+  // Collaborator and travel expense state
+  const [selectedCollaboratorId, setSelectedCollaboratorId] = useState('');
+  const [travelExpenseConcept, setTravelExpenseConcept] = useState('');
+
   const activeAccounts = accounts.filter(a => a.is_active);
 
   const filteredMovements = movements.filter(m => {
@@ -169,6 +184,23 @@ export default function Movements() {
   // Check if category is "Pago de Nómina"
   const isPayrollCategory = selectedCategory?.name?.toLowerCase() === 'pago de nómina';
   const showPayrollCheckbox = isPayrollCategory && formData.amount && parseFloat(formData.amount) > 0;
+
+  // Check if category is "Caja Chica" or "Pago de Viáticos"
+  const isPettyCashCategory = selectedCategory?.name?.toLowerCase() === 'caja chica';
+  const isTravelExpenseCategory = selectedCategory?.name?.toLowerCase() === 'pago de viáticos';
+  const showCollaboratorSelect = isPettyCashCategory || isTravelExpenseCategory;
+
+  // Fetch collaborators based on category type
+  const { data: collaborators = [] } = useCollaborators({
+    petty_cash: isPettyCashCategory ? true : undefined,
+    travel_expenses: isTravelExpenseCategory ? true : undefined,
+  });
+
+  // Get selected collaborator
+  const selectedCollaborator = useMemo(() => 
+    collaborators.find(c => c.id === selectedCollaboratorId),
+    [collaborators, selectedCollaboratorId]
+  );
 
   // Filter contacts by type (clients for income, suppliers for expense)
   const filteredContacts = useMemo(() => {
@@ -276,6 +308,22 @@ export default function Movements() {
     setPayrollItems([]);
     setIsNewContactDialogOpen(false);
     setNewContactForm({ name: '', rfc: '', email: '', phone: '' });
+    setSelectedCollaboratorId('');
+    setTravelExpenseConcept('');
+  };
+
+  // Generate description for collaborator-based movements
+  const generateCollaboratorDescription = () => {
+    if (!selectedCategory || !selectedCollaborator) return '';
+    
+    if (isPettyCashCategory) {
+      // Caja chica: "[Tipo Movimiento] - [Sucursal] - [Colaborador]"
+      return `${selectedCategory.name} - ${selectedCollaborator.branch} - ${selectedCollaborator.name}`;
+    } else if (isTravelExpenseCategory && travelExpenseConcept) {
+      // Viáticos: "[Tipo Movimiento] - [Colaborador] - [Concepto]"
+      return `${selectedCategory.name} - ${selectedCollaborator.name} - ${travelExpenseConcept}`;
+    }
+    return '';
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -350,10 +398,28 @@ export default function Movements() {
           }
         });
       } else {
+        // Handle collaborator-based movements (Caja Chica / Viáticos)
+        if (showCollaboratorSelect) {
+          if (!selectedCollaboratorId) {
+            toast.error('Por favor selecciona un colaborador');
+            return;
+          }
+          if (isTravelExpenseCategory && !travelExpenseConcept) {
+            toast.error('Por favor selecciona un concepto de viático');
+            return;
+          }
+        }
+
         // Normal movement
-        const finalDescription = requiresReference 
-          ? generatedDescription 
-          : (selectedCategory ? `${selectedCategory.name} - ${formData.description}` : formData.description);
+        let finalDescription: string;
+        
+        if (showCollaboratorSelect && selectedCollaborator) {
+          finalDescription = generateCollaboratorDescription();
+        } else if (requiresReference) {
+          finalDescription = generatedDescription;
+        } else {
+          finalDescription = selectedCategory ? `${selectedCategory.name} - ${formData.description}` : formData.description;
+        }
         
         createMovement.mutate({
           account_id: formData.accountId,
@@ -665,6 +731,9 @@ export default function Movements() {
                             setIsPayrollBreakdown(false);
                             setPayrollItems([]);
                             setPayrollType('nomina');
+                            // Reset collaborator state when category changes
+                            setSelectedCollaboratorId('');
+                            setTravelExpenseConcept('');
                           }}
                         >
                           <SelectTrigger>
@@ -738,8 +807,73 @@ export default function Movements() {
                     />
                   )}
 
-                  {/* Row 4: Contact (Client/Supplier) */}
-                  {formData.type !== 'transfer' && (
+                  {/* Collaborator Selection - For Caja Chica and Viáticos */}
+                  {formData.type !== 'transfer' && showCollaboratorSelect && (
+                    <div className="space-y-4 rounded-lg border border-border bg-muted/20 p-4">
+                      <div className="space-y-2">
+                        <Label htmlFor="collaborator">Colaborador *</Label>
+                        <Select 
+                          value={selectedCollaboratorId} 
+                          onValueChange={(v) => setSelectedCollaboratorId(v)}
+                        >
+                          <SelectTrigger>
+                            <SelectValue placeholder="Seleccionar colaborador" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {collaborators.length === 0 ? (
+                              <SelectItem value="__empty__" disabled>
+                                No hay colaboradores con este permiso
+                              </SelectItem>
+                            ) : (
+                              collaborators.map(collab => (
+                                <SelectItem key={collab.id} value={collab.id}>
+                                  {collab.name} ({collab.branch})
+                                </SelectItem>
+                              ))
+                            )}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      {/* Travel Expense Concept - Only for Viáticos */}
+                      {isTravelExpenseCategory && (
+                        <div className="space-y-2">
+                          <Label htmlFor="travelConcept">Concepto de Viático *</Label>
+                          <Select 
+                            value={travelExpenseConcept} 
+                            onValueChange={(v) => setTravelExpenseConcept(v)}
+                          >
+                            <SelectTrigger>
+                              <SelectValue placeholder="Seleccionar concepto" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {TRAVEL_EXPENSE_CONCEPTS.map(concept => (
+                                <SelectItem key={concept} value={concept}>
+                                  {concept}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      )}
+
+                      {/* Preview generated description */}
+                      {selectedCollaborator && (isPettyCashCategory || (isTravelExpenseCategory && travelExpenseConcept)) && (
+                        <div className="space-y-2">
+                          <Label className="flex items-center gap-2">
+                            <AlertCircle className="h-4 w-4 text-muted-foreground" />
+                            Descripción (generada automáticamente)
+                          </Label>
+                          <div className="rounded-lg border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
+                            {generateCollaboratorDescription()}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Row 4: Contact (Client/Supplier) - Hide for collaborator-based movements */}
+                  {formData.type !== 'transfer' && !showCollaboratorSelect && (
                     <div className="space-y-2">
                       <Label htmlFor="contact">
                         {formData.type === 'income' ? 'Cliente' : 'Proveedor'}
@@ -874,8 +1008,8 @@ export default function Movements() {
                     </div>
                   )}
 
-                  {/* Row 5: Description or Reference based on category input_mode */}
-                  {formData.type !== 'transfer' && (
+                  {/* Row 5: Description or Reference based on category input_mode - Hide for collaborator-based movements */}
+                  {formData.type !== 'transfer' && !showCollaboratorSelect && (
                     <>
                       {requiresReference ? (
                         <>

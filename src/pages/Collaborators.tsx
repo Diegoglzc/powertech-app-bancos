@@ -245,8 +245,8 @@ export default function Collaborators() {
                 </div>
 
                 <div className="space-y-3">
-                  <Label>Permisos *</Label>
-                  <p className="text-sm text-muted-foreground">Selecciona al menos una opción</p>
+                  <Label>Permisos</Label>
+                  <p className="text-sm text-muted-foreground">Opcional: marca si gestiona caja chica y/o utiliza viáticos.</p>
                   
                   <div className="flex items-center space-x-2">
                     <Checkbox
@@ -291,7 +291,6 @@ export default function Collaborators() {
                   disabled={
                     !formData.name.trim() ||
                     !formData.branch.trim() ||
-                    (!formData.manages_petty_cash && !formData.uses_travel_expenses) ||
                     createCollaborator.isPending ||
                     updateCollaborator.isPending
                   }

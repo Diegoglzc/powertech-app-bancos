@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useEffect } from 'react';
+import { useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -19,13 +19,14 @@ import {
 } from '@/components/ui/table';
 import { Plus, Trash2, AlertCircle, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { usePayrollEmployees } from '@/hooks/usePayrollEmployees';
+import { useCollaborators } from '@/hooks/useCollaborators';
 
 export type PayrollType = 'nomina' | 'aguinaldo' | 'ptu';
 
 export interface PayrollItem {
   id: string;
   employeeName: string;
+  collaboratorId?: string;
   amount: string;
 }
 
@@ -51,72 +52,6 @@ const formatCurrency = (amount: number, currency: string) => {
   }).format(amount);
 };
 
-interface AutocompleteInputProps {
-  value: string;
-  onChange: (value: string) => void;
-  suggestions: string[];
-  placeholder?: string;
-}
-
-function AutocompleteInput({ value, onChange, suggestions, placeholder }: AutocompleteInputProps) {
-  const [showSuggestions, setShowSuggestions] = useState(false);
-  const [filteredSuggestions, setFilteredSuggestions] = useState<string[]>([]);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const wrapperRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (value.trim()) {
-      const filtered = suggestions.filter(s => 
-        s.toLowerCase().includes(value.toLowerCase()) && 
-        s.toLowerCase() !== value.toLowerCase()
-      );
-      setFilteredSuggestions(filtered.slice(0, 5));
-    } else {
-      setFilteredSuggestions([]);
-    }
-  }, [value, suggestions]);
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
-        setShowSuggestions(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  return (
-    <div ref={wrapperRef} className="relative">
-      <Input
-        ref={inputRef}
-        placeholder={placeholder}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onFocus={() => setShowSuggestions(true)}
-        className="input-focus"
-      />
-      {showSuggestions && filteredSuggestions.length > 0 && (
-        <div className="absolute z-50 w-full mt-1 bg-popover border border-border rounded-md shadow-lg max-h-40 overflow-auto">
-          {filteredSuggestions.map((suggestion, index) => (
-            <button
-              key={index}
-              type="button"
-              className="w-full px-3 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground"
-              onClick={() => {
-                onChange(suggestion);
-                setShowSuggestions(false);
-              }}
-            >
-              {suggestion}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function PayrollBreakdownPanel({
   totalAmount,
   currency,
@@ -125,13 +60,21 @@ export function PayrollBreakdownPanel({
   onPayrollTypeChange,
   onItemsChange,
 }: PayrollBreakdownPanelProps) {
-  const { data: employees = [] } = usePayrollEmployees();
-  const employeeNames = useMemo(() => employees.map(e => e.name), [employees]);
+  const { data: collaborators = [] } = useCollaborators({});
+
+  // Get collaborators that haven't been selected yet
+  const getAvailableCollaborators = (currentItemId: string) => {
+    const selectedIds = items
+      .filter(item => item.id !== currentItemId && item.collaboratorId)
+      .map(item => item.collaboratorId);
+    return collaborators.filter(c => !selectedIds.includes(c.id));
+  };
 
   const addItem = () => {
     const newItem: PayrollItem = {
       id: crypto.randomUUID(),
       employeeName: '',
+      collaboratorId: '',
       amount: '',
     };
     onItemsChange([...items, newItem]);
@@ -141,10 +84,21 @@ export function PayrollBreakdownPanel({
     onItemsChange(items.filter(item => item.id !== id));
   };
 
-  const updateItem = (id: string, field: keyof Omit<PayrollItem, 'id'>, value: string) => {
+  const updateItemCollaborator = (id: string, collaboratorId: string) => {
+    const collaborator = collaborators.find(c => c.id === collaboratorId);
     onItemsChange(
       items.map(item =>
-        item.id === id ? { ...item, [field]: value } : item
+        item.id === id 
+          ? { ...item, collaboratorId, employeeName: collaborator?.name || '' } 
+          : item
+      )
+    );
+  };
+
+  const updateItemAmount = (id: string, amount: string) => {
+    onItemsChange(
+      items.map(item =>
+        item.id === id ? { ...item, amount } : item
       )
     );
   };
@@ -155,7 +109,7 @@ export function PayrollBreakdownPanel({
 
   const difference = totalAmount - totalBreakdown;
   const isBalanced = Math.abs(difference) < 0.01;
-  const hasValidItems = items.length > 0 && items.every(item => item.employeeName.trim() && parseFloat(item.amount) > 0);
+  const hasValidItems = items.length > 0 && items.every(item => item.collaboratorId && parseFloat(item.amount) > 0);
 
   return (
     <div className="space-y-4 border border-border rounded-lg p-4 bg-muted/20">
@@ -186,54 +140,80 @@ export function PayrollBreakdownPanel({
         <Table>
           <TableHeader>
             <TableRow className="bg-muted/50">
-              <TableHead className="w-[50%]">Nombre de Colaborador</TableHead>
+              <TableHead className="w-[50%]">Colaborador</TableHead>
               <TableHead className="w-[35%]">Monto Depositado</TableHead>
               <TableHead className="w-[15%]"></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {items.map((item) => (
-              <TableRow key={item.id}>
-                <TableCell className="py-2">
-                  <AutocompleteInput
-                    placeholder="Nombre del empleado"
-                    value={item.employeeName}
-                    onChange={(value) => updateItem(item.id, 'employeeName', value)}
-                    suggestions={employeeNames}
-                  />
-                </TableCell>
-                <TableCell className="py-2">
-                  <div className="flex items-center gap-1">
-                    <span className="text-muted-foreground text-sm">$</span>
-                    <Input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      placeholder="0.00"
-                      value={item.amount}
-                      onChange={(e) => updateItem(item.id, 'amount', e.target.value)}
-                      className="input-focus"
-                    />
-                    <span className="text-muted-foreground text-sm">{currency}</span>
-                  </div>
-                </TableCell>
-                <TableCell className="py-2">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                    onClick={() => removeItem(item.id)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
+            {items.map((item) => {
+              const availableCollaborators = getAvailableCollaborators(item.id);
+              const currentCollaborator = collaborators.find(c => c.id === item.collaboratorId);
+              
+              return (
+                <TableRow key={item.id}>
+                  <TableCell className="py-2">
+                    <Select 
+                      value={item.collaboratorId || ''} 
+                      onValueChange={(value) => updateItemCollaborator(item.id, value)}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Seleccionar colaborador" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {currentCollaborator && (
+                          <SelectItem key={currentCollaborator.id} value={currentCollaborator.id}>
+                            {currentCollaborator.name} ({currentCollaborator.branch})
+                          </SelectItem>
+                        )}
+                        {availableCollaborators
+                          .filter(c => c.id !== item.collaboratorId)
+                          .map(collab => (
+                            <SelectItem key={collab.id} value={collab.id}>
+                              {collab.name} ({collab.branch})
+                            </SelectItem>
+                          ))}
+                        {availableCollaborators.length === 0 && !currentCollaborator && (
+                          <SelectItem value="__empty__" disabled>
+                            No hay colaboradores disponibles
+                          </SelectItem>
+                        )}
+                      </SelectContent>
+                    </Select>
+                  </TableCell>
+                  <TableCell className="py-2">
+                    <div className="flex items-center gap-1">
+                      <span className="text-muted-foreground text-sm">$</span>
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        placeholder="0.00"
+                        value={item.amount}
+                        onChange={(e) => updateItemAmount(item.id, e.target.value)}
+                        className="input-focus"
+                      />
+                      <span className="text-muted-foreground text-sm">{currency}</span>
+                    </div>
+                  </TableCell>
+                  <TableCell className="py-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                      onClick={() => removeItem(item.id)}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
             {items.length === 0 && (
               <TableRow>
                 <TableCell colSpan={3} className="text-center py-6 text-muted-foreground">
-                  No hay empleados agregados. Haz clic en "Agregar Empleado" para comenzar.
+                  No hay colaboradores agregados. Haz clic en "Agregar Colaborador" para comenzar.
                 </TableCell>
               </TableRow>
             )}
@@ -241,17 +221,25 @@ export function PayrollBreakdownPanel({
         </Table>
       </div>
 
-      {/* Add Employee Button */}
+      {/* Add Collaborator Button */}
       <Button
         type="button"
         variant="outline"
         size="sm"
         onClick={addItem}
         className="w-full"
+        disabled={collaborators.length === 0}
       >
         <Plus className="h-4 w-4 mr-2" />
-        Agregar Empleado
+        Agregar Colaborador
       </Button>
+
+      {collaborators.length === 0 && (
+        <p className="text-xs text-muted-foreground flex items-center gap-1">
+          <AlertCircle className="h-3 w-3" />
+          No hay colaboradores registrados. Agrega colaboradores en el catálogo primero.
+        </p>
+      )}
 
       {/* Summary */}
       <div className={cn(
@@ -286,7 +274,7 @@ export function PayrollBreakdownPanel({
       {!hasValidItems && items.length > 0 && (
         <p className="text-xs text-muted-foreground flex items-center gap-1">
           <AlertCircle className="h-3 w-3" />
-          Todos los empleados deben tener nombre y monto válido
+          Todos los colaboradores deben estar seleccionados y tener monto válido
         </p>
       )}
     </div>

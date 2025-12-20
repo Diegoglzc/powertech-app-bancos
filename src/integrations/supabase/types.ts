@@ -277,6 +277,7 @@ export type Database = {
           is_active: boolean
           manages_petty_cash: boolean
           name: string
+          payment_scheme: string
           updated_at: string
           uses_travel_expenses: boolean
         }
@@ -288,6 +289,7 @@ export type Database = {
           is_active?: boolean
           manages_petty_cash?: boolean
           name: string
+          payment_scheme?: string
           updated_at?: string
           uses_travel_expenses?: boolean
         }
@@ -299,6 +301,7 @@ export type Database = {
           is_active?: boolean
           manages_petty_cash?: boolean
           name?: string
+          payment_scheme?: string
           updated_at?: string
           uses_travel_expenses?: boolean
         }

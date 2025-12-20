@@ -52,7 +52,7 @@ import { useBankAccounts } from '@/hooks/useBankAccounts';
 import { useMovements, useCreateMovement, useCreateTransfer, useDeleteMovement } from '@/hooks/useMovements';
 import { useCreatePayrollMovements } from '@/hooks/useCreatePayrollMovements';
 import { useCollaborators } from '@/hooks/useCollaborators';
-import { PayrollBreakdownPanel, PayrollItem, PayrollType } from '@/components/movements/PayrollBreakdownPanel';
+import { PayrollBreakdownPanel, PayrollItem, PayrollType, PaymentScheme } from '@/components/movements/PayrollBreakdownPanel';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -146,6 +146,7 @@ export default function Movements() {
   const [isPayrollBreakdown, setIsPayrollBreakdown] = useState(false);
   const [payrollType, setPayrollType] = useState<PayrollType>('nomina');
   const [payrollItems, setPayrollItems] = useState<PayrollItem[]>([]);
+  const [paymentSchemeFilter, setPaymentSchemeFilter] = useState<PaymentScheme | null>(null);
 
   // Collaborator and travel expense state
   const [selectedCollaboratorId, setSelectedCollaboratorId] = useState('');
@@ -792,6 +793,7 @@ export default function Movements() {
                           if (!checked) {
                             setPayrollItems([]);
                             setPayrollType('nomina');
+                            setPaymentSchemeFilter(null);
                           }
                         }}
                       />
@@ -811,8 +813,10 @@ export default function Movements() {
                       currency={selectedAccount.currency}
                       payrollType={payrollType}
                       items={payrollItems}
+                      paymentSchemeFilter={paymentSchemeFilter}
                       onPayrollTypeChange={setPayrollType}
                       onItemsChange={setPayrollItems}
+                      onPaymentSchemeFilterChange={setPaymentSchemeFilter}
                     />
                   )}
 

@@ -1,7 +1,8 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Select,
   SelectContent,
@@ -22,6 +23,7 @@ import { cn } from '@/lib/utils';
 import { useCollaborators } from '@/hooks/useCollaborators';
 
 export type PayrollType = 'nomina' | 'aguinaldo' | 'ptu';
+export type PaymentScheme = 'semanal' | 'quincenal';
 
 export interface PayrollItem {
   id: string;
@@ -35,8 +37,10 @@ interface PayrollBreakdownPanelProps {
   currency: string;
   payrollType: PayrollType;
   items: PayrollItem[];
+  paymentSchemeFilter: PaymentScheme | null;
   onPayrollTypeChange: (type: PayrollType) => void;
   onItemsChange: (items: PayrollItem[]) => void;
+  onPaymentSchemeFilterChange: (scheme: PaymentScheme | null) => void;
 }
 
 const payrollTypeLabels: Record<PayrollType, string> = {
@@ -57,10 +61,18 @@ export function PayrollBreakdownPanel({
   currency,
   payrollType,
   items,
+  paymentSchemeFilter,
   onPayrollTypeChange,
   onItemsChange,
+  onPaymentSchemeFilterChange,
 }: PayrollBreakdownPanelProps) {
-  const { data: collaborators = [] } = useCollaborators({});
+  const { data: allCollaborators = [] } = useCollaborators({});
+
+  // Filter collaborators by payment scheme
+  const collaborators = useMemo(() => {
+    if (!paymentSchemeFilter) return allCollaborators;
+    return allCollaborators.filter(c => c.payment_scheme === paymentSchemeFilter);
+  }, [allCollaborators, paymentSchemeFilter]);
 
   // Get collaborators that haven't been selected yet
   const getAvailableCollaborators = (currentItemId: string) => {
@@ -121,18 +133,50 @@ export function PayrollBreakdownPanel({
       </div>
 
       {/* Payroll Type Selection */}
-      <div className="space-y-2">
-        <Label>Tipo de Pago</Label>
-        <Select value={payrollType} onValueChange={(v) => onPayrollTypeChange(v as PayrollType)}>
-          <SelectTrigger className="w-[200px]">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="nomina">Nómina</SelectItem>
-            <SelectItem value="aguinaldo">Aguinaldo</SelectItem>
-            <SelectItem value="ptu">PTU</SelectItem>
-          </SelectContent>
-        </Select>
+      <div className="flex flex-wrap gap-4">
+        <div className="space-y-2">
+          <Label>Tipo de Pago</Label>
+          <Select value={payrollType} onValueChange={(v) => onPayrollTypeChange(v as PayrollType)}>
+            <SelectTrigger className="w-[200px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="nomina">Nómina</SelectItem>
+              <SelectItem value="aguinaldo">Aguinaldo</SelectItem>
+              <SelectItem value="ptu">PTU</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="space-y-2">
+          <Label>Filtrar por Esquema de Pago</Label>
+          <div className="flex items-center gap-4 pt-1">
+            <div className="flex items-center space-x-2">
+              <Checkbox
+                id="filter-semanal"
+                checked={paymentSchemeFilter === 'semanal'}
+                onCheckedChange={(checked) => 
+                  onPaymentSchemeFilterChange(checked ? 'semanal' : null)
+                }
+              />
+              <Label htmlFor="filter-semanal" className="cursor-pointer text-sm font-normal">
+                Semanal
+              </Label>
+            </div>
+            <div className="flex items-center space-x-2">
+              <Checkbox
+                id="filter-quincenal"
+                checked={paymentSchemeFilter === 'quincenal'}
+                onCheckedChange={(checked) => 
+                  onPaymentSchemeFilterChange(checked ? 'quincenal' : null)
+                }
+              />
+              <Label htmlFor="filter-quincenal" className="cursor-pointer text-sm font-normal">
+                Quincenal
+              </Label>
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Breakdown Table */}

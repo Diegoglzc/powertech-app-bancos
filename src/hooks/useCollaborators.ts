@@ -6,6 +6,7 @@ export interface Collaborator {
   id: string;
   name: string;
   branch: string;
+  payment_scheme: string;
   manages_petty_cash: boolean;
   uses_travel_expenses: boolean;
   is_active: boolean;
@@ -17,6 +18,7 @@ export interface Collaborator {
 export interface CreateCollaboratorData {
   name: string;
   branch: string;
+  payment_scheme: 'semanal' | 'quincenal';
   manages_petty_cash: boolean;
   uses_travel_expenses: boolean;
 }
@@ -85,6 +87,7 @@ export function useCreateCollaborator() {
         .insert({
           name: data.name.trim(),
           branch: data.branch.trim(),
+          payment_scheme: data.payment_scheme,
           manages_petty_cash: data.manages_petty_cash,
           uses_travel_expenses: data.uses_travel_expenses,
         })
@@ -126,6 +129,7 @@ export function useUpdateCollaborator() {
         .update({
           name: data.name.trim(),
           branch: data.branch.trim(),
+          payment_scheme: data.payment_scheme,
           manages_petty_cash: data.manages_petty_cash,
           uses_travel_expenses: data.uses_travel_expenses,
         })

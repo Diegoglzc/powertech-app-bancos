@@ -550,8 +550,8 @@ export default function Collaborators() {
               onClick={() => {
                 if (newBranchName.trim()) {
                   createBranch.mutate(newBranchName.trim(), {
-                    onSuccess: (data) => {
-                      setFormData({ ...formData, branch: data.name });
+                    onSuccess: (createdBranch) => {
+                      setFormData(prev => ({ ...prev, branch: createdBranch.name }));
                       setIsNewBranchDialogOpen(false);
                       setNewBranchName('');
                     }

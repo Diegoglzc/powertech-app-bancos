@@ -995,27 +995,26 @@ export default function Movements() {
                               type="button"
                               className="bg-primary text-primary-foreground hover:bg-primary/90"
                               disabled={createContact.isPending || !newContactForm.name.trim()}
-                              onClick={async () => {
+                              onClick={() => {
                                 if (!newContactForm.name.trim()) {
                                   toast.error('El nombre es requerido');
                                   return;
                                 }
-                                try {
-                                  const result = await createContact.mutateAsync({
-                                    name: newContactForm.name,
-                                    type: formData.type === 'income' ? 'client' : 'supplier',
-                                    rfc: newContactForm.rfc || null,
-                                    email: newContactForm.email || null,
-                                    phone: newContactForm.phone || null,
-                                  });
-                                  if (result) {
-                                    setFormData({...formData, contactId: result.id});
+                                createContact.mutate({
+                                  name: newContactForm.name,
+                                  type: formData.type === 'income' ? 'client' : 'supplier',
+                                  rfc: newContactForm.rfc || null,
+                                  email: newContactForm.email || null,
+                                  phone: newContactForm.phone || null,
+                                }, {
+                                  onSuccess: (createdContact) => {
+                                    if (createdContact) {
+                                      setFormData(prev => ({...prev, contactId: createdContact.id}));
+                                    }
+                                    setIsNewContactDialogOpen(false);
+                                    setNewContactForm({ name: '', rfc: '', email: '', phone: '' });
                                   }
-                                  setIsNewContactDialogOpen(false);
-                                  setNewContactForm({ name: '', rfc: '', email: '', phone: '' });
-                                } catch (error) {
-                                  // Error handled by mutation
-                                }
+                                });
                               }}
                             >
                               {createContact.isPending ? 'Guardando...' : 'Guardar'}

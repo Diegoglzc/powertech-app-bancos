@@ -185,22 +185,28 @@ export default function Movements() {
   const isPayrollCategory = selectedCategory?.name?.toLowerCase() === 'pago de nómina';
   const showPayrollCheckbox = isPayrollCategory && formData.amount && parseFloat(formData.amount) > 0;
 
-  // Check if category is "Caja Chica" or "Pago de Viáticos"
+  // Check if category is "Caja Chica", "Pago de Viáticos", or "Pago de Préstamo"
   const isPettyCashCategory = selectedCategory?.name?.toLowerCase() === 'caja chica';
   const isTravelExpenseCategory = selectedCategory?.name?.toLowerCase() === 'pago de viáticos';
-  const showCollaboratorSelect = isPettyCashCategory || isTravelExpenseCategory;
+  const isLoanPaymentCategory = selectedCategory?.name?.toLowerCase() === 'pago de préstamo';
+  const showCollaboratorSelect = isPettyCashCategory || isTravelExpenseCategory || isLoanPaymentCategory;
 
   // Fetch collaborators based on category type
+  // For loan payments, fetch all active collaborators (no specific filter)
   const { data: collaborators = [] } = useCollaborators({
     petty_cash: isPettyCashCategory ? true : undefined,
     travel_expenses: isTravelExpenseCategory ? true : undefined,
   });
+  
+  // For loan payments, use all active collaborators
+  const { data: allCollaborators = [] } = useCollaborators({});
+  const displayCollaborators = isLoanPaymentCategory ? allCollaborators : collaborators;
 
   // Get selected collaborator
-  const selectedCollaborator = useMemo(() => 
-    collaborators.find(c => c.id === selectedCollaboratorId),
-    [collaborators, selectedCollaboratorId]
-  );
+  const selectedCollaborator = useMemo(() => {
+    const allColabs = isLoanPaymentCategory ? allCollaborators : collaborators;
+    return allColabs.find(c => c.id === selectedCollaboratorId);
+  }, [collaborators, allCollaborators, selectedCollaboratorId, isLoanPaymentCategory]);
 
   // Filter contacts by type (clients for income, suppliers for expense)
   const filteredContacts = useMemo(() => {
@@ -322,6 +328,9 @@ export default function Movements() {
     } else if (isTravelExpenseCategory && travelExpenseConcept) {
       // Viáticos: "[Tipo Movimiento] - [Colaborador] - [Concepto]"
       return `${selectedCategory.name} - ${selectedCollaborator.name} - ${travelExpenseConcept}`;
+    } else if (isLoanPaymentCategory) {
+      // Pago de Préstamo: "[Categoría] - [Colaborador]"
+      return `${selectedCategory.name} - ${selectedCollaborator.name}`;
     }
     return '';
   };
@@ -820,12 +829,12 @@ export default function Movements() {
                             <SelectValue placeholder="Seleccionar colaborador" />
                           </SelectTrigger>
                           <SelectContent>
-                            {collaborators.length === 0 ? (
+                            {displayCollaborators.length === 0 ? (
                               <SelectItem value="__empty__" disabled>
-                                No hay colaboradores con este permiso
+                                {isLoanPaymentCategory ? 'No hay colaboradores' : 'No hay colaboradores con este permiso'}
                               </SelectItem>
                             ) : (
-                              collaborators.map(collab => (
+                              displayCollaborators.map(collab => (
                                 <SelectItem key={collab.id} value={collab.id}>
                                   {collab.name} ({collab.branch})
                                 </SelectItem>
@@ -858,7 +867,7 @@ export default function Movements() {
                       )}
 
                       {/* Preview generated description */}
-                      {selectedCollaborator && (isPettyCashCategory || (isTravelExpenseCategory && travelExpenseConcept)) && (
+                      {selectedCollaborator && (isPettyCashCategory || (isTravelExpenseCategory && travelExpenseConcept) || isLoanPaymentCategory) && (
                         <div className="space-y-2">
                           <Label className="flex items-center gap-2">
                             <AlertCircle className="h-4 w-4 text-muted-foreground" />

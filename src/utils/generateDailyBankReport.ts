@@ -264,8 +264,10 @@ export const generateDailyBankReport = async (
           const typeLabel = mov.type === 'income' ? 'Ingreso' : mov.type === 'expense' ? 'Egreso' : 'Traspaso';
           const category = mov.category?.name || '-';
           const contact = mov.contact?.name || '-';
-          // Only show reference or description, not category/contact
-          const description = mov.reference || mov.description || '-';
+          // Prefer the movement description; if a reference exists, append it (never replace the description)
+          const desc = (mov.description ?? '').trim();
+          const ref = (mov.reference ?? '').trim();
+          const description = [desc, ref ? `Ref: ${ref}` : ''].filter(Boolean).join(' • ') || '-';
           const amount = mov.type === 'expense' 
             ? `- ${formatCurrency(mov.amount, accountData.account.currency)}`
             : `+ ${formatCurrency(mov.amount, accountData.account.currency)}`;

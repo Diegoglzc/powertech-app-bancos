@@ -881,8 +881,8 @@ export default function Movements() {
                     </div>
                   )}
 
-                  {/* Row 4: Contact (Client/Supplier) - Hide for collaborator-based movements */}
-                  {formData.type !== 'transfer' && !showCollaboratorSelect && (
+                  {/* Row 4: Contact (Client/Supplier) - Hide for collaborator-based movements and payroll */}
+                  {formData.type !== 'transfer' && !showCollaboratorSelect && !isPayrollCategory && (
                     <div className="space-y-2">
                       <Label htmlFor="contact">
                         {formData.type === 'income' ? 'Cliente' : 'Proveedor'}

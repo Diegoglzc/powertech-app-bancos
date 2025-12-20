@@ -66,8 +66,23 @@ export function useCreateBranch() {
       if (error) throw error;
       return data as Branch;
     },
-    onSuccess: () => {
+    onSuccess: (createdBranch) => {
+      // Optimistically update cache so the new branch appears immediately in dropdowns
+      const insertAndSort = (old: unknown) => {
+        const list = Array.isArray(old) ? old : [];
+        if (!createdBranch) return list;
+        const exists = list.some((b: any) => b?.id === createdBranch.id);
+        const next = exists ? list : [...list, createdBranch];
+        return [...next].sort((a: any, b: any) =>
+          String(a?.name ?? '').localeCompare(String(b?.name ?? ''), 'es', { sensitivity: 'base' })
+        );
+      };
+
+      queryClient.setQueryData(['branches'], insertAndSort);
+      queryClient.setQueryData(['branches', 'all'], insertAndSort);
+
       queryClient.invalidateQueries({ queryKey: ['branches'] });
+      queryClient.invalidateQueries({ queryKey: ['branches', 'all'] });
       toast.success('Sucursal creada correctamente');
     },
     onError: (error: Error) => {

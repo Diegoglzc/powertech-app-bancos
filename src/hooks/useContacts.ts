@@ -78,7 +78,18 @@ export function useCreateContact() {
       if (error) throw error;
       return data;
     },
-    onSuccess: (_, variables) => {
+    onSuccess: (createdContact, variables) => {
+      // Optimistically update cache so the new contact appears immediately in dropdowns
+      queryClient.setQueryData(['contacts'], (old) => {
+        const list = Array.isArray(old) ? old : [];
+        if (!createdContact) return list;
+        const exists = list.some((c: any) => c?.id === (createdContact as any).id);
+        const next = exists ? list : [...list, createdContact];
+        return [...next].sort((a: any, b: any) =>
+          String(a?.name ?? '').localeCompare(String(b?.name ?? ''), 'es', { sensitivity: 'base' })
+        );
+      });
+
       queryClient.invalidateQueries({ queryKey: ['contacts'] });
       toast.success(`${variables.type === 'client' ? 'Cliente' : 'Proveedor'} registrado correctamente`);
     },

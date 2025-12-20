@@ -66,7 +66,8 @@ export function NotificationsDropdown() {
         amount: payment.expected_amount,
         description: charge.description,
         movement_date: today,
-        reference: `CR-${payment.id.slice(0, 8)}`,
+        // Do not generate an artificial reference; prefer user-entered/meaningful descriptions
+        reference: null,
       });
 
       // Validate movement was created successfully

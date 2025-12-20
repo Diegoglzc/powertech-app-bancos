@@ -264,10 +264,23 @@ export const generateDailyBankReport = async (
           const typeLabel = mov.type === 'income' ? 'Ingreso' : mov.type === 'expense' ? 'Egreso' : 'Traspaso';
           const category = mov.category?.name || '-';
           const contact = mov.contact?.name || '-';
-          // Prefer the movement description; if a reference exists, append it (never replace the description)
+
+          // Prefer user-entered description.
+          // Only append reference when it adds new info and is not an artificial recurring-charge ref (CR-xxxx).
           const desc = (mov.description ?? '').trim();
           const ref = (mov.reference ?? '').trim();
-          const description = [desc, ref ? `Ref: ${ref}` : ''].filter(Boolean).join(' • ') || '-';
+
+          const refIsArtificialRecurring = ref.toLowerCase().startsWith('cr-');
+          const refIsAlreadyInDesc = !!desc && !!ref && desc.toLowerCase().includes(ref.toLowerCase());
+
+          const description = !ref
+            ? (desc || '-')
+            : refIsArtificialRecurring
+              ? (desc || '-')
+              : refIsAlreadyInDesc
+                ? (desc || '-')
+                : (desc ? `${desc} • Ref: ${ref}` : `Ref: ${ref}`);
+
           const amount = mov.type === 'expense' 
             ? `- ${formatCurrency(mov.amount, accountData.account.currency)}`
             : `+ ${formatCurrency(mov.amount, accountData.account.currency)}`;

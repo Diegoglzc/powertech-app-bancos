@@ -6,6 +6,13 @@ import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -43,6 +50,7 @@ import {
   useDeleteCollaborator,
   Collaborator,
 } from '@/hooks/useCollaborators';
+import { useBranches, useCreateBranch } from '@/hooks/useBranches';
 
 const DAYS_BEFORE_DELETION = 20;
 
@@ -67,10 +75,15 @@ export default function Collaborators() {
   const [searchQuery, setSearchQuery] = useState('');
 
   const { data: collaborators = [], isLoading } = useAllCollaborators();
+  const { data: branches = [] } = useBranches();
   const createCollaborator = useCreateCollaborator();
   const updateCollaborator = useUpdateCollaborator();
   const toggleStatus = useToggleCollaboratorStatus();
   const deleteCollaborator = useDeleteCollaborator();
+  const createBranch = useCreateBranch();
+  
+  const [newBranchName, setNewBranchName] = useState('');
+  const [isNewBranchDialogOpen, setIsNewBranchDialogOpen] = useState(false);
 
   const [formData, setFormData] = useState({
     name: '',
@@ -235,13 +248,33 @@ export default function Collaborators() {
 
                 <div className="space-y-2">
                   <Label htmlFor="branch">Sucursal *</Label>
-                  <Input
-                    id="branch"
-                    placeholder="Sucursal donde trabaja"
-                    value={formData.branch}
-                    onChange={(e) => setFormData({ ...formData, branch: e.target.value })}
-                    className="input-focus"
-                  />
+                  <Select 
+                    value={formData.branch} 
+                    onValueChange={(v) => {
+                      if (v === '__new__') {
+                        setIsNewBranchDialogOpen(true);
+                      } else {
+                        setFormData({ ...formData, branch: v });
+                      }
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Seleccionar sucursal" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__new__" className="text-primary font-medium">
+                        <span className="flex items-center gap-2">
+                          <Plus className="h-4 w-4" />
+                          Crear nueva sucursal
+                        </span>
+                      </SelectItem>
+                      {branches.map(branch => (
+                        <SelectItem key={branch.id} value={branch.name}>
+                          {branch.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
 
                 <div className="space-y-3">
@@ -455,6 +488,58 @@ export default function Collaborators() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* New Branch Dialog */}
+      <Dialog open={isNewBranchDialogOpen} onOpenChange={setIsNewBranchDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Nueva Sucursal</DialogTitle>
+            <DialogDescription>
+              Agrega una nueva sucursal al catálogo
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label>Nombre de la Sucursal *</Label>
+              <Input
+                placeholder="Ej: Matriz, Durango, CDMX..."
+                value={newBranchName}
+                onChange={(e) => setNewBranchName(e.target.value)}
+                className="input-focus"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setIsNewBranchDialogOpen(false);
+                setNewBranchName('');
+              }}
+            >
+              Cancelar
+            </Button>
+            <Button
+              onClick={() => {
+                if (newBranchName.trim()) {
+                  createBranch.mutate(newBranchName.trim(), {
+                    onSuccess: (data) => {
+                      setFormData({ ...formData, branch: data.name });
+                      setIsNewBranchDialogOpen(false);
+                      setNewBranchName('');
+                    }
+                  });
+                }
+              }}
+              disabled={!newBranchName.trim() || createBranch.isPending}
+            >
+              {createBranch.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              Crear Sucursal
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </MainLayout>
   );
 }

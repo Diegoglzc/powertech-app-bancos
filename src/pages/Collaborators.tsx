@@ -116,10 +116,6 @@ export default function Collaborators() {
       return;
     }
 
-    if (!formData.manages_petty_cash && !formData.uses_travel_expenses) {
-      return;
-    }
-
     if (editingCollaborator) {
       updateCollaborator.mutate(
         { ...formData, id: editingCollaborator.id },

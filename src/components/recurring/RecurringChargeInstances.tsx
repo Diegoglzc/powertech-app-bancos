@@ -63,6 +63,7 @@ export function RecurringChargeInstances({ chargeId }: RecurringChargeInstancesP
 
     try {
       // 1. Create the bank movement FIRST
+      // Use the charge description as the movement description (without generated reference)
       const movement = await createMovement.mutateAsync({
         account_id: paymentAccountId,
         category_id: charge.category_id || undefined,
@@ -70,8 +71,8 @@ export function RecurringChargeInstances({ chargeId }: RecurringChargeInstancesP
         type: 'expense',
         amount: paidAmount,
         movement_date: paidDate,
-        description: `Cargo recurrente: ${charge.description}`,
-        reference: `CR-${instance.id.slice(0, 8)}`,
+        description: charge.description,
+        reference: null,
       });
 
       // Validate movement was created successfully

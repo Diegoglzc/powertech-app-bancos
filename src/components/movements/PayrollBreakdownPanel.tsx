@@ -21,6 +21,7 @@ import {
 import { Plus, Trash2, AlertCircle, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useCollaborators } from '@/hooks/useCollaborators';
+import { useBranches } from '@/hooks/useBranches';
 
 export type PayrollType = 'nomina' | 'aguinaldo' | 'ptu';
 export type PaymentScheme = 'semanal' | 'quincenal';
@@ -38,9 +39,11 @@ interface PayrollBreakdownPanelProps {
   payrollType: PayrollType;
   items: PayrollItem[];
   paymentSchemeFilter: PaymentScheme | null;
+  branchFilter: string | null;
   onPayrollTypeChange: (type: PayrollType) => void;
   onItemsChange: (items: PayrollItem[]) => void;
   onPaymentSchemeFilterChange: (scheme: PaymentScheme | null) => void;
+  onBranchFilterChange: (branch: string | null) => void;
 }
 
 const payrollTypeLabels: Record<PayrollType, string> = {
@@ -62,17 +65,26 @@ export function PayrollBreakdownPanel({
   payrollType,
   items,
   paymentSchemeFilter,
+  branchFilter,
   onPayrollTypeChange,
   onItemsChange,
   onPaymentSchemeFilterChange,
+  onBranchFilterChange,
 }: PayrollBreakdownPanelProps) {
   const { data: allCollaborators = [] } = useCollaborators({});
+  const { data: branches = [] } = useBranches();
 
-  // Filter collaborators by payment scheme
+  // Filter collaborators by payment scheme and branch
   const collaborators = useMemo(() => {
-    if (!paymentSchemeFilter) return allCollaborators;
-    return allCollaborators.filter(c => c.payment_scheme === paymentSchemeFilter);
-  }, [allCollaborators, paymentSchemeFilter]);
+    let filtered = allCollaborators;
+    if (paymentSchemeFilter) {
+      filtered = filtered.filter(c => c.payment_scheme === paymentSchemeFilter);
+    }
+    if (branchFilter) {
+      filtered = filtered.filter(c => c.branch === branchFilter);
+    }
+    return filtered;
+  }, [allCollaborators, paymentSchemeFilter, branchFilter]);
 
   // Get collaborators that haven't been selected yet
   const getAvailableCollaborators = (currentItemId: string) => {
@@ -176,6 +188,26 @@ export function PayrollBreakdownPanel({
               </Label>
             </div>
           </div>
+        </div>
+
+        <div className="space-y-2">
+          <Label>Filtrar por Sucursal</Label>
+          <Select 
+            value={branchFilter || 'all'} 
+            onValueChange={(v) => onBranchFilterChange(v === 'all' ? null : v)}
+          >
+            <SelectTrigger className="w-[200px]">
+              <SelectValue placeholder="Todas las sucursales" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todas las sucursales</SelectItem>
+              {branches.filter(b => b.is_active).map(branch => (
+                <SelectItem key={branch.id} value={branch.name}>
+                  {branch.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       </div>
 

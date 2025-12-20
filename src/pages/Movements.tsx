@@ -147,6 +147,7 @@ export default function Movements() {
   const [payrollType, setPayrollType] = useState<PayrollType>('nomina');
   const [payrollItems, setPayrollItems] = useState<PayrollItem[]>([]);
   const [paymentSchemeFilter, setPaymentSchemeFilter] = useState<PaymentScheme | null>(null);
+  const [branchFilter, setBranchFilter] = useState<string | null>(null);
 
   // Collaborator and travel expense state
   const [selectedCollaboratorId, setSelectedCollaboratorId] = useState('');
@@ -313,6 +314,8 @@ export default function Movements() {
     setIsPayrollBreakdown(false);
     setPayrollType('nomina');
     setPayrollItems([]);
+    setPaymentSchemeFilter(null);
+    setBranchFilter(null);
     setIsNewContactDialogOpen(false);
     setNewContactForm({ name: '', rfc: '', email: '', phone: '' });
     setSelectedCollaboratorId('');
@@ -814,9 +817,11 @@ export default function Movements() {
                       payrollType={payrollType}
                       items={payrollItems}
                       paymentSchemeFilter={paymentSchemeFilter}
+                      branchFilter={branchFilter}
                       onPayrollTypeChange={setPayrollType}
                       onItemsChange={setPayrollItems}
                       onPaymentSchemeFilterChange={setPaymentSchemeFilter}
+                      onBranchFilterChange={setBranchFilter}
                     />
                   )}
 

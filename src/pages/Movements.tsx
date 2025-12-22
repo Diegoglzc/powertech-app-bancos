@@ -78,6 +78,7 @@ const TRAVEL_EXPENSE_CONCEPTS = [
   'Casetas',
   'Gasolina (GV)',
   'Hospedaje',
+  'Retiro de efectivo',
   'Transportación',
   'Varios (GV)',
   'No deducibles (GV)',

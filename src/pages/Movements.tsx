@@ -699,9 +699,9 @@ export default function Movements() {
                         <Input
                           id="exchangeRate"
                           type="number"
-                          step="0.0001"
+                          step="0.0000000001"
                           min="0"
-                          placeholder="Ej: 18.50"
+                          placeholder="Ej: 17.9472806667"
                           value={formData.exchangeRate}
                           onChange={(e) => setFormData({...formData, exchangeRate: e.target.value})}
                           className="input-focus"

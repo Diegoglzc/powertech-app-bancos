@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
-import { FileText, CheckCircle, Search, Download, AlertCircle } from 'lucide-react';
+import { FileText, CheckCircle, Search, Download, AlertCircle, Plus } from 'lucide-react';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -13,8 +13,9 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Separator } from '@/components/ui/separator';
 import { useUnidentifiedPayments, useUnidentifiedPaymentCategory, useMarkAsIdentified } from '@/hooks/useUnidentifiedPayments';
-import { useContacts } from '@/hooks/useContacts';
+import { useContacts, useCreateContact } from '@/hooks/useContacts';
 import { useCategories } from '@/hooks/useCategories';
 
 const UnidentifiedPayments = () => {
@@ -23,6 +24,7 @@ const UnidentifiedPayments = () => {
   const { data: contacts } = useContacts();
   const { data: categories } = useCategories();
   const markAsIdentified = useMarkAsIdentified();
+  const createContact = useCreateContact();
 
   const [identifyDialogOpen, setIdentifyDialogOpen] = useState(false);
   const [selectedPayment, setSelectedPayment] = useState<typeof payments extends (infer T)[] ? T : never | null>(null);
@@ -30,9 +32,38 @@ const UnidentifiedPayments = () => {
   const [selectedCategory, setSelectedCategory] = useState<string>('');
   const [newDescription, setNewDescription] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
+  
+  // State for new client dialog
+  const [newClientDialogOpen, setNewClientDialogOpen] = useState(false);
+  const [newClientName, setNewClientName] = useState('');
+  const [newClientRfc, setNewClientRfc] = useState('');
 
   const clientContacts = contacts?.filter(c => c.type === 'client' && c.is_active) || [];
   const incomeCategories = categories?.filter(c => c.type === 'income' && c.is_active && c.id !== category?.id) || [];
+  
+  const handleCreateClient = async () => {
+    if (!newClientName.trim()) return;
+    
+    try {
+      const createdContact = await createContact.mutateAsync({
+        name: newClientName.trim(),
+        type: 'client',
+        rfc: newClientRfc.trim() || null,
+      });
+      
+      // Select the newly created client
+      if (createdContact) {
+        setSelectedContact(createdContact.id);
+      }
+      
+      // Close dialog and reset form
+      setNewClientDialogOpen(false);
+      setNewClientName('');
+      setNewClientRfc('');
+    } catch (error) {
+      // Error is already handled by the hook
+    }
+  };
 
   const filteredPayments = payments?.filter(payment => {
     if (!searchTerm) return true;
@@ -263,11 +294,27 @@ const UnidentifiedPayments = () => {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="contact">Cliente (opcional)</Label>
-                <Select value={selectedContact} onValueChange={setSelectedContact}>
+                <Select 
+                  value={selectedContact} 
+                  onValueChange={(value) => {
+                    if (value === '__new__') {
+                      setNewClientDialogOpen(true);
+                    } else {
+                      setSelectedContact(value);
+                    }
+                  }}
+                >
                   <SelectTrigger>
                     <SelectValue placeholder="Seleccionar cliente..." />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value="__new__" className="text-primary font-medium">
+                      <span className="flex items-center gap-2">
+                        <Plus className="h-4 w-4" />
+                        Registrar nuevo cliente
+                      </span>
+                    </SelectItem>
+                    <Separator className="my-1" />
                     {clientContacts.map((contact) => (
                       <SelectItem key={contact.id} value={contact.id}>
                         {contact.name}
@@ -292,6 +339,54 @@ const UnidentifiedPayments = () => {
               </Button>
               <Button onClick={handleMarkAsIdentified} disabled={markAsIdentified.isPending}>
                 {markAsIdentified.isPending ? 'Guardando...' : 'Marcar como Identificado'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Dialog for creating new client */}
+        <Dialog open={newClientDialogOpen} onOpenChange={setNewClientDialogOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Registrar Nuevo Cliente</DialogTitle>
+              <DialogDescription>
+                Ingresa los datos del nuevo cliente.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 py-4">
+              <div className="space-y-2">
+                <Label htmlFor="newClientName">Nombre del cliente *</Label>
+                <Input
+                  id="newClientName"
+                  value={newClientName}
+                  onChange={(e) => setNewClientName(e.target.value)}
+                  placeholder="Nombre o razón social..."
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="newClientRfc">RFC (opcional)</Label>
+                <Input
+                  id="newClientRfc"
+                  value={newClientRfc}
+                  onChange={(e) => setNewClientRfc(e.target.value.toUpperCase())}
+                  placeholder="RFC del cliente..."
+                  maxLength={13}
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => {
+                setNewClientDialogOpen(false);
+                setNewClientName('');
+                setNewClientRfc('');
+              }}>
+                Cancelar
+              </Button>
+              <Button 
+                onClick={handleCreateClient} 
+                disabled={!newClientName.trim() || createContact.isPending}
+              >
+                {createContact.isPending ? 'Guardando...' : 'Registrar Cliente'}
               </Button>
             </DialogFooter>
           </DialogContent>

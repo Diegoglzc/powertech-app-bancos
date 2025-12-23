@@ -189,7 +189,8 @@ export const useCreateTransfer = () => {
       sourceAmount,
       destinationAmount,
       date,
-      description,
+      sourceDescription,
+      destinationDescription,
       reference,
     }: {
       sourceAccountId: string;
@@ -197,7 +198,8 @@ export const useCreateTransfer = () => {
       sourceAmount: number;
       destinationAmount: number;
       date: string;
-      description?: string;
+      sourceDescription: string;
+      destinationDescription: string;
       reference?: string;
     }) => {
       // Get source account balance
@@ -234,7 +236,7 @@ export const useCreateTransfer = () => {
           type: 'expense',
           amount: sourceAmount,
           movement_date: date,
-          description: description || 'Traspaso saliente',
+          description: sourceDescription,
           reference,
           balance_after: sourceBalanceAfter,
         });
@@ -249,7 +251,7 @@ export const useCreateTransfer = () => {
           type: 'income',
           amount: destinationAmount,
           movement_date: date,
-          description: description || 'Traspaso entrante',
+          description: destinationDescription,
           reference,
           balance_after: destBalanceAfter,
         });

@@ -1072,18 +1072,21 @@ export default function Movements() {
                     </>
                   )}
 
-                  {/* Description for transfers */}
+                  {/* Description preview for transfers */}
                   {formData.type === 'transfer' && (
                     <div className="space-y-2">
-                      <Label htmlFor="description">Descripción</Label>
-                      <Textarea
-                        id="description"
-                        placeholder="Descripción del traspaso (opcional)..."
-                        value={formData.description}
-                        onChange={(e) => setFormData({...formData, description: e.target.value})}
-                        className="input-focus resize-none"
-                        rows={2}
-                      />
+                      <Label>Descripción (auto-generada)</Label>
+                      <div className="rounded-lg border border-border bg-muted/30 p-3 text-sm">
+                        {formData.accountId && formData.destinationAccountId ? (
+                          <span className="font-medium text-foreground">
+                            TRASPASO DE {activeAccounts.find(a => a.id === formData.accountId)?.account_alias?.toUpperCase() || 'ORIGEN'} A {activeAccounts.find(a => a.id === formData.destinationAccountId)?.account_alias?.toUpperCase() || 'DESTINO'}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground italic">
+                            Selecciona cuenta origen y destino para ver la descripción
+                          </span>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>

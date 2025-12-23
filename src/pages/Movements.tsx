@@ -356,13 +356,18 @@ export default function Movements() {
       
       const { sourceAmount, destinationAmount } = calculateTransferAmounts();
       
+      // Generate automatic description for transfers
+      const sourceAccount = activeAccounts.find(a => a.id === formData.accountId);
+      const destAccount = activeAccounts.find(a => a.id === formData.destinationAccountId);
+      const autoDescription = `TRASPASO DE ${sourceAccount?.account_alias?.toUpperCase() || 'ORIGEN'} A ${destAccount?.account_alias?.toUpperCase() || 'DESTINO'}`;
+      
       createTransfer.mutate({
         sourceAccountId: formData.accountId,
         destinationAccountId: formData.destinationAccountId,
         sourceAmount,
         destinationAmount,
         date: formData.date,
-        description: formData.description || undefined,
+        description: autoDescription,
         reference: formData.reference || undefined,
       }, {
         onSuccess: () => {

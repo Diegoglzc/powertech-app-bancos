@@ -356,10 +356,30 @@ export default function Movements() {
       
       const { sourceAmount, destinationAmount } = calculateTransferAmounts();
       
-      // Generate automatic description for transfers
+      // Generate automatic descriptions based on transfer type
       const sourceAccount = activeAccounts.find(a => a.id === formData.accountId);
       const destAccount = activeAccounts.find(a => a.id === formData.destinationAccountId);
-      const autoDescription = `TRASPASO DE ${sourceAccount?.account_alias?.toUpperCase() || 'ORIGEN'} A ${destAccount?.account_alias?.toUpperCase() || 'DESTINO'}`;
+      const sourceAlias = sourceAccount?.account_alias?.toUpperCase() || 'ORIGEN';
+      const destAlias = destAccount?.account_alias?.toUpperCase() || 'DESTINO';
+      
+      let sourceDescription = '';
+      let destinationDescription = '';
+      
+      if (formData.transferType === 'buy_currency') {
+        // Compra de divisas: Sale MXN, entra USD
+        const tc = parseFloat(formData.exchangeRate) || 0;
+        sourceDescription = `COMPRA DE DIVISA - USD ${destinationAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })} @ T.C. ${tc.toFixed(4)} - DE ${sourceAlias} A ${destAlias}`;
+        destinationDescription = `COMPRA DE DIVISA - USD ${destinationAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })} @ T.C. ${tc.toFixed(4)} - DE ${sourceAlias} A ${destAlias}`;
+      } else if (formData.transferType === 'sell_currency') {
+        // Venta de divisas: Sale USD, entra MXN
+        const tc = parseFloat(formData.exchangeRate) || 0;
+        sourceDescription = `VENTA DE DIVISA - USD ${sourceAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })} @ T.C. ${tc.toFixed(4)} - DE ${sourceAlias} A ${destAlias}`;
+        destinationDescription = `VENTA DE DIVISA - USD ${sourceAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })} @ T.C. ${tc.toFixed(4)} - DE ${sourceAlias} A ${destAlias}`;
+      } else {
+        // Traspaso entre cuentas de la misma moneda
+        sourceDescription = `TRASPASO DE ${sourceAlias} A ${destAlias}`;
+        destinationDescription = `TRASPASO DE ${sourceAlias} A ${destAlias}`;
+      }
       
       createTransfer.mutate({
         sourceAccountId: formData.accountId,
@@ -367,7 +387,8 @@ export default function Movements() {
         sourceAmount,
         destinationAmount,
         date: formData.date,
-        description: autoDescription,
+        sourceDescription,
+        destinationDescription,
         reference: formData.reference || undefined,
       }, {
         onSuccess: () => {
@@ -1079,7 +1100,24 @@ export default function Movements() {
                       <div className="rounded-lg border border-border bg-muted/30 p-3 text-sm">
                         {formData.accountId && formData.destinationAccountId ? (
                           <span className="font-medium text-foreground">
-                            TRASPASO DE {activeAccounts.find(a => a.id === formData.accountId)?.account_alias?.toUpperCase() || 'ORIGEN'} A {activeAccounts.find(a => a.id === formData.destinationAccountId)?.account_alias?.toUpperCase() || 'DESTINO'}
+                            {(() => {
+                              const sourceAlias = activeAccounts.find(a => a.id === formData.accountId)?.account_alias?.toUpperCase() || 'ORIGEN';
+                              const destAlias = activeAccounts.find(a => a.id === formData.destinationAccountId)?.account_alias?.toUpperCase() || 'DESTINO';
+                              const tc = parseFloat(formData.exchangeRate) || 0;
+                              const amount = parseFloat(formData.amount) || 0;
+                              
+                              if (formData.transferType === 'buy_currency' && tc > 0 && amount > 0) {
+                                return `COMPRA DE DIVISA - USD ${amount.toLocaleString('en-US', { minimumFractionDigits: 2 })} @ T.C. ${tc.toFixed(4)} - DE ${sourceAlias} A ${destAlias}`;
+                              } else if (formData.transferType === 'sell_currency' && tc > 0 && amount > 0) {
+                                return `VENTA DE DIVISA - USD ${amount.toLocaleString('en-US', { minimumFractionDigits: 2 })} @ T.C. ${tc.toFixed(4)} - DE ${sourceAlias} A ${destAlias}`;
+                              } else if (formData.transferType === 'buy_currency') {
+                                return `COMPRA DE DIVISA - DE ${sourceAlias} A ${destAlias}`;
+                              } else if (formData.transferType === 'sell_currency') {
+                                return `VENTA DE DIVISA - DE ${sourceAlias} A ${destAlias}`;
+                              } else {
+                                return `TRASPASO DE ${sourceAlias} A ${destAlias}`;
+                              }
+                            })()}
                           </span>
                         ) : (
                           <span className="text-muted-foreground italic">

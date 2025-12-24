@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
-import { FileText, CheckCircle, Search, Download, AlertCircle } from 'lucide-react';
+import { FileText, CheckCircle, Download, AlertCircle, Calendar, X, Filter } from 'lucide-react';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -16,6 +16,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useUnidentifiedPayments, useUnidentifiedPaymentCategory, useMarkAsIdentified } from '@/hooks/useUnidentifiedPayments';
 import { useContacts, useCreateContact } from '@/hooks/useContacts';
 import { useCategories } from '@/hooks/useCategories';
+import { useBankAccounts } from '@/hooks/useBankAccounts';
 import { ContactDropdownWithFilter } from '@/components/contacts/ContactDropdownWithFilter';
 
 const UnidentifiedPayments = () => {
@@ -23,6 +24,7 @@ const UnidentifiedPayments = () => {
   const { data: payments, isLoading: paymentsLoading } = useUnidentifiedPayments(category?.id || null);
   const { data: contacts } = useContacts();
   const { data: categories } = useCategories();
+  const { data: accounts } = useBankAccounts();
   const markAsIdentified = useMarkAsIdentified();
   const createContact = useCreateContact();
 
@@ -31,7 +33,11 @@ const UnidentifiedPayments = () => {
   const [selectedContact, setSelectedContact] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<string>('');
   const [newDescription, setNewDescription] = useState('');
-  const [searchTerm, setSearchTerm] = useState('');
+  
+  // Filter states
+  const [filterAccount, setFilterAccount] = useState<string>('all');
+  const [filterStartDate, setFilterStartDate] = useState('');
+  const [filterEndDate, setFilterEndDate] = useState('');
   
   // State for new client dialog
   const [newClientDialogOpen, setNewClientDialogOpen] = useState(false);
@@ -40,6 +46,15 @@ const UnidentifiedPayments = () => {
 
   const clientContacts = contacts?.filter(c => c.type === 'client' && c.is_active) || [];
   const incomeCategories = categories?.filter(c => c.type === 'income' && c.is_active && c.id !== category?.id) || [];
+  const activeAccounts = accounts?.filter(a => a.is_active) || [];
+  
+  const hasActiveFilters = filterAccount !== 'all' || filterStartDate || filterEndDate;
+  
+  const clearAllFilters = () => {
+    setFilterAccount('all');
+    setFilterStartDate('');
+    setFilterEndDate('');
+  };
   
   const handleCreateClient = async () => {
     if (!newClientName.trim()) return;
@@ -66,13 +81,14 @@ const UnidentifiedPayments = () => {
   };
 
   const filteredPayments = payments?.filter(payment => {
-    if (!searchTerm) return true;
-    const search = searchTerm.toLowerCase();
-    return (
-      payment.reference?.toLowerCase().includes(search) ||
-      payment.description?.toLowerCase().includes(search) ||
-      payment.amount.toString().includes(search)
-    );
+    // Filter by account
+    if (filterAccount !== 'all' && payment.account_id !== filterAccount) return false;
+    
+    // Filter by date range
+    if (filterStartDate && payment.movement_date < filterStartDate) return false;
+    if (filterEndDate && payment.movement_date > filterEndDate) return false;
+    
+    return true;
   });
 
   const formatCurrency = (amount: number, currency: string) => {
@@ -173,24 +189,70 @@ const UnidentifiedPayments = () => {
 
         <Card>
           <CardHeader>
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-              <div>
-                <CardTitle className="flex items-center gap-2">
-                  <FileText className="h-5 w-5" />
-                  Listado de Pagos
-                </CardTitle>
-                <CardDescription>
-                  {filteredPayments?.length || 0} pagos pendientes de identificar
-                </CardDescription>
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <div>
+                  <CardTitle className="flex items-center gap-2">
+                    <FileText className="h-5 w-5" />
+                    Listado de Pagos
+                  </CardTitle>
+                  <CardDescription>
+                    {payments?.length || 0} pagos pendientes de identificar
+                  </CardDescription>
+                </div>
               </div>
-              <div className="relative w-full sm:w-64">
-                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input
-                  placeholder="Buscar..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="pl-9"
-                />
+              
+              {/* Filters */}
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Filter className="h-4 w-4" />
+                  <span>Filtros:</span>
+                </div>
+                
+                <Select value={filterAccount} onValueChange={setFilterAccount}>
+                  <SelectTrigger className="w-[180px]">
+                    <SelectValue placeholder="Cuenta" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Todas las cuentas</SelectItem>
+                    {activeAccounts.map(account => (
+                      <SelectItem key={account.id} value={account.id}>
+                        {account.account_alias}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                
+                <div className="flex items-center gap-2">
+                  <Calendar className="h-4 w-4 text-muted-foreground" />
+                  <Input
+                    type="date"
+                    placeholder="Desde"
+                    value={filterStartDate}
+                    onChange={(e) => setFilterStartDate(e.target.value)}
+                    className="w-[150px]"
+                  />
+                  <span className="text-muted-foreground">-</span>
+                  <Input
+                    type="date"
+                    placeholder="Hasta"
+                    value={filterEndDate}
+                    onChange={(e) => setFilterEndDate(e.target.value)}
+                    className="w-[150px]"
+                  />
+                </div>
+                
+                {hasActiveFilters && (
+                  <Button 
+                    variant="ghost" 
+                    size="sm"
+                    onClick={clearAllFilters}
+                    className="text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="h-4 w-4 mr-1" />
+                    Limpiar filtros
+                  </Button>
+                )}
               </div>
             </div>
           </CardHeader>
@@ -201,11 +263,24 @@ const UnidentifiedPayments = () => {
                   <Skeleton key={i} className="h-16 w-full" />
                 ))}
               </div>
-            ) : !filteredPayments?.length ? (
+            ) : !payments?.length ? (
               <div className="text-center py-12">
                 <CheckCircle className="h-12 w-12 text-green-500 mx-auto mb-4" />
                 <p className="text-lg font-medium">¡Sin pagos pendientes!</p>
                 <p className="text-muted-foreground">Todos los pagos han sido identificados.</p>
+              </div>
+            ) : !filteredPayments?.length ? (
+              <div className="text-center py-12">
+                <Filter className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                <p className="text-lg font-medium">Sin resultados</p>
+                <p className="text-muted-foreground">Ningún pago corresponde a los criterios de filtrado.</p>
+                <Button 
+                  variant="link" 
+                  onClick={clearAllFilters}
+                  className="mt-2"
+                >
+                  Limpiar filtros
+                </Button>
               </div>
             ) : (
               <div className="rounded-md border overflow-x-auto">

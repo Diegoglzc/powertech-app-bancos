@@ -14,6 +14,42 @@ export type Database = {
   }
   public: {
     Tables: {
+      account_allowed_categories: {
+        Row: {
+          account_id: string
+          category_id: string
+          created_at: string
+          id: string
+        }
+        Insert: {
+          account_id: string
+          category_id: string
+          created_at?: string
+          id?: string
+        }
+        Update: {
+          account_id?: string
+          category_id?: string
+          created_at?: string
+          id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "account_allowed_categories_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "bank_accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "account_allowed_categories_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "movement_categories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       bank_accounts: {
         Row: {
           account_alias: string

@@ -1,9 +1,10 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Select,
   SelectContent,
@@ -43,6 +44,11 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible';
 import { 
   Plus, 
   Building2, 
@@ -54,7 +60,9 @@ import {
   Loader2,
   Trash2,
   Power,
-  PowerOff
+  PowerOff,
+  Settings,
+  ChevronDown
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatCurrency, CURRENCIES, ACCOUNT_TYPES } from '@/types';
@@ -73,6 +81,8 @@ import {
   useToggleAccountStatus,
   useDeleteBankAccount 
 } from '@/hooks/useBankAccounts';
+import { useCategories } from '@/hooks/useCategories';
+import { useAccountAllowedCategories, useUpdateAccountCategories, useAllAccountAllowedCategories } from '@/hooks/useAccountCategories';
 import type { Database } from '@/integrations/supabase/types';
 
 type AccountType = Database['public']['Enums']['account_type'];
@@ -91,8 +101,10 @@ export default function Banks() {
   const [isAccountDialogOpen, setIsAccountDialogOpen] = useState(false);
   const [isEditBankDialogOpen, setIsEditBankDialogOpen] = useState(false);
   const [isEditAccountDialogOpen, setIsEditAccountDialogOpen] = useState(false);
+  const [isCategoriesDialogOpen, setIsCategoriesDialogOpen] = useState(false);
   const [deleteAccountId, setDeleteAccountId] = useState<string | null>(null);
   const [deleteBankId, setDeleteBankId] = useState<string | null>(null);
+  const [categoriesAccountId, setCategoriesAccountId] = useState<string | null>(null);
   
   // Filter states
   const [filterAccountType, setFilterAccountType] = useState<AccountType | 'all'>('all');
@@ -116,10 +128,20 @@ export default function Banks() {
     creditLimit: '',
     isActive: true,
   });
+  
+  // Category configuration states
+  const [showCategoryConfig, setShowCategoryConfig] = useState(false);
+  const [selectedIncomeCategories, setSelectedIncomeCategories] = useState<string[]>([]);
+  const [selectedExpenseCategories, setSelectedExpenseCategories] = useState<string[]>([]);
+  const [editSelectedIncomeCategories, setEditSelectedIncomeCategories] = useState<string[]>([]);
+  const [editSelectedExpenseCategories, setEditSelectedExpenseCategories] = useState<string[]>([]);
 
   // Queries and mutations
   const { data: banks = [], isLoading: banksLoading } = useBanks();
   const { data: accounts = [], isLoading: accountsLoading } = useBankAccounts();
+  const { data: categories = [] } = useCategories();
+  const { data: allAccountCategories = [] } = useAllAccountAllowedCategories();
+  const { data: currentAccountCategories = [] } = useAccountAllowedCategories(categoriesAccountId);
   const createBank = useCreateBank();
   const updateBank = useUpdateBank();
   const deleteBank = useDeleteBank();
@@ -127,6 +149,17 @@ export default function Banks() {
   const updateAccount = useUpdateBankAccount();
   const toggleAccountStatus = useToggleAccountStatus();
   const deleteAccount = useDeleteBankAccount();
+  const updateAccountCategories = useUpdateAccountCategories();
+  
+  // Separate categories by type
+  const incomeCategories = useMemo(() => 
+    categories.filter(c => c.type === 'income' && c.is_active),
+    [categories]
+  );
+  const expenseCategories = useMemo(() => 
+    categories.filter(c => c.type === 'expense' && c.is_active),
+    [categories]
+  );
 
   // Stats calculations
   const accountsByType = {
@@ -184,7 +217,7 @@ export default function Banks() {
     if (!accountForm.bankId || !accountForm.accountNumber || !accountForm.initialBalance) return;
 
     const alias = getAutoAlias();
-    await createAccount.mutateAsync({
+    const newAccount = await createAccount.mutateAsync({
       bank_id: accountForm.bankId,
       account_number: accountForm.accountNumber,
       account_alias: alias,
@@ -193,6 +226,17 @@ export default function Banks() {
       initial_balance: parseFloat(accountForm.initialBalance),
       credit_limit: accountForm.creditLimit ? parseFloat(accountForm.creditLimit) : null,
     });
+    
+    // Save allowed categories if configured
+    if (showCategoryConfig && newAccount) {
+      const allSelectedCategories = [...selectedIncomeCategories, ...selectedExpenseCategories];
+      if (allSelectedCategories.length > 0) {
+        await updateAccountCategories.mutateAsync({
+          accountId: newAccount.id,
+          categoryIds: allSelectedCategories,
+        });
+      }
+    }
     
     setIsAccountDialogOpen(false);
     setAccountForm({
@@ -203,6 +247,9 @@ export default function Banks() {
       initialBalance: '',
       creditLimit: '',
     });
+    setShowCategoryConfig(false);
+    setSelectedIncomeCategories([]);
+    setSelectedExpenseCategories([]);
   };
 
   const handleEditAccountSubmit = async (e: React.FormEvent) => {
@@ -246,6 +293,39 @@ export default function Banks() {
       isActive: account.is_active,
     });
     setIsEditAccountDialogOpen(true);
+  };
+  
+  const openCategoriesConfig = (accountId: string) => {
+    setCategoriesAccountId(accountId);
+    // Load current categories for this account
+    const accountCats = allAccountCategories.filter(ac => ac.account_id === accountId);
+    const incomeCatIds = accountCats
+      .filter(ac => incomeCategories.some(c => c.id === ac.category_id))
+      .map(ac => ac.category_id);
+    const expenseCatIds = accountCats
+      .filter(ac => expenseCategories.some(c => c.id === ac.category_id))
+      .map(ac => ac.category_id);
+    setEditSelectedIncomeCategories(incomeCatIds);
+    setEditSelectedExpenseCategories(expenseCatIds);
+    setIsCategoriesDialogOpen(true);
+  };
+  
+  const handleSaveCategories = async () => {
+    if (!categoriesAccountId) return;
+    const allSelectedCategories = [...editSelectedIncomeCategories, ...editSelectedExpenseCategories];
+    await updateAccountCategories.mutateAsync({
+      accountId: categoriesAccountId,
+      categoryIds: allSelectedCategories,
+    });
+    setIsCategoriesDialogOpen(false);
+    setCategoriesAccountId(null);
+    setEditSelectedIncomeCategories([]);
+    setEditSelectedExpenseCategories([]);
+  };
+  
+  // Get account configured categories count
+  const getAccountCategoriesCount = (accountId: string) => {
+    return allAccountCategories.filter(ac => ac.account_id === accountId).length;
   };
 
   const isLoading = banksLoading || accountsLoading;
@@ -423,6 +503,68 @@ export default function Banks() {
                         </div>
                       )}
                     </div>
+                    
+                    {/* Category Configuration Section */}
+                    <Collapsible open={showCategoryConfig} onOpenChange={setShowCategoryConfig}>
+                      <CollapsibleTrigger asChild>
+                        <Button type="button" variant="outline" className="w-full justify-between">
+                          <span className="flex items-center gap-2">
+                            <Settings className="h-4 w-4" />
+                            Configurar categorías permitidas
+                          </span>
+                          <ChevronDown className={cn("h-4 w-4 transition-transform", showCategoryConfig && "rotate-180")} />
+                        </Button>
+                      </CollapsibleTrigger>
+                      <CollapsibleContent className="mt-4 space-y-4">
+                        <p className="text-sm text-muted-foreground">
+                          Selecciona las categorías que se pueden usar en esta cuenta. Si no seleccionas ninguna, todas las categorías estarán disponibles.
+                        </p>
+                        
+                        {/* Income Categories */}
+                        <div className="space-y-2">
+                          <Label className="text-success">Categorías de Ingreso</Label>
+                          <div className="grid grid-cols-2 gap-2 max-h-32 overflow-y-auto rounded-lg border border-border p-2">
+                            {incomeCategories.map(cat => (
+                              <label key={cat.id} className="flex items-center gap-2 text-sm cursor-pointer">
+                                <Checkbox
+                                  checked={selectedIncomeCategories.includes(cat.id)}
+                                  onCheckedChange={(checked) => {
+                                    if (checked) {
+                                      setSelectedIncomeCategories([...selectedIncomeCategories, cat.id]);
+                                    } else {
+                                      setSelectedIncomeCategories(selectedIncomeCategories.filter(id => id !== cat.id));
+                                    }
+                                  }}
+                                />
+                                {cat.name}
+                              </label>
+                            ))}
+                          </div>
+                        </div>
+                        
+                        {/* Expense Categories */}
+                        <div className="space-y-2">
+                          <Label className="text-destructive">Categorías de Egreso</Label>
+                          <div className="grid grid-cols-2 gap-2 max-h-32 overflow-y-auto rounded-lg border border-border p-2">
+                            {expenseCategories.map(cat => (
+                              <label key={cat.id} className="flex items-center gap-2 text-sm cursor-pointer">
+                                <Checkbox
+                                  checked={selectedExpenseCategories.includes(cat.id)}
+                                  onCheckedChange={(checked) => {
+                                    if (checked) {
+                                      setSelectedExpenseCategories([...selectedExpenseCategories, cat.id]);
+                                    } else {
+                                      setSelectedExpenseCategories(selectedExpenseCategories.filter(id => id !== cat.id));
+                                    }
+                                  }}
+                                />
+                                {cat.name}
+                              </label>
+                            ))}
+                          </div>
+                        </div>
+                      </CollapsibleContent>
+                    </Collapsible>
                   </div>
                   <DialogFooter>
                     <Button type="button" variant="outline" onClick={() => setIsAccountDialogOpen(false)}>
@@ -549,6 +691,104 @@ export default function Banks() {
                 </Button>
               </DialogFooter>
             </form>
+          </DialogContent>
+        </Dialog>
+        
+        {/* Category Configuration Dialog */}
+        <Dialog open={isCategoriesDialogOpen} onOpenChange={(open) => {
+          if (!open) {
+            setIsCategoriesDialogOpen(false);
+            setCategoriesAccountId(null);
+            setEditSelectedIncomeCategories([]);
+            setEditSelectedExpenseCategories([]);
+          }
+        }}>
+          <DialogContent className="sm:max-w-[500px]">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <Settings className="h-5 w-5" />
+                Configurar Categorías Permitidas
+              </DialogTitle>
+              <DialogDescription>
+                Selecciona las categorías que pueden usarse en esta cuenta. Si no seleccionas ninguna, todas estarán disponibles.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 py-4 max-h-[400px] overflow-y-auto">
+              {/* Income Categories */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <Label className="text-success font-medium">Categorías de Ingreso</Label>
+                  <span className="text-xs text-muted-foreground">
+                    {editSelectedIncomeCategories.length} seleccionadas
+                  </span>
+                </div>
+                <div className="grid gap-2 rounded-lg border border-border p-3 bg-muted/20">
+                  {incomeCategories.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">No hay categorías de ingreso</p>
+                  ) : (
+                    incomeCategories.map(cat => (
+                      <label key={cat.id} className="flex items-center gap-2 text-sm cursor-pointer hover:bg-accent/50 rounded p-1 -m-1">
+                        <Checkbox
+                          checked={editSelectedIncomeCategories.includes(cat.id)}
+                          onCheckedChange={(checked) => {
+                            if (checked) {
+                              setEditSelectedIncomeCategories([...editSelectedIncomeCategories, cat.id]);
+                            } else {
+                              setEditSelectedIncomeCategories(editSelectedIncomeCategories.filter(id => id !== cat.id));
+                            }
+                          }}
+                        />
+                        {cat.name}
+                      </label>
+                    ))
+                  )}
+                </div>
+              </div>
+              
+              {/* Expense Categories */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <Label className="text-destructive font-medium">Categorías de Egreso</Label>
+                  <span className="text-xs text-muted-foreground">
+                    {editSelectedExpenseCategories.length} seleccionadas
+                  </span>
+                </div>
+                <div className="grid gap-2 rounded-lg border border-border p-3 bg-muted/20">
+                  {expenseCategories.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">No hay categorías de egreso</p>
+                  ) : (
+                    expenseCategories.map(cat => (
+                      <label key={cat.id} className="flex items-center gap-2 text-sm cursor-pointer hover:bg-accent/50 rounded p-1 -m-1">
+                        <Checkbox
+                          checked={editSelectedExpenseCategories.includes(cat.id)}
+                          onCheckedChange={(checked) => {
+                            if (checked) {
+                              setEditSelectedExpenseCategories([...editSelectedExpenseCategories, cat.id]);
+                            } else {
+                              setEditSelectedExpenseCategories(editSelectedExpenseCategories.filter(id => id !== cat.id));
+                            }
+                          }}
+                        />
+                        {cat.name}
+                      </label>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setIsCategoriesDialogOpen(false)}>
+                Cancelar
+              </Button>
+              <Button 
+                onClick={handleSaveCategories}
+                className="bg-primary text-primary-foreground hover:bg-primary/90"
+                disabled={updateAccountCategories.isPending}
+              >
+                {updateAccountCategories.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                Guardar Configuración
+              </Button>
+            </DialogFooter>
           </DialogContent>
         </Dialog>
 
@@ -723,10 +963,14 @@ export default function Banks() {
                               <MoreVertical className="h-4 w-4" />
                             </Button>
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
+                          <DropdownMenuContent align="end" className="bg-popover border shadow-md">
                             <DropdownMenuItem onClick={() => openEditAccount(account)}>
                               <Edit className="h-4 w-4 mr-2" />
                               Editar
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => openCategoriesConfig(account.id)}>
+                              <Settings className="h-4 w-4 mr-2" />
+                              Configurar Categorías
                             </DropdownMenuItem>
                             <DropdownMenuItem 
                               onClick={() => toggleAccountStatus.mutate({ 
@@ -797,6 +1041,14 @@ export default function Banks() {
                               />
                             </div>
                           </>
+                        )}
+                        
+                        {/* Show configured categories count */}
+                        {getAccountCategoriesCount(account.id) > 0 && (
+                          <div className="flex items-center gap-1 text-xs text-muted-foreground pt-1 border-t border-border">
+                            <Settings className="h-3 w-3" />
+                            <span>{getAccountCategoriesCount(account.id)} categorías configuradas</span>
+                          </div>
                         )}
                       </div>
                     </CardContent>

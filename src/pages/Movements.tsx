@@ -52,7 +52,9 @@ import { useBankAccounts } from '@/hooks/useBankAccounts';
 import { useMovements, useCreateMovement, useCreateTransfer, useDeleteMovement } from '@/hooks/useMovements';
 import { useCreatePayrollMovements } from '@/hooks/useCreatePayrollMovements';
 import { useCollaborators } from '@/hooks/useCollaborators';
+import { useAllAccountAllowedCategories } from '@/hooks/useAccountCategories';
 import { PayrollBreakdownPanel, PayrollItem, PayrollType, PaymentScheme } from '@/components/movements/PayrollBreakdownPanel';
+import { ContactDropdownWithFilter } from '@/components/contacts/ContactDropdownWithFilter';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -105,6 +107,7 @@ export default function Movements() {
   const { data: categories = [] } = useCategories();
   const { data: contacts = [] } = useContacts();
   const { data: accounts = [], isLoading: accountsLoading } = useBankAccounts();
+  const { data: allAccountCategories = [] } = useAllAccountAllowedCategories();
   const { data: movements = [], isLoading: movementsLoading } = useMovements({
     accountId: filterAccount,
     type: filterType,
@@ -169,11 +172,27 @@ export default function Movements() {
     return true;
   });
 
-  // Filter categories by type and active status
-  const filteredCategories = useMemo(() => 
-    categories.filter(c => c.type === formData.type && c.is_active),
-    [categories, formData.type]
-  );
+  // Filter categories by type, active status, and account's allowed categories
+  const filteredCategories = useMemo(() => {
+    const baseFiltered = categories.filter(c => c.type === formData.type && c.is_active);
+    
+    // If an account is selected and has configured categories, filter by those
+    if (formData.accountId) {
+      const accountCategoryIds = allAccountCategories
+        .filter(ac => ac.account_id === formData.accountId)
+        .map(ac => ac.category_id);
+      
+      // If no categories configured for this account, show all
+      if (accountCategoryIds.length === 0) {
+        return baseFiltered;
+      }
+      
+      // Filter to only allowed categories
+      return baseFiltered.filter(c => accountCategoryIds.includes(c.id));
+    }
+    
+    return baseFiltered;
+  }, [categories, formData.type, formData.accountId, allAccountCategories]);
 
   // Get selected category to check input_mode
   const selectedCategory = useMemo(() => 
@@ -917,42 +936,20 @@ export default function Movements() {
                     </div>
                   )}
 
-                  {/* Row 4: Contact (Client/Supplier) - Hide for collaborator-based movements and payroll */}
                   {formData.type !== 'transfer' && !showCollaboratorSelect && !isPayrollCategory && (
                     <div className="space-y-2">
                       <Label htmlFor="contact">
                         {formData.type === 'income' ? 'Cliente' : 'Proveedor'}
                         {requiresReference ? ' *' : ''}
                       </Label>
-                      <div className="flex gap-2">
-                        <Select 
-                          value={formData.contactId} 
-                          onValueChange={(v) => {
-                            if (v === '__new__') {
-                              setIsNewContactDialogOpen(true);
-                            } else {
-                              setFormData({...formData, contactId: v});
-                            }
-                          }}
-                        >
-                          <SelectTrigger className="flex-1">
-                            <SelectValue placeholder={`Seleccionar ${formData.type === 'income' ? 'cliente' : 'proveedor'}${requiresReference ? '' : ' (opcional)'}`} />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="__new__" className="text-primary font-medium">
-                              <span className="flex items-center gap-2">
-                                <Plus className="h-4 w-4" />
-                                Crear nuevo {formData.type === 'income' ? 'cliente' : 'proveedor'}
-                              </span>
-                            </SelectItem>
-                            {filteredContacts.map(contact => (
-                              <SelectItem key={contact.id} value={contact.id}>
-                                {contact.name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
+                      <ContactDropdownWithFilter
+                        contacts={filteredContacts}
+                        value={formData.contactId}
+                        onChange={(v) => setFormData({...formData, contactId: v})}
+                        placeholder={`Seleccionar ${formData.type === 'income' ? 'cliente' : 'proveedor'}${requiresReference ? '' : ' (opcional)'}`}
+                        onAddNew={() => setIsNewContactDialogOpen(true)}
+                        addNewLabel={`+ Registrar nuevo ${formData.type === 'income' ? 'cliente' : 'proveedor'}`}
+                      />
                       
                       {/* Inline New Contact Dialog */}
                       <Dialog open={isNewContactDialogOpen} onOpenChange={setIsNewContactDialogOpen}>

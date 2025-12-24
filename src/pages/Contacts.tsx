@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useState, useRef, useMemo } from 'react';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
   Dialog,
   DialogContent,
@@ -57,8 +58,12 @@ import {
   Phone,
   Loader2,
   AlertTriangle,
-  Clock
+  Clock,
+  Upload,
+  Download
 } from 'lucide-react';
+import * as XLSX from 'xlsx';
+import { ContactImportPreviewDialog, type ImportContact, type ContactImportPreviewData } from '@/components/contacts/ContactImportPreviewDialog';
 
 const DAYS_BEFORE_DELETION = 20;
 
@@ -96,6 +101,13 @@ export default function Contacts() {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState('clients');
   
+  // Import states
+  const [isImportPreviewOpen, setIsImportPreviewOpen] = useState(false);
+  const [importPreviewData, setImportPreviewData] = useState<ContactImportPreviewData | null>(null);
+  const [importContactType, setImportContactType] = useState<'client' | 'supplier'>('client');
+  const clientFileInputRef = useRef<HTMLInputElement>(null);
+  const supplierFileInputRef = useRef<HTMLInputElement>(null);
+  
   const [clientForm, setClientForm] = useState({
     name: '',
     rfc: '',
@@ -126,6 +138,17 @@ export default function Contacts() {
 
   const clients = contacts.filter(c => c.type === 'client');
   const suppliers = contacts.filter(c => c.type === 'supplier');
+
+  // Check for incomplete contacts (missing RFC or contact info)
+  const incompleteClients = useMemo(() => 
+    clients.filter(c => !c.rfc || (!c.email && !c.phone)),
+    [clients]
+  );
+  
+  const incompleteSuppliers = useMemo(() => 
+    suppliers.filter(s => !s.rfc || (!s.email && !s.phone)),
+    [suppliers]
+  );
 
   const filteredClients = clients.filter(c => 
     c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -247,6 +270,94 @@ export default function Contacts() {
     setIsDeleteDialogOpen(true);
   };
 
+  // Download template for bulk import
+  const downloadTemplate = (type: 'client' | 'supplier') => {
+    const headers = ['Nombre / Razón Social', 'RFC', 'Email', 'Teléfono'];
+    const exampleRow = [
+      type === 'client' ? 'EMPRESA EJEMPLO SA DE CV' : 'PROVEEDOR EJEMPLO SA DE CV',
+      'XAXX010101000',
+      'contacto@ejemplo.com',
+      '55 1234 5678'
+    ];
+
+    const ws = XLSX.utils.aoa_to_sheet([headers, exampleRow]);
+    ws['!cols'] = [{ wch: 35 }, { wch: 15 }, { wch: 25 }, { wch: 15 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, type === 'client' ? 'Clientes' : 'Proveedores');
+    XLSX.writeFile(wb, `plantilla_${type === 'client' ? 'clientes' : 'proveedores'}.xlsx`);
+  };
+
+  // Handle file import
+  const handleImportFile = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    type: 'client' | 'supplier'
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      const reader = new FileReader();
+      reader.onload = async (event) => {
+        const data = event.target?.result;
+        const workbook = XLSX.read(data, { type: 'binary' });
+        const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+        const jsonData = XLSX.utils.sheet_to_json(firstSheet, { header: 1 }) as string[][];
+
+        // Skip header row
+        const rows = jsonData.slice(1).filter(row => row[0]?.toString().trim());
+
+        if (rows.length === 0) {
+          toast.error('El archivo no contiene datos válidos');
+          return;
+        }
+
+        // Get existing contact names for duplicate check
+        const existingNames = contacts
+          .filter(c => c.type === type)
+          .map(c => c.name.toUpperCase());
+
+        const validContacts: ImportContact[] = [];
+        const duplicates: ImportContact[] = [];
+
+        rows.forEach(row => {
+          const name = row[0]?.toString().trim().toUpperCase();
+          const rfc = row[1]?.toString().trim().toUpperCase() || null;
+          const email = row[2]?.toString().trim().toLowerCase() || null;
+          const phone = row[3]?.toString().trim() || null;
+
+          if (!name) return;
+
+          const contact: ImportContact = {
+            name,
+            type,
+            rfc,
+            email,
+            phone
+          };
+
+          if (existingNames.includes(name)) {
+            duplicates.push(contact);
+          } else {
+            validContacts.push(contact);
+            existingNames.push(name); // Prevent duplicates within file
+          }
+        });
+
+        setImportContactType(type);
+        setImportPreviewData({ validContacts, duplicates });
+        setIsImportPreviewOpen(true);
+      };
+
+      reader.readAsBinaryString(file);
+    } catch (error) {
+      console.error('Error reading file:', error);
+      toast.error('Error al leer el archivo');
+    }
+
+    // Reset input
+    e.target.value = '';
+  };
+
   const renderContactRow = (contact: Contact) => {
     const remainingDays = !contact.is_active ? calculateRemainingDays(contact.deactivated_at) : null;
     
@@ -325,13 +436,19 @@ export default function Contacts() {
       <Tabs defaultValue="clients" className="space-y-6" onValueChange={(value) => setActiveTab(value)}>
         <div className="flex flex-col sm:flex-row gap-4">
           <TabsList>
-            <TabsTrigger value="clients" className="gap-2">
+            <TabsTrigger value="clients" className="gap-2 relative">
               <Users className="h-4 w-4" />
               Clientes ({clients.length})
+              {incompleteClients.length > 0 && (
+                <span className="absolute -top-1 -right-1 h-2.5 w-2.5 bg-destructive rounded-full" />
+              )}
             </TabsTrigger>
-            <TabsTrigger value="suppliers" className="gap-2">
+            <TabsTrigger value="suppliers" className="gap-2 relative">
               <Truck className="h-4 w-4" />
               Proveedores ({suppliers.length})
+              {incompleteSuppliers.length > 0 && (
+                <span className="absolute -top-1 -right-1 h-2.5 w-2.5 bg-destructive rounded-full" />
+              )}
             </TabsTrigger>
           </TabsList>
           
@@ -345,11 +462,37 @@ export default function Contacts() {
             />
           </div>
           
-          <div className="flex gap-2">
+          <div className="flex gap-2 flex-wrap">
             {activeTab === 'clients' && (
-              <Dialog open={isClientDialogOpen} onOpenChange={setIsClientDialogOpen}>
-                <DialogTrigger asChild>
-                  <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
+              <>
+                <input
+                  type="file"
+                  ref={clientFileInputRef}
+                  className="hidden"
+                  accept=".xlsx,.xls,.csv"
+                  onChange={(e) => handleImportFile(e, 'client')}
+                />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => downloadTemplate('client')}
+                  className="gap-1"
+                >
+                  <Download className="h-4 w-4" />
+                  Plantilla
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => clientFileInputRef.current?.click()}
+                  className="gap-1"
+                >
+                  <Upload className="h-4 w-4" />
+                  Importar
+                </Button>
+                <Dialog open={isClientDialogOpen} onOpenChange={setIsClientDialogOpen}>
+                  <DialogTrigger asChild>
+                    <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
                     <Plus className="h-4 w-4 mr-2" />
                     Nuevo Cliente
                   </Button>
@@ -420,11 +563,38 @@ export default function Contacts() {
                   </form>
                 </DialogContent>
               </Dialog>
+              </>
             )}
 
             {activeTab === 'suppliers' && (
-              <Dialog open={isSupplierDialogOpen} onOpenChange={setIsSupplierDialogOpen}>
-                <DialogTrigger asChild>
+              <>
+                <input
+                  type="file"
+                  ref={supplierFileInputRef}
+                  className="hidden"
+                  accept=".xlsx,.xls,.csv"
+                  onChange={(e) => handleImportFile(e, 'supplier')}
+                />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => downloadTemplate('supplier')}
+                  className="gap-1"
+                >
+                  <Download className="h-4 w-4" />
+                  Plantilla
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => supplierFileInputRef.current?.click()}
+                  className="gap-1"
+                >
+                  <Upload className="h-4 w-4" />
+                  Importar
+                </Button>
+                <Dialog open={isSupplierDialogOpen} onOpenChange={setIsSupplierDialogOpen}>
+                  <DialogTrigger asChild>
                   <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
                     <Plus className="h-4 w-4 mr-2" />
                     Nuevo Proveedor
@@ -496,11 +666,20 @@ export default function Contacts() {
                 </form>
               </DialogContent>
             </Dialog>
+              </>
             )}
           </div>
         </div>
 
-        <TabsContent value="clients">
+        <TabsContent value="clients" className="space-y-4">
+          {incompleteClients.length > 0 && (
+            <Alert variant="destructive" className="border-destructive/30 bg-destructive/10">
+              <AlertTriangle className="h-4 w-4" />
+              <AlertDescription>
+                Hay {incompleteClients.length} registro{incompleteClients.length > 1 ? 's' : ''} con información incompleta (falta RFC o datos de contacto)
+              </AlertDescription>
+            </Alert>
+          )}
           <div className="rounded-xl border border-border bg-card overflow-hidden">
             {isLoading ? (
               <div className="flex items-center justify-center py-12">
@@ -532,7 +711,15 @@ export default function Contacts() {
           </div>
         </TabsContent>
 
-        <TabsContent value="suppliers">
+        <TabsContent value="suppliers" className="space-y-4">
+          {incompleteSuppliers.length > 0 && (
+            <Alert variant="destructive" className="border-destructive/30 bg-destructive/10">
+              <AlertTriangle className="h-4 w-4" />
+              <AlertDescription>
+                Hay {incompleteSuppliers.length} registro{incompleteSuppliers.length > 1 ? 's' : ''} con información incompleta (falta RFC o datos de contacto)
+              </AlertDescription>
+            </Alert>
+          )}
           <div className="rounded-xl border border-border bg-card overflow-hidden">
             {isLoading ? (
               <div className="flex items-center justify-center py-12">
@@ -706,6 +893,15 @@ export default function Contacts() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Import Preview Dialog */}
+      <ContactImportPreviewDialog
+        open={isImportPreviewOpen}
+        onOpenChange={setIsImportPreviewOpen}
+        previewData={importPreviewData}
+        onImportComplete={() => setImportPreviewData(null)}
+        contactType={importContactType}
+      />
     </MainLayout>
   );
 }

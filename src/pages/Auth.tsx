@@ -12,12 +12,60 @@ import logo from '@/assets/logo-power-tech.png';
 
 const loginSchema = z.object({
   email: z.string().email('Email inválido'),
-  password: z.string().min(6, 'La contraseña debe tener al menos 6 caracteres'),
+  password: z.string().min(1, 'La contraseña es requerida'),
 });
+
+// Password validation helpers
+const hasConsecutiveSequence = (str: string): boolean => {
+  const lowerStr = str.toLowerCase();
+  for (let i = 0; i < lowerStr.length - 2; i++) {
+    const char1 = lowerStr.charCodeAt(i);
+    const char2 = lowerStr.charCodeAt(i + 1);
+    const char3 = lowerStr.charCodeAt(i + 2);
+    
+    // Check for ascending sequence (abc, 123)
+    if (char2 === char1 + 1 && char3 === char2 + 1) {
+      // Only count if all are letters or all are numbers
+      const allLetters = /[a-z]/.test(lowerStr[i]) && /[a-z]/.test(lowerStr[i + 1]) && /[a-z]/.test(lowerStr[i + 2]);
+      const allNumbers = /[0-9]/.test(str[i]) && /[0-9]/.test(str[i + 1]) && /[0-9]/.test(str[i + 2]);
+      if (allLetters || allNumbers) return true;
+    }
+    
+    // Check for descending sequence (cba, 321)
+    if (char2 === char1 - 1 && char3 === char2 - 1) {
+      const allLetters = /[a-z]/.test(lowerStr[i]) && /[a-z]/.test(lowerStr[i + 1]) && /[a-z]/.test(lowerStr[i + 2]);
+      const allNumbers = /[0-9]/.test(str[i]) && /[0-9]/.test(str[i + 1]) && /[0-9]/.test(str[i + 2]);
+      if (allLetters || allNumbers) return true;
+    }
+  }
+  return false;
+};
+
+const hasRepeatedCharacters = (str: string): boolean => {
+  for (let i = 0; i < str.length - 2; i++) {
+    if (str[i] === str[i + 1] && str[i + 1] === str[i + 2]) {
+      return true;
+    }
+  }
+  return false;
+};
+
+const passwordSchema = z
+  .string()
+  .min(8, 'La contraseña debe tener al menos 8 caracteres')
+  .regex(/[a-zA-Z]/, 'La contraseña debe incluir al menos una letra')
+  .regex(/[0-9]/, 'La contraseña debe incluir al menos un número')
+  .regex(/[!@#$%^&*()_+\-=\[\]{};':"\\|<>?,./`~]/, 'La contraseña debe incluir al menos un carácter especial (!@#$%^&*()_+-=[]{};\':"|<>?,./`~)')
+  .refine((val) => !hasConsecutiveSequence(val), {
+    message: 'La contraseña no puede contener 3 caracteres consecutivos (ej: 123, abc)',
+  })
+  .refine((val) => !hasRepeatedCharacters(val), {
+    message: 'La contraseña no puede contener 3 caracteres repetidos consecutivos (ej: aaa, 111)',
+  });
 
 const signupSchema = z.object({
   email: z.string().email('Email inválido'),
-  password: z.string().min(6, 'La contraseña debe tener al menos 6 caracteres'),
+  password: passwordSchema,
   fullName: z.string().min(2, 'El nombre debe tener al menos 2 caracteres'),
 });
 

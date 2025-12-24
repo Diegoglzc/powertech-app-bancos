@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import * as XLSX from 'xlsx';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
@@ -40,8 +41,9 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Plus, Search, Edit, Trash2, Users, AlertTriangle, Loader2, Clock, Filter, X } from 'lucide-react';
+import { Plus, Search, Edit, Trash2, Users, AlertTriangle, Loader2, Clock, Filter, X, Upload, Download } from 'lucide-react';
 import { toast } from 'sonner';
+import { supabase } from '@/integrations/supabase/client';
 import {
   useAllCollaborators,
   useCreateCollaborator,
@@ -87,6 +89,8 @@ export default function Collaborators() {
   
   const [newBranchName, setNewBranchName] = useState('');
   const [isNewBranchDialogOpen, setIsNewBranchDialogOpen] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [formData, setFormData] = useState({
     name: '',
@@ -234,6 +238,106 @@ export default function Collaborators() {
     );
   };
 
+  const downloadTemplate = () => {
+    const templateData = [
+      {
+        'Nombre': 'Juan Pérez',
+        'Sucursal': 'Monterrey',
+        'Esquema de Pago': 'quincenal',
+        'Gestiona Caja Chica': 'No',
+        'Utiliza Viáticos': 'Sí'
+      },
+      {
+        'Nombre': 'María García',
+        'Sucursal': 'Guadalajara', 
+        'Esquema de Pago': 'semanal',
+        'Gestiona Caja Chica': 'Sí',
+        'Utiliza Viáticos': 'No'
+      }
+    ];
+
+    const worksheet = XLSX.utils.json_to_sheet(templateData);
+    
+    // Set column widths
+    worksheet['!cols'] = [
+      { wch: 25 }, // Nombre
+      { wch: 20 }, // Sucursal
+      { wch: 18 }, // Esquema de Pago
+      { wch: 20 }, // Gestiona Caja Chica
+      { wch: 18 }, // Utiliza Viáticos
+    ];
+
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Colaboradores');
+    
+    XLSX.writeFile(workbook, 'plantilla_colaboradores.xlsx');
+    toast.success('Plantilla descargada');
+  };
+
+  const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    setIsImporting(true);
+    
+    try {
+      const data = await file.arrayBuffer();
+      const workbook = XLSX.read(data);
+      const sheetName = workbook.SheetNames[0];
+      const worksheet = workbook.Sheets[sheetName];
+      const jsonData = XLSX.utils.sheet_to_json(worksheet) as Record<string, unknown>[];
+
+      if (jsonData.length === 0) {
+        toast.error('El archivo está vacío');
+        return;
+      }
+
+      const collaboratorsToInsert = jsonData.map((row) => {
+        const name = String(row['Nombre'] || '').trim();
+        const branch = String(row['Sucursal'] || '').trim();
+        const paymentScheme = String(row['Esquema de Pago'] || 'quincenal').toLowerCase().trim();
+        const managesPettyCash = ['sí', 'si', 'yes', '1', 'true'].includes(
+          String(row['Gestiona Caja Chica'] || '').toLowerCase().trim()
+        );
+        const usesTravelExpenses = ['sí', 'si', 'yes', '1', 'true'].includes(
+          String(row['Utiliza Viáticos'] || '').toLowerCase().trim()
+        );
+
+        return {
+          name,
+          branch,
+          payment_scheme: paymentScheme === 'semanal' ? 'semanal' : 'quincenal',
+          manages_petty_cash: managesPettyCash,
+          uses_travel_expenses: usesTravelExpenses,
+        };
+      }).filter(c => c.name && c.branch);
+
+      if (collaboratorsToInsert.length === 0) {
+        toast.error('No se encontraron colaboradores válidos en el archivo');
+        return;
+      }
+
+      const { error } = await supabase
+        .from('collaborators')
+        .insert(collaboratorsToInsert);
+
+      if (error) throw error;
+
+      toast.success(`${collaboratorsToInsert.length} colaboradores importados correctamente`);
+      
+      // Refetch collaborators
+      window.location.reload();
+    } catch (error) {
+      console.error('Error importing:', error);
+      toast.error('Error al importar colaboradores');
+    } finally {
+      setIsImporting(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
+  };
+
   return (
     <MainLayout title="Colaboradores" subtitle="Gestión de colaboradores de la empresa">
       {/* Toolbar */}
@@ -301,19 +405,51 @@ export default function Collaborators() {
               <X className="h-4 w-4 mr-1" />
               Limpiar
             </Button>
-          )}
+           )}
         </div>
-
-        <Dialog open={isDialogOpen} onOpenChange={(open) => {
-          setIsDialogOpen(open);
-          if (!open) resetForm();
-        }}>
-          <DialogTrigger asChild>
-            <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
-              <Plus className="h-4 w-4 mr-2" />
-              Nuevo Colaborador
+        
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1">
+            <Button 
+              variant="outline" 
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isImporting}
+            >
+              {isImporting ? (
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              ) : (
+                <Upload className="h-4 w-4 mr-2" />
+              )}
+              Importar
             </Button>
-          </DialogTrigger>
+            <Button 
+              variant="ghost" 
+              size="sm"
+              onClick={downloadTemplate}
+              className="text-muted-foreground hover:text-foreground"
+              title="Descargar plantilla"
+            >
+              <Download className="h-4 w-4" />
+            </Button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              onChange={handleImportFile}
+              className="hidden"
+            />
+          </div>
+
+          <Dialog open={isDialogOpen} onOpenChange={(open) => {
+            setIsDialogOpen(open);
+            if (!open) resetForm();
+          }}>
+            <DialogTrigger asChild>
+              <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
+                <Plus className="h-4 w-4 mr-2" />
+                Nuevo Colaborador
+              </Button>
+            </DialogTrigger>
           <DialogContent>
             <DialogHeader>
               <DialogTitle>
@@ -442,6 +578,7 @@ export default function Collaborators() {
             </form>
           </DialogContent>
         </Dialog>
+        </div>
       </div>
 
       {/* Table */}

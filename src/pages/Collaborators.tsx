@@ -6,6 +6,7 @@ import * as XLSX from 'xlsx';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
+import { ImportPreviewDialog, ImportPreviewData, ImportCollaborator } from '@/components/collaborators/ImportPreviewDialog';
 import {
   Select,
   SelectContent,
@@ -89,8 +90,9 @@ export default function Collaborators() {
   
   const [newBranchName, setNewBranchName] = useState('');
   const [isNewBranchDialogOpen, setIsNewBranchDialogOpen] = useState(false);
-  const [isImporting, setIsImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [importPreviewOpen, setImportPreviewOpen] = useState(false);
+  const [importPreviewData, setImportPreviewData] = useState<ImportPreviewData | null>(null);
 
   const [formData, setFormData] = useState({
     name: '',
@@ -278,8 +280,6 @@ export default function Collaborators() {
     const file = event.target.files?.[0];
     if (!file) return;
 
-    setIsImporting(true);
-    
     try {
       const data = await file.arrayBuffer();
       const workbook = XLSX.read(data);
@@ -292,9 +292,10 @@ export default function Collaborators() {
         return;
       }
 
-      const collaboratorsToInsert = jsonData.map((row) => {
-        const name = String(row['Nombre'] || '').trim();
-        const branch = String(row['Sucursal'] || '').trim();
+      // Parse all rows to uppercase
+      const parsedCollaborators: ImportCollaborator[] = jsonData.map((row) => {
+        const name = String(row['Nombre'] || '').trim().toUpperCase();
+        const branch = String(row['Sucursal'] || '').trim().toUpperCase();
         const paymentScheme = String(row['Esquema de Pago'] || 'quincenal').toLowerCase().trim();
         const managesPettyCash = ['sí', 'si', 'yes', '1', 'true'].includes(
           String(row['Gestiona Caja Chica'] || '').toLowerCase().trim()
@@ -306,32 +307,50 @@ export default function Collaborators() {
         return {
           name,
           branch,
-          payment_scheme: paymentScheme === 'semanal' ? 'semanal' : 'quincenal',
+          payment_scheme: (paymentScheme === 'semanal' ? 'semanal' : 'quincenal') as 'semanal' | 'quincenal',
           manages_petty_cash: managesPettyCash,
           uses_travel_expenses: usesTravelExpenses,
         };
       }).filter(c => c.name && c.branch);
 
-      if (collaboratorsToInsert.length === 0) {
+      if (parsedCollaborators.length === 0) {
         toast.error('No se encontraron colaboradores válidos en el archivo');
         return;
       }
 
-      const { error } = await supabase
-        .from('collaborators')
-        .insert(collaboratorsToInsert);
+      // Check for duplicates against existing collaborators
+      const existingNames = collaborators.map(c => c.name.toUpperCase());
+      const duplicates: ImportCollaborator[] = [];
+      const validCollaborators: ImportCollaborator[] = [];
+      const seenNames = new Set<string>();
 
-      if (error) throw error;
+      for (const collab of parsedCollaborators) {
+        const upperName = collab.name.toUpperCase();
+        if (existingNames.includes(upperName) || seenNames.has(upperName)) {
+          duplicates.push(collab);
+        } else {
+          validCollaborators.push(collab);
+          seenNames.add(upperName);
+        }
+      }
 
-      toast.success(`${collaboratorsToInsert.length} colaboradores importados correctamente`);
-      
-      // Refetch collaborators
-      window.location.reload();
+      // Check for new branches
+      const existingBranchNames = branches.map(b => b.name.toUpperCase());
+      const uniqueBranches = [...new Set(validCollaborators.map(c => c.branch.toUpperCase()))];
+      const newBranches = uniqueBranches.filter(b => !existingBranchNames.includes(b));
+      const existingBranches = uniqueBranches.filter(b => existingBranchNames.includes(b));
+
+      setImportPreviewData({
+        validCollaborators,
+        duplicates,
+        newBranches,
+        existingBranches,
+      });
+      setImportPreviewOpen(true);
     } catch (error) {
-      console.error('Error importing:', error);
-      toast.error('Error al importar colaboradores');
+      console.error('Error reading file:', error);
+      toast.error('Error al leer el archivo');
     } finally {
-      setIsImporting(false);
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
       }
@@ -413,13 +432,8 @@ export default function Collaborators() {
             <Button 
               variant="outline" 
               onClick={() => fileInputRef.current?.click()}
-              disabled={isImporting}
             >
-              {isImporting ? (
-                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-              ) : (
-                <Upload className="h-4 w-4 mr-2" />
-              )}
+              <Upload className="h-4 w-4 mr-2" />
               Importar
             </Button>
             <Button 
@@ -792,6 +806,14 @@ export default function Collaborators() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Import Preview Dialog */}
+      <ImportPreviewDialog
+        open={importPreviewOpen}
+        onOpenChange={setImportPreviewOpen}
+        previewData={importPreviewData}
+        onImportComplete={() => setImportPreviewData(null)}
+      />
     </MainLayout>
   );
 }

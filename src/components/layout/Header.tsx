@@ -18,9 +18,10 @@ import { useNavigate } from 'react-router-dom';
 interface HeaderProps {
   title: string;
   subtitle?: string;
+  hideSearch?: boolean;
 }
 
-export function Header({ title, subtitle }: HeaderProps) {
+export function Header({ title, subtitle, hideSearch }: HeaderProps) {
   const { user, signOut, isAdmin, userRole } = useAuth();
   const navigate = useNavigate();
 
@@ -40,14 +41,16 @@ export function Header({ title, subtitle }: HeaderProps) {
 
       <div className="flex items-center gap-4">
         {/* Search */}
-        <div className="relative hidden md:block">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            type="search"
-            placeholder="Buscar..."
-            className="w-64 pl-9 input-focus"
-          />
-        </div>
+        {!hideSearch && (
+          <div className="relative hidden md:block">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="search"
+              placeholder="Buscar..."
+              className="w-64 pl-9 input-focus"
+            />
+          </div>
+        )}
 
         {/* Notifications */}
         <NotificationsDropdown />

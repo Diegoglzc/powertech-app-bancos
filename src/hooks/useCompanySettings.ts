@@ -5,9 +5,9 @@ import { toast } from 'sonner';
 interface CompanySettings {
   id: string;
   logo_url: string | null;
-  primary_color: string;
-  secondary_color: string;
-  accent_color: string;
+  primary_color: string | null;
+  secondary_color: string | null;
+  accent_color: string | null;
 }
 
 export function useCompanySettings() {

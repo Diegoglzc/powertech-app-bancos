@@ -5,6 +5,7 @@ import { AccountCard } from '@/components/dashboard/AccountCard';
 import { RecentMovements } from '@/components/dashboard/RecentMovements';
 import { useBankAccounts } from '@/hooks/useBankAccounts';
 import { useRecentMovements } from '@/hooks/useMovements';
+import { useAuth } from '@/contexts/AuthContext';
 import { Wallet, TrendingUp, TrendingDown, ArrowLeftRight, Calendar } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 
@@ -16,6 +17,7 @@ const formatCurrency = (amount: number, currency: string) => {
 };
 
 export default function Dashboard() {
+  const { isAdmin } = useAuth();
   const { data: accounts = [], isLoading: accountsLoading } = useBankAccounts();
   const { data: recentMovements = [], isLoading: movementsLoading } = useRecentMovements(10);
 
@@ -71,7 +73,7 @@ export default function Dashboard() {
       hideSearch
     >
       {/* Quick Actions */}
-      <div className="grid gap-4 sm:grid-cols-3 mb-6">
+      <div className={`grid gap-4 mb-6 ${isAdmin ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
         <Link
           to="/movimientos"
           className="flex items-center gap-4 rounded-xl border border-border bg-card p-5 transition-all hover:shadow-md hover:border-primary/30 group"
@@ -98,18 +100,20 @@ export default function Dashboard() {
           </div>
         </Link>
         
-        <Link
-          to="/flujo-efectivo"
-          className="flex items-center gap-4 rounded-xl border border-border bg-card p-5 transition-all hover:shadow-md hover:border-success/30 group"
-        >
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-success/10 text-success group-hover:bg-success group-hover:text-success-foreground transition-colors">
-            <TrendingUp className="h-6 w-6" />
-          </div>
-          <div>
-            <p className="font-semibold text-foreground">Flujo de Efectivo</p>
-            <p className="text-sm text-muted-foreground">Ver proyecciones</p>
-          </div>
-        </Link>
+        {isAdmin && (
+          <Link
+            to="/flujo-efectivo"
+            className="flex items-center gap-4 rounded-xl border border-border bg-card p-5 transition-all hover:shadow-md hover:border-success/30 group"
+          >
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-success/10 text-success group-hover:bg-success group-hover:text-success-foreground transition-colors">
+              <TrendingUp className="h-6 w-6" />
+            </div>
+            <div>
+              <p className="font-semibold text-foreground">Flujo de Efectivo</p>
+              <p className="text-sm text-muted-foreground">Ver proyecciones</p>
+            </div>
+          </Link>
+        )}
       </div>
 
       {/* Stats Grid */}

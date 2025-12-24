@@ -8,7 +8,7 @@ export interface UserWithRole {
   full_name: string | null;
   created_at: string;
   role: 'admin' | 'user' | null;
-  is_blocked: boolean;
+  is_approved: boolean;
 }
 
 export function useUsers() {
@@ -41,7 +41,7 @@ export function useUsers() {
           full_name: profile.full_name,
           created_at: profile.created_at,
           role: userRole?.role as 'admin' | 'user' | null,
-          is_blocked: false, // We'll need to track this separately if needed
+          is_approved: (profile as any).is_approved ?? false,
         };
       });
 
@@ -82,6 +82,43 @@ export function useUsers() {
     },
   });
 
+  const approveUser = useMutation({
+    mutationFn: async (userId: string) => {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ is_approved: true } as any)
+        .eq('id', userId);
+      
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['users-management'] });
+      toast.success('Usuario aprobado correctamente');
+    },
+    onError: (error: any) => {
+      toast.error(error.message || 'Error al aprobar usuario');
+    },
+  });
+
+  const rejectUser = useMutation({
+    mutationFn: async (userId: string) => {
+      // Delete the user's profile (cascades to delete roles)
+      const { error } = await supabase
+        .from('profiles')
+        .delete()
+        .eq('id', userId);
+      
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['users-management'] });
+      toast.success('Solicitud de usuario rechazada');
+    },
+    onError: (error: any) => {
+      toast.error(error.message || 'Error al rechazar usuario');
+    },
+  });
+
   const deleteUser = useMutation({
     mutationFn: async (userId: string) => {
       // Delete from profiles (this should cascade due to FK)
@@ -105,6 +142,8 @@ export function useUsers() {
     users,
     isLoading,
     updateUserRole,
+    approveUser,
+    rejectUser,
     deleteUser,
   };
 }

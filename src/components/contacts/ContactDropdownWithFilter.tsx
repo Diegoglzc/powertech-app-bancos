@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -50,6 +50,10 @@ export function ContactDropdownWithFilter({
 }: ContactDropdownWithFilterProps) {
   const [open, setOpen] = useState(false);
   const [selectedRange, setSelectedRange] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const scrollIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const [canScrollUp, setCanScrollUp] = useState(false);
+  const [canScrollDown, setCanScrollDown] = useState(false);
 
   const selectedContact = useMemo(() => 
     contacts.find(c => c.id === value),
@@ -67,6 +71,41 @@ export function ContactDropdownWithFilter({
       return range.letters.includes(firstLetter);
     });
   }, [contacts, selectedRange]);
+
+  const updateScrollState = () => {
+    if (scrollRef.current) {
+      const { scrollTop, scrollHeight, clientHeight } = scrollRef.current;
+      setCanScrollUp(scrollTop > 0);
+      setCanScrollDown(scrollTop + clientHeight < scrollHeight - 1);
+    }
+  };
+
+  useEffect(() => {
+    if (open) {
+      setTimeout(updateScrollState, 100);
+    }
+  }, [open, filteredContacts]);
+
+  const startScrolling = (direction: 'up' | 'down') => {
+    if (scrollIntervalRef.current) return;
+    
+    const scroll = () => {
+      if (scrollRef.current) {
+        scrollRef.current.scrollTop += direction === 'down' ? 8 : -8;
+        updateScrollState();
+      }
+    };
+    
+    scroll();
+    scrollIntervalRef.current = setInterval(scroll, 30);
+  };
+
+  const stopScrolling = () => {
+    if (scrollIntervalRef.current) {
+      clearInterval(scrollIntervalRef.current);
+      scrollIntervalRef.current = null;
+    }
+  };
 
   const handleSelect = (contactId: string) => {
     onChange(contactId);
@@ -102,7 +141,7 @@ export function ContactDropdownWithFilter({
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-[300px] p-0 bg-popover border shadow-md z-50" align="start">
+      <PopoverContent className="w-[450px] p-0 bg-popover border shadow-md z-50" align="start">
         {/* Letter range filter buttons */}
         <div className="p-2 border-b bg-muted/50">
           <div className="flex flex-wrap gap-1">
@@ -110,7 +149,7 @@ export function ContactDropdownWithFilter({
               type="button"
               variant={selectedRange === null ? "default" : "outline"}
               size="sm"
-              className="h-7 text-xs"
+              className="h-7 text-xs px-3"
               onClick={() => setSelectedRange(null)}
             >
               Todos
@@ -121,13 +160,25 @@ export function ContactDropdownWithFilter({
                 type="button"
                 variant={selectedRange === range.label ? "default" : "outline"}
                 size="sm"
-                className="h-7 text-xs"
+                className="h-7 text-xs px-3"
                 onClick={() => handleRangeClick(range.label)}
               >
                 {range.label}
               </Button>
             ))}
           </div>
+        </div>
+
+        {/* Scroll up arrow */}
+        <div
+          className={cn(
+            "flex justify-center py-1 border-b cursor-pointer transition-colors",
+            canScrollUp ? "hover:bg-accent text-foreground" : "text-muted-foreground/30 cursor-default"
+          )}
+          onMouseEnter={() => canScrollUp && startScrolling('up')}
+          onMouseLeave={stopScrolling}
+        >
+          <ChevronUp className="h-4 w-4" />
         </div>
 
         {/* Add new option */}
@@ -149,7 +200,11 @@ export function ContactDropdownWithFilter({
         )}
 
         {/* Contacts list */}
-        <ScrollArea className="h-[250px]">
+        <div 
+          ref={scrollRef}
+          className="h-[250px] overflow-y-auto"
+          onScroll={updateScrollState}
+        >
           {filteredContacts.length === 0 ? (
             <div className="px-3 py-6 text-center text-sm text-muted-foreground">
               No se encontraron contactos
@@ -175,7 +230,19 @@ export function ContactDropdownWithFilter({
               ))}
             </div>
           )}
-        </ScrollArea>
+        </div>
+
+        {/* Scroll down arrow */}
+        <div
+          className={cn(
+            "flex justify-center py-1 border-t cursor-pointer transition-colors",
+            canScrollDown ? "hover:bg-accent text-foreground" : "text-muted-foreground/30 cursor-default"
+          )}
+          onMouseEnter={() => canScrollDown && startScrolling('down')}
+          onMouseLeave={stopScrolling}
+        >
+          <ChevronDown className="h-4 w-4" />
+        </div>
       </PopoverContent>
     </Popover>
   );

@@ -33,7 +33,6 @@ import { Textarea } from '@/components/ui/textarea';
 import { Skeleton } from '@/components/ui/skeleton';
 import { 
   Plus, 
-  Search, 
   Filter, 
   Download,
   ArrowDownLeft,
@@ -97,9 +96,10 @@ export default function Movements() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [filterType, setFilterType] = useState<string>('all');
   const [filterAccount, setFilterAccount] = useState<string>('all');
+  const [filterCategory, setFilterCategory] = useState<string>('all');
   const [filterStartDate, setFilterStartDate] = useState<string>('');
   const [filterEndDate, setFilterEndDate] = useState<string>('');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [filterContactId, setFilterContactId] = useState<string>('');
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [movementToDelete, setMovementToDelete] = useState<string | null>(null);
   
@@ -160,14 +160,13 @@ export default function Movements() {
   const activeAccounts = accounts.filter(a => a.is_active);
 
   const filteredMovements = movements.filter(m => {
-    if (searchQuery) {
-      const query = searchQuery.toLowerCase();
-      return (
-        m.description?.toLowerCase().includes(query) ||
-        m.category?.name?.toLowerCase().includes(query) ||
-        m.reference?.toLowerCase().includes(query) ||
-        m.contact?.name?.toLowerCase().includes(query)
-      );
+    // Filter by category
+    if (filterCategory !== 'all' && m.category_id !== filterCategory) {
+      return false;
+    }
+    // Filter by contact
+    if (filterContactId && m.contact_id !== filterContactId) {
+      return false;
     }
     return true;
   });
@@ -521,15 +520,14 @@ export default function Movements() {
     <MainLayout title="Movimientos Bancarios" subtitle="Registro y control de transacciones">
       {/* Toolbar */}
       <div className="flex flex-col gap-4 mb-6">
-        {/* Search and main filters */}
+        {/* Contact filter and main filters */}
         <div className="flex flex-col sm:flex-row gap-4">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              placeholder="Buscar por descripción, categoría, referencia..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-9 input-focus"
+          <div className="flex-1">
+            <ContactDropdownWithFilter
+              contacts={contacts.filter(c => c.is_active)}
+              value={filterContactId}
+              onChange={setFilterContactId}
+              placeholder="Filtrar por cliente/proveedor..."
             />
           </div>
           
@@ -555,6 +553,20 @@ export default function Movements() {
                 {activeAccounts.map(account => (
                   <SelectItem key={account.id} value={account.id}>
                     {account.account_alias}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select value={filterCategory} onValueChange={setFilterCategory}>
+              <SelectTrigger className="w-[180px]">
+                <SelectValue placeholder="Categoría" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todas las categorías</SelectItem>
+                {categories.filter(c => c.is_active).map(category => (
+                  <SelectItem key={category.id} value={category.id}>
+                    {category.name}
                   </SelectItem>
                 ))}
               </SelectContent>

@@ -57,6 +57,7 @@ import { useMovements } from '@/hooks/useMovements';
 import { useAuth } from '@/contexts/AuthContext';
 import { useExchangeRate } from '@/hooks/useExchangeRate';
 import { useCompanySettings } from '@/hooks/useCompanySettings';
+import { useNotifications } from '@/hooks/useNotifications';
 
 const DEFAULT_LOGO_PATH = '/lovable-uploads/e5453cd0-d0ec-4ff0-acaa-e9fb2a3de0e9.png';
 
@@ -73,10 +74,11 @@ interface PreparedReportData {
 }
 
 export default function Reports() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, user } = useAuth();
   const { data: accounts } = useBankAccounts();
   const { data: banks } = useBanks();
   const { settings: companySettings } = useCompanySettings();
+  const { createNotificationForAdmins } = useNotifications();
   
   const [dailyReportDate, setDailyReportDate] = useState(new Date().toISOString().split('T')[0]);
   const [dailyReportBank, setDailyReportBank] = useState('all');
@@ -271,6 +273,20 @@ export default function Reports() {
     try {
       const fileName = await generateDailyBankReport(dailyReportDate, preparedReportData.banksData, logoBase64);
       toast.success(`Reporte generado: ${fileName}`);
+      
+      // Notify admins about the report generation
+      const userEmail = user?.email?.split('@')[0] || 'Un usuario';
+      const formattedDate = new Date(dailyReportDate).toLocaleDateString('es-MX', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric'
+      });
+      
+      createNotificationForAdmins.mutate({
+        type: 'report_generated',
+        title: 'Reporte de Bancos Generado',
+        message: `${userEmail} generó el reporte diario de bancos del ${formattedDate}`,
+      });
     } catch (error) {
       console.error('Error generating report:', error);
       toast.error('Error al generar el reporte');

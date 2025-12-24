@@ -34,13 +34,13 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { 
   Plus, 
   Filter, 
-  Download,
   ArrowDownLeft,
   ArrowUpRight,
   ArrowLeftRight,
   Calendar,
   AlertCircle,
-  Trash2
+  Trash2,
+  X
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { format, parseISO } from 'date-fns';
@@ -558,17 +558,22 @@ export default function Movements() {
               </SelectContent>
             </Select>
 
-            <Select value={filterCategory} onValueChange={setFilterCategory}>
+            <Select 
+              value={filterCategory} 
+              onValueChange={setFilterCategory}
+            >
               <SelectTrigger className="w-[180px]">
                 <SelectValue placeholder="Categoría" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Todas las categorías</SelectItem>
-                {categories.filter(c => c.is_active).map(category => (
-                  <SelectItem key={category.id} value={category.id}>
-                    {category.name}
-                  </SelectItem>
-                ))}
+                {categories
+                  .filter(c => c.is_active && (filterType === 'all' || c.type === filterType))
+                  .map(category => (
+                    <SelectItem key={category.id} value={category.id}>
+                      {category.name}
+                    </SelectItem>
+                  ))}
               </SelectContent>
             </Select>
           </div>
@@ -594,26 +599,28 @@ export default function Movements() {
                 onChange={(e) => setFilterEndDate(e.target.value)}
                 className="w-[150px] input-focus"
               />
-              {(filterStartDate || filterEndDate) && (
-                <Button 
-                  variant="ghost" 
-                  size="sm"
-                  onClick={() => {
-                    setFilterStartDate('');
-                    setFilterEndDate('');
-                  }}
-                  className="text-muted-foreground hover:text-foreground"
-                >
-                  Limpiar fechas
-                </Button>
-              )}
             </div>
           </div>
           
           <div className="flex gap-2 ml-auto">
-            <Button variant="outline" size="icon" title="Exportar">
-              <Download className="h-4 w-4" />
-            </Button>
+            {(filterType !== 'all' || filterAccount !== 'all' || filterCategory !== 'all' || filterContactId || filterStartDate || filterEndDate) && (
+              <Button 
+                variant="ghost" 
+                size="sm"
+                onClick={() => {
+                  setFilterType('all');
+                  setFilterAccount('all');
+                  setFilterCategory('all');
+                  setFilterContactId('');
+                  setFilterStartDate('');
+                  setFilterEndDate('');
+                }}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <X className="h-4 w-4 mr-1" />
+                Limpiar filtros
+              </Button>
+            )}
 
           <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
             <DialogTrigger asChild>

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
-import { FileText, CheckCircle, Search, Download, AlertCircle, Plus } from 'lucide-react';
+import { FileText, CheckCircle, Search, Download, AlertCircle } from 'lucide-react';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -13,10 +13,10 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Separator } from '@/components/ui/separator';
 import { useUnidentifiedPayments, useUnidentifiedPaymentCategory, useMarkAsIdentified } from '@/hooks/useUnidentifiedPayments';
 import { useContacts, useCreateContact } from '@/hooks/useContacts';
 import { useCategories } from '@/hooks/useCategories';
+import { ContactDropdownWithFilter } from '@/components/contacts/ContactDropdownWithFilter';
 
 const UnidentifiedPayments = () => {
   const { data: category, isLoading: categoryLoading } = useUnidentifiedPaymentCategory();
@@ -294,34 +294,14 @@ const UnidentifiedPayments = () => {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="contact">Cliente (opcional)</Label>
-                <Select 
-                  value={selectedContact} 
-                  onValueChange={(value) => {
-                    if (value === '__new__') {
-                      setNewClientDialogOpen(true);
-                    } else {
-                      setSelectedContact(value);
-                    }
-                  }}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Seleccionar cliente..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__new__" className="text-primary font-medium">
-                      <span className="flex items-center gap-2">
-                        <Plus className="h-4 w-4" />
-                        Registrar nuevo cliente
-                      </span>
-                    </SelectItem>
-                    <Separator className="my-1" />
-                    {clientContacts.map((contact) => (
-                      <SelectItem key={contact.id} value={contact.id}>
-                        {contact.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <ContactDropdownWithFilter
+                  contacts={clientContacts}
+                  value={selectedContact}
+                  onChange={setSelectedContact}
+                  placeholder="Seleccionar cliente..."
+                  onAddNew={() => setNewClientDialogOpen(true)}
+                  addNewLabel="Registrar nuevo cliente"
+                />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="description">Nueva descripción (opcional)</Label>

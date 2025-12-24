@@ -40,7 +40,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Plus, Search, Edit, Trash2, Users, AlertTriangle, Loader2, Clock } from 'lucide-react';
+import { Plus, Search, Edit, Trash2, Users, AlertTriangle, Loader2, Clock, Filter, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   useAllCollaborators,
@@ -73,6 +73,9 @@ export default function Collaborators() {
   const [deactivateDialogOpen, setDeactivateDialogOpen] = useState(false);
   const [collaboratorToDeactivate, setCollaboratorToDeactivate] = useState<Collaborator | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [filterBranch, setFilterBranch] = useState('all');
+  const [filterPaymentScheme, setFilterPaymentScheme] = useState('all');
+  const [filterPermission, setFilterPermission] = useState('all');
 
   const { data: collaborators = [], isLoading } = useAllCollaborators();
   const { data: branches = [] } = useBranches();
@@ -93,10 +96,40 @@ export default function Collaborators() {
     uses_travel_expenses: false,
   });
 
-  const filteredCollaborators = collaborators.filter((c) =>
-    c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    c.branch.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const hasActiveFilters = filterBranch !== 'all' || filterPaymentScheme !== 'all' || filterPermission !== 'all' || searchQuery;
+
+  const clearAllFilters = () => {
+    setSearchQuery('');
+    setFilterBranch('all');
+    setFilterPaymentScheme('all');
+    setFilterPermission('all');
+  };
+
+  const filteredCollaborators = collaborators.filter((c) => {
+    // Filter by name search
+    if (searchQuery && !c.name.toLowerCase().includes(searchQuery.toLowerCase())) {
+      return false;
+    }
+    
+    // Filter by branch
+    if (filterBranch !== 'all' && c.branch !== filterBranch) {
+      return false;
+    }
+    
+    // Filter by payment scheme
+    if (filterPaymentScheme !== 'all' && c.payment_scheme !== filterPaymentScheme) {
+      return false;
+    }
+    
+    // Filter by permission
+    if (filterPermission !== 'all') {
+      if (filterPermission === 'petty_cash' && !c.manages_petty_cash) return false;
+      if (filterPermission === 'travel_expenses' && !c.uses_travel_expenses) return false;
+      if (filterPermission === 'none' && (c.manages_petty_cash || c.uses_travel_expenses)) return false;
+    }
+    
+    return true;
+  });
 
   const resetForm = () => {
     setFormData({
@@ -204,15 +237,71 @@ export default function Collaborators() {
   return (
     <MainLayout title="Colaboradores" subtitle="Gestión de colaboradores de la empresa">
       {/* Toolbar */}
-      <div className="flex flex-col sm:flex-row gap-4 mb-6">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Buscar por nombre o sucursal..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-9 input-focus"
-          />
+      <div className="flex flex-col gap-4 mb-6">
+        <div className="flex flex-col sm:flex-row gap-4">
+          <div className="relative flex-1 max-w-sm">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              placeholder="Buscar por nombre..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="pl-9 input-focus"
+            />
+          </div>
+          
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Filter className="h-4 w-4" />
+            <span>Filtros:</span>
+          </div>
+          
+          <Select value={filterBranch} onValueChange={setFilterBranch}>
+            <SelectTrigger className="w-[180px]">
+              <SelectValue placeholder="Sucursal" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todas las sucursales</SelectItem>
+              {branches.map(branch => (
+                <SelectItem key={branch.id} value={branch.name}>
+                  {branch.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          
+          <Select value={filterPaymentScheme} onValueChange={setFilterPaymentScheme}>
+            <SelectTrigger className="w-[180px]">
+              <SelectValue placeholder="Esquema de pago" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos los esquemas</SelectItem>
+              <SelectItem value="semanal">Semanal</SelectItem>
+              <SelectItem value="quincenal">Quincenal</SelectItem>
+            </SelectContent>
+          </Select>
+          
+          <Select value={filterPermission} onValueChange={setFilterPermission}>
+            <SelectTrigger className="w-[180px]">
+              <SelectValue placeholder="Permisos" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos los permisos</SelectItem>
+              <SelectItem value="petty_cash">Caja Chica</SelectItem>
+              <SelectItem value="travel_expenses">Viáticos</SelectItem>
+              <SelectItem value="none">Sin permisos</SelectItem>
+            </SelectContent>
+          </Select>
+          
+          {hasActiveFilters && (
+            <Button 
+              variant="ghost" 
+              size="sm"
+              onClick={clearAllFilters}
+              className="text-muted-foreground hover:text-foreground"
+            >
+              <X className="h-4 w-4 mr-1" />
+              Limpiar
+            </Button>
+          )}
         </div>
 
         <Dialog open={isDialogOpen} onOpenChange={(open) => {

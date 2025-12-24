@@ -88,10 +88,12 @@ export function Header({ title, subtitle, hideSearch }: HeaderProps) {
               <User className="h-4 w-4 mr-2" />
               Perfil
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => navigate('/configuracion')}>
-              <Settings className="h-4 w-4 mr-2" />
-              Configuración
-            </DropdownMenuItem>
+            {isAdmin && (
+              <DropdownMenuItem onClick={() => navigate('/configuracion')}>
+                <Settings className="h-4 w-4 mr-2" />
+                Configuración
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={handleSignOut} className="text-destructive">
               <LogOut className="h-4 w-4 mr-2" />

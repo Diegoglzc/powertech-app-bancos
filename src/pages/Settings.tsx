@@ -6,6 +6,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { Settings as SettingsIcon, AlertTriangle, Trash2, RefreshCw, Upload, Palette, Image } from 'lucide-react';
+import { UserManagement } from '@/components/settings/UserManagement';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -74,9 +75,9 @@ export default function Settings() {
   // Sync colors from settings
   useEffect(() => {
     if (settings) {
-      setPrimaryColor(settings.primary_color);
-      setSecondaryColor(settings.secondary_color);
-      setAccentColor(settings.accent_color);
+      setPrimaryColor(settings.primary_color || '#bfce4d');
+      setSecondaryColor(settings.secondary_color || '#1d363c');
+      setAccentColor(settings.accent_color || '#2a8a6e');
     }
   }, [settings]);
 
@@ -502,6 +503,9 @@ export default function Settings() {
             </div>
           </CardContent>
         </Card>
+
+        {/* User Management - Admin Only */}
+        {isAdmin && <UserManagement />}
 
         {/* Initial Balances Configuration */}
         {isAdmin && (

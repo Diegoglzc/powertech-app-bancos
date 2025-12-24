@@ -141,7 +141,7 @@ export function ContactDropdownWithFilter({
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-[450px] p-0 bg-popover border shadow-md z-50" align="start">
+      <PopoverContent className="w-[520px] p-0 bg-popover border shadow-md z-50" align="start">
         {/* Letter range filter buttons */}
         <div className="p-2 border-b bg-muted/50">
           <div className="flex flex-wrap gap-1">

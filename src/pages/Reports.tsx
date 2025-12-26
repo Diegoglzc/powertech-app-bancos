@@ -237,7 +237,12 @@ export default function Reports() {
       });
 
       // Check for negative balances BEFORE showing confirmation dialog
-      const accountsWithNegativeBalance = accountBalances.filter(a => a.currentBalance < 0);
+      // Credit accounts are allowed to have negative balances (they represent credit usage)
+      const accountsWithNegativeBalance = accountBalances.filter(a => {
+        const account = filteredAccounts.find(acc => acc.account_alias === a.accountAlias);
+        const isCreditAccount = account?.account_type === 'credit';
+        return a.currentBalance < 0 && !isCreditAccount;
+      });
       if (accountsWithNegativeBalance.length > 0) {
         const accountsList = accountsWithNegativeBalance
           .map(a => `• ${a.accountAlias} (${a.bankName}): ${formatCurrency(a.currentBalance, a.currency)}`)

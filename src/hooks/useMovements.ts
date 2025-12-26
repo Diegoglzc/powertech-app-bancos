@@ -120,10 +120,10 @@ export const useCreateMovement = () => {
 
   return useMutation({
     mutationFn: async (movement: Omit<BankMovementInsert, 'id' | 'created_at' | 'updated_at' | 'balance_after'>) => {
-      // Get current account balance
+      // Get current account balance and type
       const { data: account, error: accountError } = await supabase
         .from('bank_accounts')
-        .select('current_balance, account_alias')
+        .select('current_balance, account_alias, account_type, credit_limit')
         .eq('id', movement.account_id)
         .single();
 
@@ -131,6 +131,7 @@ export const useCreateMovement = () => {
 
       const currentBalance = Number(account.current_balance);
       const amount = Number(movement.amount);
+      const isCreditAccount = account.account_type === 'credit';
       
       // Calculate new balance
       let balanceAfter: number;
@@ -140,9 +141,18 @@ export const useCreateMovement = () => {
         balanceAfter = currentBalance - amount;
       }
 
-      // Validate balance won't go negative
-      if (balanceAfter < 0) {
+      // Validate balance won't go negative (except for credit accounts)
+      if (balanceAfter < 0 && !isCreditAccount) {
         throw new Error(`Saldo insuficiente en la cuenta "${account.account_alias}". Saldo actual: ${currentBalance.toLocaleString('es-MX', { minimumFractionDigits: 2 })}, Monto del movimiento: ${amount.toLocaleString('es-MX', { minimumFractionDigits: 2 })}`);
+      }
+
+      // For credit accounts, validate against credit limit
+      if (isCreditAccount && balanceAfter < 0) {
+        const creditLimit = Number(account.credit_limit || 0);
+        const usedCredit = Math.abs(balanceAfter);
+        if (usedCredit > creditLimit) {
+          throw new Error(`Excede el límite de crédito de la cuenta "${account.account_alias}". Límite: ${creditLimit.toLocaleString('es-MX', { minimumFractionDigits: 2 })}, Uso intentado: ${usedCredit.toLocaleString('es-MX', { minimumFractionDigits: 2 })}`);
+        }
       }
 
       // Insert movement
@@ -202,10 +212,10 @@ export const useCreateTransfer = () => {
       destinationDescription: string;
       reference?: string;
     }) => {
-      // Get source account balance
+      // Get source account balance and type
       const { data: sourceAccount, error: sourceError } = await supabase
         .from('bank_accounts')
-        .select('current_balance, account_alias')
+        .select('current_balance, account_alias, account_type, credit_limit')
         .eq('id', sourceAccountId)
         .single();
 
@@ -222,10 +232,20 @@ export const useCreateTransfer = () => {
 
       const sourceBalanceAfter = Number(sourceAccount.current_balance) - sourceAmount;
       const destBalanceAfter = Number(destAccount.current_balance) + destinationAmount;
+      const isSourceCreditAccount = sourceAccount.account_type === 'credit';
 
-      // Validate source balance won't go negative
-      if (sourceBalanceAfter < 0) {
+      // Validate source balance won't go negative (except for credit accounts)
+      if (sourceBalanceAfter < 0 && !isSourceCreditAccount) {
         throw new Error(`Saldo insuficiente en la cuenta "${sourceAccount.account_alias}". Saldo actual: ${Number(sourceAccount.current_balance).toLocaleString('es-MX', { minimumFractionDigits: 2 })}, Monto del traspaso: ${sourceAmount.toLocaleString('es-MX', { minimumFractionDigits: 2 })}`);
+      }
+
+      // For credit accounts, validate against credit limit
+      if (isSourceCreditAccount && sourceBalanceAfter < 0) {
+        const creditLimit = Number(sourceAccount.credit_limit || 0);
+        const usedCredit = Math.abs(sourceBalanceAfter);
+        if (usedCredit > creditLimit) {
+          throw new Error(`Excede el límite de crédito de la cuenta "${sourceAccount.account_alias}". Límite: ${creditLimit.toLocaleString('es-MX', { minimumFractionDigits: 2 })}, Uso intentado: ${usedCredit.toLocaleString('es-MX', { minimumFractionDigits: 2 })}`);
+        }
       }
 
       // Insert expense movement (source)
@@ -300,14 +320,16 @@ export const useDeleteMovement = () => {
 
       if (getError) throw getError;
 
-      // Get current account balance and alias
+      // Get current account balance, alias and type
       const { data: account, error: accountError } = await supabase
         .from('bank_accounts')
-        .select('current_balance, account_alias')
+        .select('current_balance, account_alias, account_type, credit_limit')
         .eq('id', movement.account_id)
         .single();
 
       if (accountError) throw accountError;
+
+      const isCreditAccount = account.account_type === 'credit';
 
       // Calculate new balance (reverse the movement)
       let newBalance: number;
@@ -317,9 +339,18 @@ export const useDeleteMovement = () => {
         newBalance = Number(account.current_balance) + Number(movement.amount);
       }
 
-      // Validate balance won't go negative when deleting an income
-      if (newBalance < 0) {
+      // Validate balance won't go negative when deleting an income (except for credit accounts)
+      if (newBalance < 0 && !isCreditAccount) {
         throw new Error(`No se puede eliminar este movimiento. La cuenta "${account.account_alias}" quedaría con saldo negativo.`);
+      }
+
+      // For credit accounts, validate against credit limit
+      if (isCreditAccount && newBalance < 0) {
+        const creditLimit = Number(account.credit_limit || 0);
+        const usedCredit = Math.abs(newBalance);
+        if (usedCredit > creditLimit) {
+          throw new Error(`No se puede eliminar este movimiento. Excedería el límite de crédito de la cuenta "${account.account_alias}".`);
+        }
       }
 
       // Delete movement

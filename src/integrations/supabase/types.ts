@@ -456,8 +456,9 @@ export type Database = {
       invoice_documents: {
         Row: {
           created_at: string
-          document_type: Database["public"]["Enums"]["invoice_document_type"]
+          document_type: string
           file_name: string
+          file_path: string | null
           file_size: number | null
           file_url: string
           id: string
@@ -467,8 +468,9 @@ export type Database = {
         }
         Insert: {
           created_at?: string
-          document_type: Database["public"]["Enums"]["invoice_document_type"]
+          document_type: string
           file_name: string
+          file_path?: string | null
           file_size?: number | null
           file_url: string
           id?: string
@@ -478,8 +480,9 @@ export type Database = {
         }
         Update: {
           created_at?: string
-          document_type?: Database["public"]["Enums"]["invoice_document_type"]
+          document_type?: string
           file_name?: string
+          file_path?: string | null
           file_size?: number | null
           file_url?: string
           id?: string
@@ -499,57 +502,95 @@ export type Database = {
       }
       invoices: {
         Row: {
+          amount: number
+          branch_id: string | null
+          collaborator_id: string | null
+          collection_date: string | null
           contact_id: string
+          counterreceipt_complete: boolean
           created_at: string
+          created_by: string | null
           currency: Database["public"]["Enums"]["currency_type"]
+          documentation_complete: boolean
           due_date: string
           id: string
           invoice_number: string
           issue_date: string
           notes: string | null
           paid_amount: number
+          payment_status: string
+          portal_complete: boolean
+          purchase_order: string | null
+          review_complete: boolean
           status: Database["public"]["Enums"]["invoice_status"]
-          subtotal: number
-          tax_amount: number
-          total_amount: number
           updated_at: string
           uuid_sat: string | null
         }
         Insert: {
+          amount?: number
+          branch_id?: string | null
+          collaborator_id?: string | null
+          collection_date?: string | null
           contact_id: string
+          counterreceipt_complete?: boolean
           created_at?: string
+          created_by?: string | null
           currency?: Database["public"]["Enums"]["currency_type"]
+          documentation_complete?: boolean
           due_date: string
           id?: string
           invoice_number: string
           issue_date: string
           notes?: string | null
           paid_amount?: number
+          payment_status?: string
+          portal_complete?: boolean
+          purchase_order?: string | null
+          review_complete?: boolean
           status?: Database["public"]["Enums"]["invoice_status"]
-          subtotal?: number
-          tax_amount?: number
-          total_amount?: number
           updated_at?: string
           uuid_sat?: string | null
         }
         Update: {
+          amount?: number
+          branch_id?: string | null
+          collaborator_id?: string | null
+          collection_date?: string | null
           contact_id?: string
+          counterreceipt_complete?: boolean
           created_at?: string
+          created_by?: string | null
           currency?: Database["public"]["Enums"]["currency_type"]
+          documentation_complete?: boolean
           due_date?: string
           id?: string
           invoice_number?: string
           issue_date?: string
           notes?: string | null
           paid_amount?: number
+          payment_status?: string
+          portal_complete?: boolean
+          purchase_order?: string | null
+          review_complete?: boolean
           status?: Database["public"]["Enums"]["invoice_status"]
-          subtotal?: number
-          tax_amount?: number
-          total_amount?: number
           updated_at?: string
           uuid_sat?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "invoices_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoices_collaborator_id_fkey"
+            columns: ["collaborator_id"]
+            isOneToOne: false
+            referencedRelation: "collaborators"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "invoices_contact_id_fkey"
             columns: ["contact_id"]

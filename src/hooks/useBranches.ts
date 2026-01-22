@@ -158,7 +158,7 @@ export function useDeleteBranch() {
       const { data: collaborators } = await supabase
         .from('collaborators')
         .select('id')
-        .eq('branch', id)
+        .eq('branch_id', id)
         .limit(1);
 
       if (collaborators && collaborators.length > 0) {

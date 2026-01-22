@@ -9,6 +9,7 @@ import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { PageLoader } from "@/components/layout/PageLoader";
 
 // Lazy load pages for better performance
+const AppSelector = lazy(() => import("./pages/AppSelector"));
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Movements = lazy(() => import("./pages/Movements"));
 const Banks = lazy(() => import("./pages/Banks"));
@@ -24,6 +25,9 @@ const NotFound = lazy(() => import("./pages/NotFound"));
 const Profile = lazy(() => import("./pages/Profile"));
 const Settings = lazy(() => import("./pages/Settings"));
 
+// Cobranza pages
+const CobranzaDashboard = lazy(() => import("./pages/cobranza/CobranzaDashboard"));
+
 const queryClient = new QueryClient();
 
 const App = () => (
@@ -36,7 +40,28 @@ const App = () => (
           <Suspense fallback={<PageLoader />}>
             <Routes>
               <Route path="/auth" element={<Auth />} />
-              <Route path="/" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+              
+              {/* App Selector - Main entry point after login */}
+              <Route path="/" element={<ProtectedRoute><AppSelector /></ProtectedRoute>} />
+              
+              {/* Banking System Routes */}
+              <Route path="/bancos/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+              <Route path="/bancos/movimientos" element={<ProtectedRoute><Movements /></ProtectedRoute>} />
+              <Route path="/bancos/cuentas" element={<ProtectedRoute><Banks /></ProtectedRoute>} />
+              <Route path="/bancos/categorias" element={<ProtectedRoute><Categories /></ProtectedRoute>} />
+              <Route path="/bancos/contactos" element={<ProtectedRoute><Contacts /></ProtectedRoute>} />
+              <Route path="/bancos/cargos-recurrentes" element={<ProtectedRoute><RecurringCharges /></ProtectedRoute>} />
+              <Route path="/bancos/pagos-no-identificados" element={<ProtectedRoute><UnidentifiedPayments /></ProtectedRoute>} />
+              <Route path="/bancos/colaboradores" element={<ProtectedRoute><Collaborators /></ProtectedRoute>} />
+              <Route path="/bancos/flujo-efectivo" element={<ProtectedRoute requireAdmin><CashFlow /></ProtectedRoute>} />
+              <Route path="/bancos/reportes" element={<ProtectedRoute><Reports /></ProtectedRoute>} />
+              <Route path="/bancos/perfil" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
+              <Route path="/bancos/configuracion" element={<ProtectedRoute requireAdmin><Settings /></ProtectedRoute>} />
+              
+              {/* Cobranza System Routes */}
+              <Route path="/cobranza/dashboard" element={<ProtectedRoute><CobranzaDashboard /></ProtectedRoute>} />
+              
+              {/* Legacy routes - redirect to new structure */}
               <Route path="/movimientos" element={<ProtectedRoute><Movements /></ProtectedRoute>} />
               <Route path="/bancos" element={<ProtectedRoute><Banks /></ProtectedRoute>} />
               <Route path="/categorias" element={<ProtectedRoute><Categories /></ProtectedRoute>} />
@@ -48,6 +73,7 @@ const App = () => (
               <Route path="/reportes" element={<ProtectedRoute><Reports /></ProtectedRoute>} />
               <Route path="/perfil" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
               <Route path="/configuracion" element={<ProtectedRoute requireAdmin><Settings /></ProtectedRoute>} />
+              
               <Route path="*" element={<NotFound />} />
             </Routes>
           </Suspense>

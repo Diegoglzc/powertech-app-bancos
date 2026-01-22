@@ -91,7 +91,7 @@ export function useInvoices(filters?: {
         .select(`
           *,
           contact:contacts(id, name, business_name, type, rfc),
-          collaborator:collaborators(id, name),
+          collaborator:collaborators!invoices_collaborator_id_fkey(id, name),
           branch:branches(id, name)
         `)
         .order('due_date', { ascending: true });
@@ -129,7 +129,7 @@ export function useInvoice(id: string | null) {
         .select(`
           *,
           contact:contacts(id, name, business_name, type, rfc),
-          collaborator:collaborators(id, name),
+          collaborator:collaborators!invoices_collaborator_id_fkey(id, name),
           branch:branches(id, name)
         `)
         .eq('id', id)
@@ -175,7 +175,7 @@ export function useCreateInvoice() {
         .select(`
           *,
           contact:contacts(id, name, business_name, type, rfc),
-          collaborator:collaborators(id, name),
+          collaborator:collaborators!invoices_collaborator_id_fkey(id, name),
           branch:branches(id, name)
         `)
         .single();
@@ -239,7 +239,7 @@ export function useUpdateInvoice() {
         .select(`
           *,
           contact:contacts(id, name, business_name, type, rfc),
-          collaborator:collaborators(id, name),
+          collaborator:collaborators!invoices_collaborator_id_fkey(id, name),
           branch:branches(id, name)
         `)
         .single();

@@ -100,6 +100,7 @@ export default function Collaborators() {
     payment_scheme: 'quincenal' as 'semanal' | 'quincenal',
     manages_petty_cash: false,
     uses_travel_expenses: false,
+    is_seller: false,
   });
 
   const hasActiveFilters = filterBranch !== 'all' || filterPaymentScheme !== 'all' || filterPermission !== 'all' || searchQuery;
@@ -144,6 +145,7 @@ export default function Collaborators() {
       payment_scheme: 'quincenal',
       manages_petty_cash: false,
       uses_travel_expenses: false,
+      is_seller: false,
     });
     setEditingCollaborator(null);
   };
@@ -157,6 +159,7 @@ export default function Collaborators() {
         payment_scheme: collaborator.payment_scheme as 'semanal' | 'quincenal',
         manages_petty_cash: collaborator.manages_petty_cash,
         uses_travel_expenses: collaborator.uses_travel_expenses,
+        is_seller: collaborator.is_seller,
       });
     } else {
       resetForm();
@@ -564,6 +567,19 @@ export default function Collaborators() {
                       Utiliza viáticos
                     </Label>
                   </div>
+
+                  <div className="flex items-center space-x-2">
+                    <Checkbox
+                      id="is_seller"
+                      checked={formData.is_seller}
+                      onCheckedChange={(checked) =>
+                        setFormData({ ...formData, is_seller: checked === true })
+                      }
+                    />
+                    <Label htmlFor="is_seller" className="cursor-pointer">
+                      Es vendedor
+                    </Label>
+                  </div>
                 </div>
               </div>
               <DialogFooter>
@@ -648,6 +664,9 @@ export default function Collaborators() {
                       )}
                       {collaborator.uses_travel_expenses && (
                         <Badge variant="outline" className="text-xs">Viáticos</Badge>
+                      )}
+                      {collaborator.is_seller && (
+                        <Badge variant="outline" className="text-xs bg-accent/10 text-accent border-accent/30">Vendedor</Badge>
                       )}
                     </div>
                   </TableCell>

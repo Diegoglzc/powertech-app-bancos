@@ -304,6 +304,104 @@ export type Database = {
           },
         ]
       }
+      client_contacts: {
+        Row: {
+          client_id: string
+          created_at: string
+          department: string | null
+          email: string | null
+          id: string
+          is_active: boolean
+          is_primary: boolean
+          name: string
+          phone: string | null
+          plant: string | null
+          position: string | null
+          updated_at: string
+        }
+        Insert: {
+          client_id: string
+          created_at?: string
+          department?: string | null
+          email?: string | null
+          id?: string
+          is_active?: boolean
+          is_primary?: boolean
+          name: string
+          phone?: string | null
+          plant?: string | null
+          position?: string | null
+          updated_at?: string
+        }
+        Update: {
+          client_id?: string
+          created_at?: string
+          department?: string | null
+          email?: string | null
+          id?: string
+          is_active?: boolean
+          is_primary?: boolean
+          name?: string
+          phone?: string | null
+          plant?: string | null
+          position?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "client_contacts_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      clients: {
+        Row: {
+          branch: string | null
+          created_at: string
+          email: string | null
+          id: string
+          is_active: boolean
+          name: string
+          phone: string | null
+          requires_counterreceipt: boolean
+          requires_portal_entry: boolean
+          requires_review: boolean
+          rfc: string | null
+          updated_at: string
+        }
+        Insert: {
+          branch?: string | null
+          created_at?: string
+          email?: string | null
+          id?: string
+          is_active?: boolean
+          name: string
+          phone?: string | null
+          requires_counterreceipt?: boolean
+          requires_portal_entry?: boolean
+          requires_review?: boolean
+          rfc?: string | null
+          updated_at?: string
+        }
+        Update: {
+          branch?: string | null
+          created_at?: string
+          email?: string | null
+          id?: string
+          is_active?: boolean
+          name?: string
+          phone?: string | null
+          requires_counterreceipt?: boolean
+          requires_portal_entry?: boolean
+          requires_review?: boolean
+          rfc?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       collaborators: {
         Row: {
           branch_id: string
@@ -311,6 +409,7 @@ export type Database = {
           deactivated_at: string | null
           id: string
           is_active: boolean
+          is_seller: boolean
           manages_petty_cash: boolean
           name: string
           payment_scheme: string
@@ -323,6 +422,7 @@ export type Database = {
           deactivated_at?: string | null
           id?: string
           is_active?: boolean
+          is_seller?: boolean
           manages_petty_cash?: boolean
           name: string
           payment_scheme?: string
@@ -335,6 +435,7 @@ export type Database = {
           deactivated_at?: string | null
           id?: string
           is_active?: boolean
+          is_seller?: boolean
           manages_petty_cash?: boolean
           name?: string
           payment_scheme?: string
@@ -504,6 +605,7 @@ export type Database = {
         Row: {
           amount: number
           branch_id: string | null
+          client_id: string | null
           collaborator_id: string | null
           collection_date: string | null
           contact_id: string
@@ -522,6 +624,7 @@ export type Database = {
           portal_complete: boolean
           purchase_order: string | null
           review_complete: boolean
+          seller_id: string | null
           status: Database["public"]["Enums"]["invoice_status"]
           updated_at: string
           uuid_sat: string | null
@@ -529,6 +632,7 @@ export type Database = {
         Insert: {
           amount?: number
           branch_id?: string | null
+          client_id?: string | null
           collaborator_id?: string | null
           collection_date?: string | null
           contact_id: string
@@ -547,6 +651,7 @@ export type Database = {
           portal_complete?: boolean
           purchase_order?: string | null
           review_complete?: boolean
+          seller_id?: string | null
           status?: Database["public"]["Enums"]["invoice_status"]
           updated_at?: string
           uuid_sat?: string | null
@@ -554,6 +659,7 @@ export type Database = {
         Update: {
           amount?: number
           branch_id?: string | null
+          client_id?: string | null
           collaborator_id?: string | null
           collection_date?: string | null
           contact_id?: string
@@ -572,6 +678,7 @@ export type Database = {
           portal_complete?: boolean
           purchase_order?: string | null
           review_complete?: boolean
+          seller_id?: string | null
           status?: Database["public"]["Enums"]["invoice_status"]
           updated_at?: string
           uuid_sat?: string | null
@@ -582,6 +689,13 @@ export type Database = {
             columns: ["branch_id"]
             isOneToOne: false
             referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoices_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
             referencedColumns: ["id"]
           },
           {
@@ -596,6 +710,13 @@ export type Database = {
             columns: ["contact_id"]
             isOneToOne: false
             referencedRelation: "contacts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoices_seller_id_fkey"
+            columns: ["seller_id"]
+            isOneToOne: false
+            referencedRelation: "collaborators"
             referencedColumns: ["id"]
           },
         ]

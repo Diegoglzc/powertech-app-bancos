@@ -90,7 +90,7 @@ export function useInvoices(filters?: {
       let query = invoicesTable()
         .select(`
           *,
-          contact:contacts(id, name, business_name, type, rfc),
+          contact:contacts(id, name, type, rfc),
           collaborator:collaborators!invoices_collaborator_id_fkey(id, name),
           branch:branches(id, name)
         `)
@@ -128,7 +128,7 @@ export function useInvoice(id: string | null) {
       const { data, error } = await invoicesTable()
         .select(`
           *,
-          contact:contacts(id, name, business_name, type, rfc),
+          contact:contacts(id, name, type, rfc),
           collaborator:collaborators!invoices_collaborator_id_fkey(id, name),
           branch:branches(id, name)
         `)
@@ -174,7 +174,7 @@ export function useCreateInvoice() {
         })
         .select(`
           *,
-          contact:contacts(id, name, business_name, type, rfc),
+          contact:contacts(id, name, type, rfc),
           collaborator:collaborators!invoices_collaborator_id_fkey(id, name),
           branch:branches(id, name)
         `)
@@ -238,7 +238,7 @@ export function useUpdateInvoice() {
         .eq('id', data.id)
         .select(`
           *,
-          contact:contacts(id, name, business_name, type, rfc),
+          contact:contacts(id, name, type, rfc),
           collaborator:collaborators!invoices_collaborator_id_fkey(id, name),
           branch:branches(id, name)
         `)

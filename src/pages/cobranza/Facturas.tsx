@@ -28,9 +28,16 @@ import { es } from "date-fns/locale";
 import { Plus, Search, FileText, X, Filter } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { InvoiceForm } from "@/components/cobranza/InvoiceForm";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
 const Facturas = () => {
-  const { data: invoices = [], isLoading } = useInvoices();
+  const {
+    data: invoices = [],
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useInvoices();
   const { data: branches = [] } = useBranches();
   const { vendedores } = useVendedores();
   
@@ -96,6 +103,38 @@ const Facturas = () => {
                 <Skeleton key={i} className="h-12 w-full" />
               ))}
             </div>
+          </CardContent>
+        </Card>
+      </CobranzaLayout>
+    );
+  }
+
+  if (isError) {
+    const message =
+      (error as any)?.message ||
+      "No se pudieron cargar las facturas. Intenta nuevamente.";
+
+    return (
+      <CobranzaLayout title="Facturas" subtitle="Gestión de facturas de cobranza">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <FileText className="h-5 w-5" />
+              Facturas
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Alert variant="destructive">
+              <AlertTitle>Error al cargar</AlertTitle>
+              <AlertDescription className="mt-2 flex flex-col gap-3">
+                <span className="break-words">{message}</span>
+                <div>
+                  <Button variant="outline" onClick={() => refetch()}>
+                    Reintentar
+                  </Button>
+                </div>
+              </AlertDescription>
+            </Alert>
           </CardContent>
         </Card>
       </CobranzaLayout>
@@ -236,7 +275,7 @@ const Facturas = () => {
         </CardContent>
       </Card>
 
-      <InvoiceForm open={isFormOpen} onOpenChange={setIsFormOpen} />
+      {isFormOpen && <InvoiceForm open={isFormOpen} onOpenChange={setIsFormOpen} />}
     </CobranzaLayout>
   );
 };

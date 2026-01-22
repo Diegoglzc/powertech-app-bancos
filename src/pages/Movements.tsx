@@ -347,7 +347,7 @@ export default function Movements() {
     
     if (isPettyCashCategory) {
       // Caja chica: "[Tipo Movimiento] - [Sucursal] - [Colaborador]"
-      return `${selectedCategory.name} - ${selectedCollaborator.branch} - ${selectedCollaborator.name}`;
+      return `${selectedCategory.name} - ${selectedCollaborator.branches?.name || ''} - ${selectedCollaborator.name}`;
     } else if (isTravelExpenseCategory && travelExpenseConcept) {
       // Viáticos: "[Tipo Movimiento] - [Colaborador] - [Concepto]"
       return `${selectedCategory.name} - ${selectedCollaborator.name} - ${travelExpenseConcept}`;
@@ -910,7 +910,7 @@ export default function Movements() {
                             ) : (
                               displayCollaborators.map(collab => (
                                 <SelectItem key={collab.id} value={collab.id}>
-                                  {collab.name} ({collab.branch})
+                                  {collab.name} ({collab.branches?.name || '-'})
                                 </SelectItem>
                               ))
                             )}

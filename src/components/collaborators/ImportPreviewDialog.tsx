@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
   DialogContent,
@@ -33,10 +32,12 @@ import { Loader2, AlertTriangle, Check, X, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useQueryClient } from '@tanstack/react-query';
+import { useBranches } from '@/hooks/useBranches';
 
 export interface ImportCollaborator {
   name: string;
-  branch: string;
+  branch_name: string; // Name for display/matching
+  branch_id?: string; // Will be resolved during import
   payment_scheme: 'semanal' | 'quincenal';
   manages_petty_cash: boolean;
   uses_travel_expenses: boolean;
@@ -68,6 +69,7 @@ export function ImportPreviewDialog({
   const [branchDecisions, setBranchDecisions] = useState<Record<string, boolean>>({});
   const [currentBranchIndex, setCurrentBranchIndex] = useState(0);
   const queryClient = useQueryClient();
+  const { data: existingBranchesData = [] } = useBranches();
 
   if (!previewData) return null;
 
@@ -101,18 +103,30 @@ export function ImportPreviewDialog({
     setIsImporting(true);
 
     try {
+      // Create new branches that user approved and collect their IDs
+      const branchNameToId: Record<string, string> = {};
+      
+      // Map existing branches
+      existingBranchesData.forEach(b => {
+        branchNameToId[b.name.toUpperCase()] = b.id;
+      });
+
       // Create new branches that user approved
       const branchesToCreate = Object.entries(decisions)
         .filter(([_, create]) => create)
         .map(([branch]) => branch);
 
       for (const branchName of branchesToCreate) {
-        const { error } = await supabase
+        const { data: newBranch, error } = await supabase
           .from('branches')
-          .insert({ name: branchName.toUpperCase() });
+          .insert({ name: branchName.toUpperCase() })
+          .select()
+          .single();
         
         if (error && !error.message.includes('duplicate')) {
           console.error('Error creating branch:', error);
+        } else if (newBranch) {
+          branchNameToId[branchName.toUpperCase()] = newBranch.id;
         }
       }
 
@@ -121,9 +135,16 @@ export function ImportPreviewDialog({
         .filter(([_, create]) => !create)
         .map(([branch]) => branch.toUpperCase());
 
-      const collaboratorsToInsert = validCollaborators.filter(
-        (c) => !skippedBranches.includes(c.branch.toUpperCase())
-      );
+      const collaboratorsToInsert = validCollaborators
+        .filter((c) => !skippedBranches.includes(c.branch_name.toUpperCase()))
+        .map((c) => ({
+          name: c.name,
+          branch_id: branchNameToId[c.branch_name.toUpperCase()],
+          payment_scheme: c.payment_scheme,
+          manages_petty_cash: c.manages_petty_cash,
+          uses_travel_expenses: c.uses_travel_expenses,
+        }))
+        .filter((c) => c.branch_id); // Only include collaborators with valid branch_id
 
       if (collaboratorsToInsert.length === 0) {
         toast.warning('No hay colaboradores para importar después de aplicar las decisiones');
@@ -131,10 +152,10 @@ export function ImportPreviewDialog({
         return;
       }
 
-      // Insert collaborators (already in uppercase)
+      // Insert collaborators
       const { error } = await supabase
         .from('collaborators')
-        .insert(collaboratorsToInsert);
+        .insert(collaboratorsToInsert as any);
 
       if (error) throw error;
 
@@ -249,8 +270,8 @@ export function ImportPreviewDialog({
                       <TableCell className="font-medium">{c.name}</TableCell>
                       <TableCell>
                         <div className="flex items-center gap-1">
-                          {c.branch}
-                          {newBranches.includes(c.branch) && (
+                          {c.branch_name}
+                          {newBranches.includes(c.branch_name) && (
                             <Badge variant="secondary" className="text-xs">Nueva</Badge>
                           )}
                         </div>

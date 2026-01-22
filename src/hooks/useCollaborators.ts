@@ -9,6 +9,7 @@ export interface Collaborator {
   payment_scheme: string;
   manages_petty_cash: boolean;
   uses_travel_expenses: boolean;
+  is_seller: boolean;
   is_active: boolean;
   deactivated_at: string | null;
   created_at: string;
@@ -26,6 +27,7 @@ export interface CreateCollaboratorData {
   payment_scheme: 'semanal' | 'quincenal';
   manages_petty_cash: boolean;
   uses_travel_expenses: boolean;
+  is_seller: boolean;
 }
 
 export interface UpdateCollaboratorData extends CreateCollaboratorData {
@@ -95,6 +97,7 @@ export function useCreateCollaborator() {
           payment_scheme: data.payment_scheme,
           manages_petty_cash: data.manages_petty_cash,
           uses_travel_expenses: data.uses_travel_expenses,
+          is_seller: data.is_seller,
         } as any)
         .select('*, branches(id, name)')
         .single();
@@ -137,6 +140,7 @@ export function useUpdateCollaborator() {
           payment_scheme: data.payment_scheme,
           manages_petty_cash: data.manages_petty_cash,
           uses_travel_expenses: data.uses_travel_expenses,
+          is_seller: data.is_seller,
         } as any)
         .eq('id', data.id)
         .select('*, branches(id, name)')

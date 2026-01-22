@@ -81,7 +81,7 @@ export function PayrollBreakdownPanel({
       filtered = filtered.filter(c => c.payment_scheme === paymentSchemeFilter);
     }
     if (branchFilter) {
-      filtered = filtered.filter(c => c.branch === branchFilter);
+      filtered = filtered.filter(c => c.branch_id === branchFilter);
     }
     return filtered;
   }, [allCollaborators, paymentSchemeFilter, branchFilter]);
@@ -239,14 +239,14 @@ export function PayrollBreakdownPanel({
                       <SelectContent>
                         {currentCollaborator && (
                           <SelectItem key={currentCollaborator.id} value={currentCollaborator.id}>
-                            {currentCollaborator.name} ({currentCollaborator.branch})
+                            {currentCollaborator.name} ({currentCollaborator.branches?.name || '-'})
                           </SelectItem>
                         )}
                         {availableCollaborators
                           .filter(c => c.id !== item.collaboratorId)
                           .map(collab => (
                             <SelectItem key={collab.id} value={collab.id}>
-                              {collab.name} ({collab.branch})
+                              {collab.name} ({collab.branches?.name || '-'})
                             </SelectItem>
                           ))}
                         {availableCollaborators.length === 0 && !currentCollaborator && (

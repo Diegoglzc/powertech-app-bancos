@@ -306,7 +306,7 @@ export type Database = {
       }
       collaborators: {
         Row: {
-          branch: string
+          branch_id: string
           created_at: string
           deactivated_at: string | null
           id: string
@@ -318,7 +318,7 @@ export type Database = {
           uses_travel_expenses: boolean
         }
         Insert: {
-          branch: string
+          branch_id: string
           created_at?: string
           deactivated_at?: string | null
           id?: string
@@ -330,7 +330,7 @@ export type Database = {
           uses_travel_expenses?: boolean
         }
         Update: {
-          branch?: string
+          branch_id?: string
           created_at?: string
           deactivated_at?: string | null
           id?: string
@@ -341,7 +341,15 @@ export type Database = {
           updated_at?: string
           uses_travel_expenses?: boolean
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "collaborators_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       company_settings: {
         Row: {
@@ -382,6 +390,9 @@ export type Database = {
           is_active: boolean
           name: string
           phone: string | null
+          requires_counterreceipt: boolean
+          requires_portal_entry: boolean
+          requires_review: boolean
           rfc: string | null
           type: string
           updated_at: string
@@ -394,6 +405,9 @@ export type Database = {
           is_active?: boolean
           name: string
           phone?: string | null
+          requires_counterreceipt?: boolean
+          requires_portal_entry?: boolean
+          requires_review?: boolean
           rfc?: string | null
           type: string
           updated_at?: string
@@ -406,6 +420,9 @@ export type Database = {
           is_active?: boolean
           name?: string
           phone?: string | null
+          requires_counterreceipt?: boolean
+          requires_portal_entry?: boolean
+          requires_review?: boolean
           rfc?: string | null
           type?: string
           updated_at?: string
@@ -435,6 +452,112 @@ export type Database = {
           usd_to_mxn?: number
         }
         Relationships: []
+      }
+      invoice_documents: {
+        Row: {
+          created_at: string
+          document_type: Database["public"]["Enums"]["invoice_document_type"]
+          file_name: string
+          file_size: number | null
+          file_url: string
+          id: string
+          invoice_id: string
+          updated_at: string
+          uploaded_by: string | null
+        }
+        Insert: {
+          created_at?: string
+          document_type: Database["public"]["Enums"]["invoice_document_type"]
+          file_name: string
+          file_size?: number | null
+          file_url: string
+          id?: string
+          invoice_id: string
+          updated_at?: string
+          uploaded_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          document_type?: Database["public"]["Enums"]["invoice_document_type"]
+          file_name?: string
+          file_size?: number | null
+          file_url?: string
+          id?: string
+          invoice_id?: string
+          updated_at?: string
+          uploaded_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invoice_documents_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "invoices"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      invoices: {
+        Row: {
+          contact_id: string
+          created_at: string
+          currency: Database["public"]["Enums"]["currency_type"]
+          due_date: string
+          id: string
+          invoice_number: string
+          issue_date: string
+          notes: string | null
+          paid_amount: number
+          status: Database["public"]["Enums"]["invoice_status"]
+          subtotal: number
+          tax_amount: number
+          total_amount: number
+          updated_at: string
+          uuid_sat: string | null
+        }
+        Insert: {
+          contact_id: string
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency_type"]
+          due_date: string
+          id?: string
+          invoice_number: string
+          issue_date: string
+          notes?: string | null
+          paid_amount?: number
+          status?: Database["public"]["Enums"]["invoice_status"]
+          subtotal?: number
+          tax_amount?: number
+          total_amount?: number
+          updated_at?: string
+          uuid_sat?: string | null
+        }
+        Update: {
+          contact_id?: string
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency_type"]
+          due_date?: string
+          id?: string
+          invoice_number?: string
+          issue_date?: string
+          notes?: string | null
+          paid_amount?: number
+          status?: Database["public"]["Enums"]["invoice_status"]
+          subtotal?: number
+          tax_amount?: number
+          total_amount?: number
+          updated_at?: string
+          uuid_sat?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invoices_contact_id_fkey"
+            columns: ["contact_id"]
+            isOneToOne: false
+            referencedRelation: "contacts"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       movement_categories: {
         Row: {
@@ -718,6 +841,15 @@ export type Database = {
       account_type: "checking" | "savings" | "credit" | "investment"
       app_role: "admin" | "user"
       currency_type: "MXN" | "USD" | "EUR"
+      invoice_document_type:
+        | "xml"
+        | "pdf"
+        | "payment_proof"
+        | "credit_note"
+        | "contract"
+        | "purchase_order"
+        | "other"
+      invoice_status: "pending" | "partial" | "paid" | "cancelled"
       movement_type: "income" | "expense" | "transfer"
     }
     CompositeTypes: {
@@ -849,6 +981,16 @@ export const Constants = {
       account_type: ["checking", "savings", "credit", "investment"],
       app_role: ["admin", "user"],
       currency_type: ["MXN", "USD", "EUR"],
+      invoice_document_type: [
+        "xml",
+        "pdf",
+        "payment_proof",
+        "credit_note",
+        "contract",
+        "purchase_order",
+        "other",
+      ],
+      invoice_status: ["pending", "partial", "paid", "cancelled"],
       movement_type: ["income", "expense", "transfer"],
     },
   },

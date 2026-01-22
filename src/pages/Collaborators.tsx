@@ -96,7 +96,7 @@ export default function Collaborators() {
 
   const [formData, setFormData] = useState({
     name: '',
-    branch: '',
+    branch_id: '',
     payment_scheme: 'quincenal' as 'semanal' | 'quincenal',
     manages_petty_cash: false,
     uses_travel_expenses: false,
@@ -117,8 +117,8 @@ export default function Collaborators() {
       return false;
     }
     
-    // Filter by branch
-    if (filterBranch !== 'all' && c.branch !== filterBranch) {
+    // Filter by branch (using branch_id now)
+    if (filterBranch !== 'all' && c.branch_id !== filterBranch) {
       return false;
     }
     
@@ -140,7 +140,7 @@ export default function Collaborators() {
   const resetForm = () => {
     setFormData({
       name: '',
-      branch: '',
+      branch_id: '',
       payment_scheme: 'quincenal',
       manages_petty_cash: false,
       uses_travel_expenses: false,
@@ -153,7 +153,7 @@ export default function Collaborators() {
       setEditingCollaborator(collaborator);
       setFormData({
         name: collaborator.name,
-        branch: collaborator.branch,
+        branch_id: collaborator.branch_id,
         payment_scheme: collaborator.payment_scheme as 'semanal' | 'quincenal',
         manages_petty_cash: collaborator.manages_petty_cash,
         uses_travel_expenses: collaborator.uses_travel_expenses,
@@ -167,7 +167,7 @@ export default function Collaborators() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!formData.name.trim() || !formData.branch.trim()) {
+    if (!formData.name.trim() || !formData.branch_id) {
       return;
     }
 
@@ -295,7 +295,7 @@ export default function Collaborators() {
       // Parse all rows to uppercase
       const parsedCollaborators: ImportCollaborator[] = jsonData.map((row) => {
         const name = String(row['Nombre'] || '').trim().toUpperCase();
-        const branch = String(row['Sucursal'] || '').trim().toUpperCase();
+        const branch_name = String(row['Sucursal'] || '').trim().toUpperCase();
         const paymentScheme = String(row['Esquema de Pago'] || 'quincenal').toLowerCase().trim();
         const managesPettyCash = ['sí', 'si', 'yes', '1', 'true'].includes(
           String(row['Gestiona Caja Chica'] || '').toLowerCase().trim()
@@ -306,12 +306,12 @@ export default function Collaborators() {
 
         return {
           name,
-          branch,
+          branch_name,
           payment_scheme: (paymentScheme === 'semanal' ? 'semanal' : 'quincenal') as 'semanal' | 'quincenal',
           manages_petty_cash: managesPettyCash,
           uses_travel_expenses: usesTravelExpenses,
         };
-      }).filter(c => c.name && c.branch);
+      }).filter(c => c.name && c.branch_name);
 
       if (parsedCollaborators.length === 0) {
         toast.error('No se encontraron colaboradores válidos en el archivo');
@@ -336,7 +336,7 @@ export default function Collaborators() {
 
       // Check for new branches
       const existingBranchNames = branches.map(b => b.name.toUpperCase());
-      const uniqueBranches = [...new Set(validCollaborators.map(c => c.branch.toUpperCase()))];
+      const uniqueBranches = [...new Set(validCollaborators.map(c => c.branch_name.toUpperCase()))];
       const newBranches = uniqueBranches.filter(b => !existingBranchNames.includes(b));
       const existingBranches = uniqueBranches.filter(b => existingBranchNames.includes(b));
 
@@ -384,7 +384,7 @@ export default function Collaborators() {
             <SelectContent>
               <SelectItem value="all">Todas las sucursales</SelectItem>
               {branches.map(branch => (
-                <SelectItem key={branch.id} value={branch.name}>
+                <SelectItem key={branch.id} value={branch.id}>
                   {branch.name}
                 </SelectItem>
               ))}
@@ -491,12 +491,12 @@ export default function Collaborators() {
                 <div className="space-y-2">
                   <Label htmlFor="branch">Sucursal *</Label>
                   <Select 
-                    value={formData.branch} 
+                    value={formData.branch_id} 
                     onValueChange={(v) => {
                       if (v === '__new__') {
                         setIsNewBranchDialogOpen(true);
                       } else {
-                        setFormData({ ...formData, branch: v });
+                        setFormData({ ...formData, branch_id: v });
                       }
                     }}
                   >
@@ -511,7 +511,7 @@ export default function Collaborators() {
                         </span>
                       </SelectItem>
                       {branches.map(branch => (
-                        <SelectItem key={branch.id} value={branch.name}>
+                        <SelectItem key={branch.id} value={branch.id}>
                           {branch.name}
                         </SelectItem>
                       ))}
@@ -581,7 +581,7 @@ export default function Collaborators() {
                   type="submit"
                   disabled={
                     !formData.name.trim() ||
-                    !formData.branch.trim() ||
+                    !formData.branch_id ||
                     createCollaborator.isPending ||
                     updateCollaborator.isPending
                   }
@@ -635,7 +635,7 @@ export default function Collaborators() {
                 return (
                 <TableRow key={collaborator.id}>
                   <TableCell className="font-medium">{collaborator.name}</TableCell>
-                  <TableCell>{collaborator.branch}</TableCell>
+                  <TableCell>{collaborator.branches?.name || '-'}</TableCell>
                   <TableCell>
                     <Badge variant="outline" className="text-xs capitalize">
                       {collaborator.payment_scheme}
@@ -791,7 +791,7 @@ export default function Collaborators() {
                 if (newBranchName.trim()) {
                   createBranch.mutate(newBranchName.trim(), {
                     onSuccess: (createdBranch) => {
-                      setFormData(prev => ({ ...prev, branch: createdBranch.name }));
+                      setFormData(prev => ({ ...prev, branch_id: createdBranch.id }));
                       setIsNewBranchDialogOpen(false);
                       setNewBranchName('');
                     }

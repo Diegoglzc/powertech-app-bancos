@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 export interface Collaborator {
   id: string;
   name: string;
-  branch: string;
+  branch_id: string;
   payment_scheme: string;
   manages_petty_cash: boolean;
   uses_travel_expenses: boolean;
@@ -13,11 +13,16 @@ export interface Collaborator {
   deactivated_at: string | null;
   created_at: string;
   updated_at: string;
+  // Joined from branches table
+  branches?: {
+    id: string;
+    name: string;
+  };
 }
 
 export interface CreateCollaboratorData {
   name: string;
-  branch: string;
+  branch_id: string;
   payment_scheme: 'semanal' | 'quincenal';
   manages_petty_cash: boolean;
   uses_travel_expenses: boolean;
@@ -33,7 +38,7 @@ export function useCollaborators(filter?: { petty_cash?: boolean; travel_expense
     queryFn: async (): Promise<Collaborator[]> => {
       let query = supabase
         .from('collaborators')
-        .select('*')
+        .select('*, branches(id, name)')
         .eq('is_active', true)
         .order('name');
 
@@ -46,7 +51,7 @@ export function useCollaborators(filter?: { petty_cash?: boolean; travel_expense
 
       const { data, error } = await query;
       if (error) throw error;
-      return (data || []) as Collaborator[];
+      return (data || []) as unknown as Collaborator[];
     },
   });
 }
@@ -57,11 +62,11 @@ export function useAllCollaborators() {
     queryFn: async (): Promise<Collaborator[]> => {
       const { data, error } = await supabase
         .from('collaborators')
-        .select('*')
+        .select('*, branches(id, name)')
         .order('name');
 
       if (error) throw error;
-      return (data || []) as Collaborator[];
+      return (data || []) as unknown as Collaborator[];
     },
   });
 }
@@ -86,16 +91,16 @@ export function useCreateCollaborator() {
         .from('collaborators')
         .insert({
           name: data.name.trim(),
-          branch: data.branch.trim(),
+          branch_id: data.branch_id,
           payment_scheme: data.payment_scheme,
           manages_petty_cash: data.manages_petty_cash,
           uses_travel_expenses: data.uses_travel_expenses,
-        })
-        .select()
+        } as any)
+        .select('*, branches(id, name)')
         .single();
 
       if (error) throw error;
-      return result as Collaborator;
+      return result as unknown as Collaborator;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['collaborators'] });
@@ -128,17 +133,17 @@ export function useUpdateCollaborator() {
         .from('collaborators')
         .update({
           name: data.name.trim(),
-          branch: data.branch.trim(),
+          branch_id: data.branch_id,
           payment_scheme: data.payment_scheme,
           manages_petty_cash: data.manages_petty_cash,
           uses_travel_expenses: data.uses_travel_expenses,
-        })
+        } as any)
         .eq('id', data.id)
-        .select()
+        .select('*, branches(id, name)')
         .single();
 
       if (error) throw error;
-      return result as Collaborator;
+      return result as unknown as Collaborator;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['collaborators'] });

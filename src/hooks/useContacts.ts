@@ -8,6 +8,9 @@ interface CreateContactData {
   rfc?: string | null;
   email?: string | null;
   phone?: string | null;
+  requires_review?: boolean;
+  requires_counterreceipt?: boolean;
+  requires_portal_entry?: boolean;
 }
 
 interface UpdateContactData {
@@ -16,6 +19,9 @@ interface UpdateContactData {
   rfc?: string | null;
   email?: string | null;
   phone?: string | null;
+  requires_review?: boolean;
+  requires_counterreceipt?: boolean;
+  requires_portal_entry?: boolean;
 }
 
 export function useContacts() {
@@ -71,7 +77,10 @@ export function useCreateContact() {
           rfc: contactData.rfc?.trim() || null,
           email: contactData.email?.trim() || null,
           phone: contactData.phone?.trim() || null,
-        })
+          requires_review: contactData.requires_review ?? false,
+          requires_counterreceipt: contactData.requires_counterreceipt ?? false,
+          requires_portal_entry: contactData.requires_portal_entry ?? false,
+        } as any)
         .select()
         .single();
       
@@ -147,7 +156,10 @@ export function useUpdateContact() {
           rfc: contactData.rfc?.trim() || null,
           email: contactData.email?.trim() || null,
           phone: contactData.phone?.trim() || null,
-        })
+          requires_review: contactData.requires_review ?? false,
+          requires_counterreceipt: contactData.requires_counterreceipt ?? false,
+          requires_portal_entry: contactData.requires_portal_entry ?? false,
+        } as any)
         .eq('id', contactData.id)
         .select()
         .single();

@@ -1,5 +1,5 @@
-import { NavLink, useLocation } from 'react-router-dom';
-import { LayoutDashboard, ArrowLeftRight, Building2, Tags, Users, TrendingUp, FileText, CalendarClock, LogOut, HelpCircle, UserCheck } from 'lucide-react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { LayoutDashboard, ArrowLeftRight, Building2, Tags, Users, TrendingUp, FileText, CalendarClock, LogOut, HelpCircle, UserCheck, ArrowLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
@@ -67,12 +67,17 @@ const adminNavigation = [
 
 export function Sidebar({ isAdmin = false }: SidebarProps) {
   const location = useLocation();
+  const navigate = useNavigate();
   const { signOut } = useAuth();
   const { settings } = useCompanySettings();
 
   const handleSignOut = async () => {
     await signOut();
     toast.success('Sesión cerrada correctamente');
+  };
+
+  const handleBackToSelector = () => {
+    navigate('/');
   };
 
   // Use custom logo or default
@@ -137,7 +142,14 @@ export function Sidebar({ isAdmin = false }: SidebarProps) {
         </nav>
 
         {/* Footer */}
-        <div className="border-t border-sidebar-border p-3">
+        <div className="border-t border-sidebar-border p-3 space-y-1">
+          <button
+            onClick={handleBackToSelector}
+            className="sidebar-link w-full text-left"
+          >
+            <ArrowLeft className="h-5 w-5" />
+            <span>Cambiar aplicación</span>
+          </button>
           <button
             onClick={handleSignOut}
             className="sidebar-link w-full text-left hover:text-destructive"

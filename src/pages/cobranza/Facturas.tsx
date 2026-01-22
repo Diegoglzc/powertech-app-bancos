@@ -27,6 +27,7 @@ import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { Plus, Search, FileText, X, Filter } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { InvoiceForm } from "@/components/cobranza/InvoiceForm";
 
 const Facturas = () => {
   const { data: invoices = [], isLoading } = useInvoices();
@@ -235,7 +236,7 @@ const Facturas = () => {
         </CardContent>
       </Card>
 
-      {/* TODO: InvoiceForm will be implemented separately */}
+      <InvoiceForm open={isFormOpen} onOpenChange={setIsFormOpen} />
     </CobranzaLayout>
   );
 };

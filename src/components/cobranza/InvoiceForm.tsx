@@ -65,7 +65,7 @@ const extractUuidFromXml = (xmlContent: string): string => {
 const invoiceFormSchema = z.object({
   invoice_number: z.string().min(1, "Número de factura requerido").max(50),
   uuid_sat: z.string().optional(),
-  purchase_order: z.string().min(1, "Orden de compra requerida"),
+  purchase_order: z.string().optional(),
   currency: z.enum(["MXN", "USD", "EUR"]).default("MXN"),
   contact_id: z.string().min(1, "Cliente requerido"),
   branch_id: z.string().min(1, "Sucursal requerida"),
@@ -76,7 +76,8 @@ const invoiceFormSchema = z.object({
     .refine(
       (val) => {
         const cleaned = val.replace(/,/g, "");
-        return !isNaN(Number(cleaned)) && Number(cleaned) > 0;
+        const num = Number(cleaned);
+        return !Number.isNaN(num) && num > 0;
       },
       { message: "Monto debe ser mayor a 0" }
     ),

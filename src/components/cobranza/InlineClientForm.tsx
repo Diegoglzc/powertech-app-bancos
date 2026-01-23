@@ -98,10 +98,14 @@ export function InlineClientForm({
     }
   }, [open, initialName]);
 
+  // Validation: at least one contact with name
+  const hasValidContact = contacts.some((c) => c.name.trim() !== "");
+  const canSubmit = formData.name.trim() && hasValidContact;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!formData.name.trim()) return;
+    if (!canSubmit) return;
 
     createContact.mutate(
       {
@@ -262,7 +266,12 @@ export function InlineClientForm({
             {/* Contacts Section */}
             <div className="border-t pt-4 space-y-4">
               <div className="flex items-center justify-between">
-                <h3 className="font-medium">Contactos</h3>
+                <div>
+                  <h3 className="font-medium">Contactos</h3>
+                  <p className="text-xs text-muted-foreground">
+                    Se requiere al menos un contacto con nombre
+                  </p>
+                </div>
                 <Button
                   type="button"
                   variant="outline"
@@ -274,7 +283,12 @@ export function InlineClientForm({
                 </Button>
               </div>
 
-              {contacts.length > 0 && (
+              {contacts.length === 0 ? (
+                <div className="border border-dashed rounded-lg p-6 text-center text-muted-foreground">
+                  <p className="text-sm">No hay contactos agregados.</p>
+                  <p className="text-xs mt-1">Haz clic en "Agregar Contacto" para añadir uno.</p>
+                </div>
+              ) : (
                 <div className="space-y-4">
                   {contacts.map((contact, index) => (
                     <div
@@ -384,7 +398,8 @@ export function InlineClientForm({
             </Button>
             <Button
               type="submit"
-              disabled={createContact.isPending || !formData.name.trim()}
+              disabled={createContact.isPending || !canSubmit}
+              title={!hasValidContact ? "Agrega al menos un contacto con nombre" : undefined}
             >
               {createContact.isPending ? (
                 <>

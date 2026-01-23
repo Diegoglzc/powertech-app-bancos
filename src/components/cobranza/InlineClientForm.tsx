@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Dialog,
   DialogContent,
@@ -20,7 +21,16 @@ import {
 } from "@/components/ui/select";
 import { useBranches } from "@/hooks/useBranches";
 import { useCreateContact } from "@/hooks/useContacts";
-import { Loader2 } from "lucide-react";
+import { Loader2, Plus, Trash2 } from "lucide-react";
+
+interface ContactInfo {
+  name: string;
+  position: string;
+  email: string;
+  phone: string;
+  department: string;
+  plant: string;
+}
 
 interface InlineClientFormProps {
   open: boolean;
@@ -49,6 +59,29 @@ export function InlineClientForm({
     requires_portal_entry: false,
   });
 
+  const [contacts, setContacts] = useState<ContactInfo[]>([]);
+
+  const handleAddContact = () => {
+    setContacts([
+      ...contacts,
+      { name: "", position: "", email: "", phone: "", department: "", plant: "" },
+    ]);
+  };
+
+  const handleRemoveContact = (index: number) => {
+    setContacts(contacts.filter((_, i) => i !== index));
+  };
+
+  const handleContactChange = (
+    index: number,
+    field: keyof ContactInfo,
+    value: string
+  ) => {
+    const updated = [...contacts];
+    updated[index] = { ...updated[index], [field]: value };
+    setContacts(updated);
+  };
+
   // Reset form when dialog opens with initial name
   useEffect(() => {
     if (open) {
@@ -62,6 +95,7 @@ export function InlineClientForm({
         requires_counterreceipt: false,
         requires_portal_entry: false,
       });
+      setContacts([]);
     }
   }, [open, initialName]);
 
@@ -92,7 +126,7 @@ export function InlineClientForm({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-hidden flex flex-col">
         <DialogHeader>
           <DialogTitle>Nuevo Cliente</DialogTitle>
           <DialogDescription>
@@ -100,9 +134,10 @@ export function InlineClientForm({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-4">
-            <h3 className="font-medium">Información del Cliente</h3>
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 overflow-hidden">
+          <ScrollArea className="flex-1 pr-4">
+            <div className="space-y-4 pb-4">
+              <h3 className="font-medium">Información del Cliente</h3>
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
@@ -224,9 +259,122 @@ export function InlineClientForm({
                 </div>
               </div>
             </div>
-          </div>
 
-          <DialogFooter>
+            {/* Contacts Section */}
+            <div className="border-t pt-4 space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="font-medium">Contactos</h3>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleAddContact}
+                >
+                  <Plus className="h-4 w-4 mr-2" />
+                  Agregar Contacto
+                </Button>
+              </div>
+
+              {contacts.length > 0 && (
+                <div className="space-y-4">
+                  {contacts.map((contact, index) => (
+                    <div
+                      key={index}
+                      className="border rounded-lg p-4 space-y-4 bg-muted/30"
+                    >
+                      <div className="flex items-center justify-between">
+                        <h4 className="font-medium text-sm">
+                          Contacto {index + 1}
+                        </h4>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => handleRemoveContact(index)}
+                          className="h-8 w-8 text-destructive hover:text-destructive"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="space-y-2">
+                          <Label>Nombre</Label>
+                          <Input
+                            value={contact.name}
+                            onChange={(e) =>
+                              handleContactChange(index, "name", e.target.value)
+                            }
+                            placeholder="Roberto Sánchez"
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label>Puesto</Label>
+                          <Input
+                            value={contact.position}
+                            onChange={(e) =>
+                              handleContactChange(index, "position", e.target.value)
+                            }
+                            placeholder="Gerente de Compras"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="space-y-2">
+                          <Label>Email</Label>
+                          <Input
+                            type="email"
+                            value={contact.email}
+                            onChange={(e) =>
+                              handleContactChange(index, "email", e.target.value)
+                            }
+                            placeholder="contacto@empresa.com"
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label>Teléfono</Label>
+                          <Input
+                            value={contact.phone}
+                            onChange={(e) =>
+                              handleContactChange(index, "phone", e.target.value)
+                            }
+                            placeholder="+52 81 8888 8888"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="space-y-2">
+                          <Label>Departamento</Label>
+                          <Input
+                            value={contact.department}
+                            onChange={(e) =>
+                              handleContactChange(index, "department", e.target.value)
+                            }
+                            placeholder="Compras"
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label>Planta</Label>
+                          <Input
+                            value={contact.plant}
+                            onChange={(e) =>
+                              handleContactChange(index, "plant", e.target.value)
+                            }
+                            placeholder="Monterrey"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            </div>
+          </ScrollArea>
+
+          <DialogFooter className="pt-4 border-t">
             <Button
               type="button"
               variant="outline"

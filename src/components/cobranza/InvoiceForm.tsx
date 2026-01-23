@@ -3,7 +3,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { format } from "date-fns";
-import { CalendarIcon, Upload, X, Loader2, FileText } from "lucide-react";
+import { CalendarIcon, Upload, X, Loader2, FileText, UserPlus } from "lucide-react";
 import { useCreateInvoice, useInvoices } from "@/hooks/useInvoices";
 import { useContacts } from "@/hooks/useContacts";
 import { useBranches } from "@/hooks/useBranches";
@@ -44,6 +44,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { InlineClientForm } from "./InlineClientForm";
 
 // Normalize name for matching
 const normalizeName = (s: string) =>
@@ -109,6 +110,7 @@ export function InvoiceForm({ open, onOpenChange }: InvoiceFormProps) {
   const [isDraggingPdf, setIsDraggingPdf] = useState(false);
   const [isDraggingXml, setIsDraggingXml] = useState(false);
   const [detectedClientName, setDetectedClientName] = useState("");
+  const [isClientFormOpen, setIsClientFormOpen] = useState(false);
   const currentRequestIdRef = useRef(0);
 
   const form = useForm<InvoiceFormValues>({
@@ -507,6 +509,7 @@ export function InvoiceForm({ open, onOpenChange }: InvoiceFormProps) {
   };
 
   return (
+    <>
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
@@ -523,8 +526,20 @@ export function InvoiceForm({ open, onOpenChange }: InvoiceFormProps) {
               <Alert variant="destructive">
                 <AlertCircle className="h-4 w-4" />
                 <AlertTitle>Cliente no encontrado</AlertTitle>
-                <AlertDescription>
-                  El cliente "{detectedClientName}" no está registrado. Selecciónalo manualmente o regístralo primero.
+                <AlertDescription className="flex items-center justify-between">
+                  <span>
+                    El cliente "{detectedClientName}" no está registrado.
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setIsClientFormOpen(true)}
+                    className="ml-4 shrink-0"
+                  >
+                    <UserPlus className="h-4 w-4 mr-2" />
+                    Registrar Cliente
+                  </Button>
                 </AlertDescription>
               </Alert>
             )}
@@ -960,5 +975,17 @@ export function InvoiceForm({ open, onOpenChange }: InvoiceFormProps) {
         </Form>
       </DialogContent>
     </Dialog>
+
+    {/* Inline Client Form Dialog */}
+    <InlineClientForm
+      open={isClientFormOpen}
+      onOpenChange={setIsClientFormOpen}
+      initialName={detectedClientName}
+      onClientCreated={(clientId) => {
+        form.setValue("contact_id", clientId);
+        setDetectedClientName("");
+      }}
+    />
+  </>
   );
 }

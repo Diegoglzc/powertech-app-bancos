@@ -1,5 +1,5 @@
 import { ReactNode } from "react";
-import { NavLink, useNavigate } from "react-router-dom";
+import { NavLink, useNavigate, useLocation } from "react-router-dom";
 import { 
   Users, 
   Truck, 
@@ -7,10 +7,12 @@ import {
   Building2, 
   LogOut,
   ArrowLeft,
-  Database
+  Database,
+  AlertTriangle
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCompanySettings } from "@/hooks/useCompanySettings";
+import { useCatalogIncompleteRecords } from "@/hooks/useCatalogIncompleteRecords";
 import { toast } from "sonner";
 
 interface CatalogosLayoutProps {
@@ -20,21 +22,47 @@ interface CatalogosLayoutProps {
 }
 
 const navigation = [
-  { name: "Clientes", href: "/catalogos/clientes", icon: Users },
-  { name: "Proveedores", href: "/catalogos/proveedores", icon: Truck },
-  { name: "Colaboradores", href: "/catalogos/colaboradores", icon: UserCheck },
-  { name: "Sucursales", href: "/catalogos/sucursales", icon: Building2 },
+  { name: "Clientes", href: "/catalogos/clientes", icon: Users, key: "clients" },
+  { name: "Proveedores", href: "/catalogos/proveedores", icon: Truck, key: "suppliers" },
+  { name: "Colaboradores", href: "/catalogos/colaboradores", icon: UserCheck, key: "collaborators" },
+  { name: "Sucursales", href: "/catalogos/sucursales", icon: Building2, key: "branches" },
 ];
 
 export const CatalogosLayout = ({ children, title, subtitle }: CatalogosLayoutProps) => {
   const { signOut } = useAuth();
   const { settings: companySettings } = useCompanySettings();
   const navigate = useNavigate();
+  const location = useLocation();
+  const incompleteCounts = useCatalogIncompleteRecords();
 
   const handleSignOut = async () => {
     await signOut();
     toast.success("Sesión cerrada correctamente");
   };
+
+  // Get incomplete count for a given catalog key
+  const getIncompleteCount = (key: string): number => {
+    switch (key) {
+      case "clients":
+        return incompleteCounts.clients;
+      case "suppliers":
+        return incompleteCounts.suppliers;
+      case "collaborators":
+        return incompleteCounts.collaborators;
+      default:
+        return 0;
+    }
+  };
+
+  // Check if current page has incomplete records for warning banner
+  const getCurrentPageIncompleteCount = (): number => {
+    if (location.pathname.includes("/clientes")) return incompleteCounts.clients;
+    if (location.pathname.includes("/proveedores")) return incompleteCounts.suppliers;
+    if (location.pathname.includes("/colaboradores")) return incompleteCounts.collaborators;
+    return 0;
+  };
+
+  const currentIncomplete = getCurrentPageIncompleteCount();
 
   return (
     <div className="min-h-screen bg-background">
@@ -70,23 +98,32 @@ export const CatalogosLayout = ({ children, title, subtitle }: CatalogosLayoutPr
             <ul role="list" className="flex flex-1 flex-col gap-y-7">
               <li>
                 <ul role="list" className="-mx-2 space-y-1">
-                  {navigation.map((item) => (
-                    <li key={item.name}>
-                      <NavLink
-                        to={item.href}
-                        className={({ isActive }) =>
-                          `group flex gap-x-3 rounded-md p-2 text-sm leading-6 font-semibold ${
-                            isActive
-                              ? "bg-primary text-primary-foreground"
-                              : "text-muted-foreground hover:text-foreground hover:bg-accent"
-                          }`
-                        }
-                      >
-                        <item.icon className="h-6 w-6 shrink-0" />
-                        {item.name}
-                      </NavLink>
-                    </li>
-                  ))}
+                  {navigation.map((item) => {
+                    const incompleteCount = getIncompleteCount(item.key);
+                    return (
+                      <li key={item.name}>
+                        <NavLink
+                          to={item.href}
+                          className={({ isActive }) =>
+                            `group flex items-center gap-x-3 rounded-md p-2 text-sm leading-6 font-semibold ${
+                              isActive
+                                ? "bg-primary text-primary-foreground"
+                                : "text-muted-foreground hover:text-foreground hover:bg-accent"
+                            }`
+                          }
+                        >
+                          <item.icon className="h-6 w-6 shrink-0" />
+                          <span className="flex-1">{item.name}</span>
+                          {incompleteCount > 0 && (
+                            <span className="relative flex h-2.5 w-2.5">
+                              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-destructive opacity-75"></span>
+                              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-destructive"></span>
+                            </span>
+                          )}
+                        </NavLink>
+                      </li>
+                    );
+                  })}
                 </ul>
               </li>
 
@@ -113,6 +150,22 @@ export const CatalogosLayout = ({ children, title, subtitle }: CatalogosLayoutPr
               <p className="text-sm text-muted-foreground">{subtitle}</p>
             )}
           </div>
+          
+          {/* Incomplete records warning banner */}
+          {currentIncomplete > 0 && (
+            <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30 p-3">
+              <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300">
+                <AlertTriangle className="h-4 w-4" />
+                <span className="text-sm font-medium">
+                  Hay {currentIncomplete} registro{currentIncomplete !== 1 ? "s" : ""} con información incompleta
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                Completa la información faltante (RFC, email o teléfono) para mantener una base de datos confiable.
+              </p>
+            </div>
+          )}
+          
           {children}
         </main>
       </div>

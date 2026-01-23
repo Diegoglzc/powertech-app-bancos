@@ -37,10 +37,12 @@ import {
   useToggleContactStatus,
   useDeleteContact,
 } from "@/hooks/useContacts";
-import { Plus, Search, Truck, Pencil, Trash2, X, Loader2, Power, Mail, Phone } from "lucide-react";
+import { Plus, Search, Truck, Pencil, Trash2, X, Loader2, Power, Mail, Phone, AlertTriangle } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import type { Database } from "@/integrations/supabase/types";
+
+const DAYS_BEFORE_DELETION = 20;
 
 type Contact = Database['public']['Tables']['contacts']['Row'];
 
@@ -68,6 +70,8 @@ const CatalogosProveedores = () => {
   const [editingSupplier, setEditingSupplier] = useState<Contact | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [supplierToDelete, setSupplierToDelete] = useState<string | null>(null);
+  const [deactivateDialogOpen, setDeactivateDialogOpen] = useState(false);
+  const [supplierToDeactivate, setSupplierToDeactivate] = useState<Contact | null>(null);
 
   const [formData, setFormData] = useState({
     name: "",
@@ -177,12 +181,37 @@ const CatalogosProveedores = () => {
     }
   };
 
-  const handleToggleStatus = async (supplier: Contact) => {
-    await toggleStatus.mutateAsync({
-      id: supplier.id,
-      isActive: !supplier.is_active,
-    });
-    toast.success(supplier.is_active ? "Proveedor desactivado" : "Proveedor reactivado");
+  const handleToggleStatus = (supplier: Contact) => {
+    if (supplier.is_active) {
+      // Show warning dialog before deactivating
+      setSupplierToDeactivate(supplier);
+      setDeactivateDialogOpen(true);
+    } else {
+      // Reactivate directly
+      toggleStatus.mutate(
+        { id: supplier.id, isActive: true },
+        {
+          onSuccess: () => {
+            toast.success("Proveedor reactivado correctamente");
+          },
+        }
+      );
+    }
+  };
+
+  const confirmDeactivate = () => {
+    if (!supplierToDeactivate) return;
+    
+    toggleStatus.mutate(
+      { id: supplierToDeactivate.id, isActive: false },
+      {
+        onSuccess: () => {
+          toast.success(`Proveedor desactivado. Será eliminado automáticamente en ${DAYS_BEFORE_DELETION} días si no se reactiva.`);
+          setDeactivateDialogOpen(false);
+          setSupplierToDeactivate(null);
+        },
+      }
+    );
   };
 
   const handleDeleteClick = (id: string) => {
@@ -591,6 +620,27 @@ const CatalogosProveedores = () => {
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               Eliminar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Deactivate Warning Dialog */}
+      <AlertDialog open={deactivateDialogOpen} onOpenChange={setDeactivateDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-amber-500" />
+              ¿Desactivar proveedor?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              El proveedor será desactivado y eliminado automáticamente en {DAYS_BEFORE_DELETION} días si no se reactiva.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmDeactivate}>
+              Desactivar
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

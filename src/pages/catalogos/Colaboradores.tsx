@@ -843,7 +843,8 @@ export default function CatalogosColaboradores() {
         <ImportPreviewDialog
           open={importPreviewOpen}
           onOpenChange={setImportPreviewOpen}
-          data={importPreviewData}
+          previewData={importPreviewData}
+          onImportComplete={() => setImportPreviewData(null)}
         />
       )}
     </CatalogosLayout>

@@ -20,8 +20,6 @@ interface CobranzaSidebarProps {
 const navigation = [
   { name: "Dashboard", href: "/cobranza/dashboard", icon: LayoutDashboard },
   { name: "Facturas", href: "/cobranza/facturas", icon: FileText },
-  { name: "Clientes", href: "/cobranza/clientes", icon: Users },
-  { name: "Sucursales", href: "/cobranza/sucursales", icon: Building2 },
   { name: "Reportes", href: "/cobranza/reportes", icon: BarChart3 },
 ];
 

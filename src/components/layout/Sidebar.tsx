@@ -12,43 +12,33 @@ interface SidebarProps {
 const navigation = [
   {
     name: 'Dashboard',
-    href: '/',
+    href: '/bancos/dashboard',
     icon: LayoutDashboard
   },
   {
     name: 'Movimientos',
-    href: '/movimientos',
+    href: '/bancos/movimientos',
     icon: ArrowLeftRight
   },
   {
     name: 'Bancos y Cuentas',
-    href: '/bancos',
+    href: '/bancos/cuentas',
     icon: Building2
   },
   {
     name: 'Tipos de Movimiento',
-    href: '/categorias',
+    href: '/bancos/categorias',
     icon: Tags
   },
   {
-    name: 'Clientes y Proveedores',
-    href: '/contactos',
-    icon: Users
-  },
-  {
     name: 'Cargos Recurrentes',
-    href: '/cargos-recurrentes',
+    href: '/bancos/cargos-recurrentes',
     icon: CalendarClock
   },
   {
     name: 'Pagos No Identificados',
-    href: '/pagos-no-identificados',
+    href: '/bancos/pagos-no-identificados',
     icon: HelpCircle
-  },
-  {
-    name: 'Colaboradores',
-    href: '/colaboradores',
-    icon: UserCheck
   }
 ];
 

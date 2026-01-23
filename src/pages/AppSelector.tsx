@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import { Building2, Receipt } from "lucide-react";
+import { Building2, Receipt, BookOpen } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useCompanySettings } from "@/hooks/useCompanySettings";
 
@@ -23,6 +23,14 @@ const AppSelector = () => {
       icon: Receipt,
       path: "/cobranza/dashboard",
       gradient: "from-emerald-500 to-emerald-700",
+    },
+    {
+      id: "catalogos",
+      title: "Catálogos",
+      description: "Clientes, proveedores, colaboradores y sucursales",
+      icon: BookOpen,
+      path: "/catalogos/clientes",
+      gradient: "from-purple-500 to-purple-700",
     },
   ];
 

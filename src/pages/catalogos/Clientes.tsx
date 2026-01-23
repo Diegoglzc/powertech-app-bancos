@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { CatalogosLayout } from "@/components/layout/CatalogosLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -6,6 +6,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { 
   Table, 
   TableBody, 
@@ -31,11 +39,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { useClients, type Client } from "@/hooks/useClients";
+import { useClients, type Client, type PersonType } from "@/hooks/useClients";
 import { useCreateClientContacts } from "@/hooks/useClientContacts";
-import { Plus, Search, Users, Pencil, Trash2, X, Loader2 } from "lucide-react";
+import { Plus, Search, Users, Pencil, Trash2, X, Loader2, AlertCircle } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
+import { getRegimesByPersonType, validateRFC, MEXICAN_STATES } from "@/data/taxRegimes";
 
 interface ContactInfo {
   name: string;
@@ -45,6 +54,42 @@ interface ContactInfo {
   department: string;
   plant: string;
 }
+
+interface FormData {
+  name: string;
+  branch: string;
+  rfc: string;
+  person_type: PersonType;
+  tax_regime: string;
+  street: string;
+  exterior_number: string;
+  interior_number: string;
+  neighborhood: string;
+  postal_code: string;
+  city: string;
+  state: string;
+  requires_review: boolean;
+  requires_counterreceipt: boolean;
+  requires_portal_entry: boolean;
+}
+
+const initialFormData: FormData = {
+  name: "",
+  branch: "",
+  rfc: "",
+  person_type: "moral",
+  tax_regime: "",
+  street: "",
+  exterior_number: "",
+  interior_number: "",
+  neighborhood: "",
+  postal_code: "",
+  city: "",
+  state: "",
+  requires_review: false,
+  requires_counterreceipt: false,
+  requires_portal_entry: false,
+};
 
 const CatalogosClientes = () => {
   const { clients, isLoading, createClient, updateClient, deleteClient } = useClients();
@@ -56,20 +101,20 @@ const CatalogosClientes = () => {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [clientToDelete, setClientToDelete] = useState<string | null>(null);
 
-  const [formData, setFormData] = useState({
-    name: "",
-    branch: "",
-    rfc: "",
-    email: "",
-    phone: "",
-    requires_review: false,
-    requires_counterreceipt: false,
-    requires_portal_entry: false,
-  });
-
+  const [formData, setFormData] = useState<FormData>(initialFormData);
   const [contacts, setContacts] = useState<ContactInfo[]>([
     { name: "", position: "", email: "", phone: "", department: "", plant: "" }
   ]);
+
+  // RFC validation
+  const rfcValidation = useMemo(() => {
+    return validateRFC(formData.rfc, formData.person_type);
+  }, [formData.rfc, formData.person_type]);
+
+  // Get available tax regimes based on person type
+  const availableRegimes = useMemo(() => {
+    return getRegimesByPersonType(formData.person_type);
+  }, [formData.person_type]);
 
   const filteredClients = clients.filter((client) =>
     client.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -78,16 +123,7 @@ const CatalogosClientes = () => {
   );
 
   const resetForm = () => {
-    setFormData({
-      name: "",
-      branch: "",
-      rfc: "",
-      email: "",
-      phone: "",
-      requires_review: false,
-      requires_counterreceipt: false,
-      requires_portal_entry: false,
-    });
+    setFormData(initialFormData);
     setContacts([{ name: "", position: "", email: "", phone: "", department: "", plant: "" }]);
     setEditingClient(null);
   };
@@ -99,8 +135,15 @@ const CatalogosClientes = () => {
         name: client.name,
         branch: client.branch || "",
         rfc: client.rfc || "",
-        email: client.email || "",
-        phone: client.phone || "",
+        person_type: client.person_type || "moral",
+        tax_regime: client.tax_regime || "",
+        street: client.street || "",
+        exterior_number: client.exterior_number || "",
+        interior_number: client.interior_number || "",
+        neighborhood: client.neighborhood || "",
+        postal_code: client.postal_code || "",
+        city: client.city || "",
+        state: client.state || "",
         requires_review: client.requires_review,
         requires_counterreceipt: client.requires_counterreceipt,
         requires_portal_entry: client.requires_portal_entry,
@@ -110,6 +153,20 @@ const CatalogosClientes = () => {
       resetForm();
     }
     setIsDialogOpen(true);
+  };
+
+  // When person type changes, reset tax regime if current selection is not valid
+  const handlePersonTypeChange = (value: PersonType) => {
+    setFormData(prev => {
+      const newRegimes = getRegimesByPersonType(value);
+      const currentRegimeValid = newRegimes.some(r => r.code === prev.tax_regime);
+      return {
+        ...prev,
+        person_type: value,
+        tax_regime: currentRegimeValid ? prev.tax_regime : "",
+        rfc: "", // Reset RFC when changing person type
+      };
+    });
   };
 
   const handleContactChange = (index: number, field: keyof ContactInfo, value: string) => {
@@ -129,13 +186,19 @@ const CatalogosClientes = () => {
   };
 
   const hasValidContact = contacts.some((c) => c.name.trim() !== "");
-  const canSubmit = formData.name.trim() && (editingClient || hasValidContact);
+  const canSubmit = formData.name.trim() && 
+    (editingClient || hasValidContact) && 
+    rfcValidation.valid;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (!canSubmit) {
-      toast.error("Agrega al menos un contacto con nombre");
+      if (!rfcValidation.valid) {
+        toast.error(rfcValidation.message);
+      } else {
+        toast.error("Agrega al menos un contacto con nombre");
+      }
       return;
     }
 
@@ -262,7 +325,7 @@ const CatalogosClientes = () => {
                     <TableHead>Nombre</TableHead>
                     <TableHead>Planta</TableHead>
                     <TableHead>RFC</TableHead>
-                    <TableHead>Email</TableHead>
+                    <TableHead>Tipo</TableHead>
                     <TableHead>Condiciones</TableHead>
                     <TableHead className="w-[100px]">Acciones</TableHead>
                   </TableRow>
@@ -273,7 +336,11 @@ const CatalogosClientes = () => {
                       <TableCell className="font-medium">{client.name}</TableCell>
                       <TableCell>{client.branch || "-"}</TableCell>
                       <TableCell>{client.rfc || "-"}</TableCell>
-                      <TableCell>{client.email || "-"}</TableCell>
+                      <TableCell>
+                        <Badge variant="outline" className="text-xs">
+                          {client.person_type === 'fisica' ? 'Física' : 'Moral'}
+                        </Badge>
+                      </TableCell>
                       <TableCell>
                         <div className="flex gap-1 flex-wrap">
                           {client.requires_review && (
@@ -319,7 +386,7 @@ const CatalogosClientes = () => {
 
       {/* Form Dialog */}
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-        <DialogContent className="max-w-2xl max-h-[90vh] flex flex-col">
+        <DialogContent className="max-w-3xl max-h-[90vh] flex flex-col">
           <DialogHeader>
             <DialogTitle>
               {editingClient ? "Editar Cliente" : "Nuevo Cliente"}
@@ -359,25 +426,155 @@ const CatalogosClientes = () => {
                   </div>
                 </div>
 
+                {/* Person Type */}
+                <div className="space-y-3">
+                  <Label>Tipo de Persona *</Label>
+                  <RadioGroup
+                    value={formData.person_type}
+                    onValueChange={(value) => handlePersonTypeChange(value as PersonType)}
+                    className="flex gap-6"
+                  >
+                    <div className="flex items-center space-x-2">
+                      <RadioGroupItem value="moral" id="moral" />
+                      <Label htmlFor="moral" className="cursor-pointer">Persona Moral</Label>
+                    </div>
+                    <div className="flex items-center space-x-2">
+                      <RadioGroupItem value="fisica" id="fisica" />
+                      <Label htmlFor="fisica" className="cursor-pointer">Persona Física</Label>
+                    </div>
+                  </RadioGroup>
+                </div>
+
                 <div className="grid grid-cols-2 gap-4">
+                  {/* RFC */}
                   <div className="space-y-2">
-                    <Label htmlFor="rfc">RFC</Label>
+                    <Label htmlFor="rfc">
+                      RFC {formData.person_type === 'fisica' ? '(13 caracteres)' : '(12 caracteres)'}
+                    </Label>
                     <Input
                       id="rfc"
                       value={formData.rfc}
-                      onChange={(e) => setFormData({ ...formData, rfc: e.target.value })}
-                      placeholder="RFC del cliente"
+                      onChange={(e) => setFormData({ ...formData, rfc: e.target.value.toUpperCase() })}
+                      placeholder={formData.person_type === 'fisica' ? 'AAAA000000XXX' : 'AAA000000XXX'}
+                      maxLength={formData.person_type === 'fisica' ? 13 : 12}
+                      className={!rfcValidation.valid ? 'border-destructive' : ''}
+                    />
+                    {!rfcValidation.valid && (
+                      <p className="text-xs text-destructive flex items-center gap-1">
+                        <AlertCircle className="h-3 w-3" />
+                        {rfcValidation.message}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Tax Regime */}
+                  <div className="space-y-2">
+                    <Label htmlFor="tax_regime">Régimen Fiscal</Label>
+                    <Select
+                      value={formData.tax_regime}
+                      onValueChange={(value) => setFormData({ ...formData, tax_regime: value })}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Seleccionar régimen fiscal" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {availableRegimes.map((regime) => (
+                          <SelectItem key={regime.code} value={regime.code}>
+                            {regime.code} - {regime.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              </div>
+
+              {/* Fiscal Address Section */}
+              <div className="border rounded-lg p-4 space-y-4">
+                <h3 className="font-medium">Domicilio Fiscal</h3>
+                
+                <div className="grid grid-cols-1 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="street">Calle</Label>
+                    <Input
+                      id="street"
+                      value={formData.street}
+                      onChange={(e) => setFormData({ ...formData, street: e.target.value })}
+                      placeholder="Nombre de la calle"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="exterior_number">Número Exterior</Label>
+                    <Input
+                      id="exterior_number"
+                      value={formData.exterior_number}
+                      onChange={(e) => setFormData({ ...formData, exterior_number: e.target.value })}
+                      placeholder="No. Ext"
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="email">Email</Label>
+                    <Label htmlFor="interior_number">Número Interior</Label>
                     <Input
-                      id="email"
-                      type="email"
-                      value={formData.email}
-                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                      placeholder="correo@ejemplo.com"
+                      id="interior_number"
+                      value={formData.interior_number}
+                      onChange={(e) => setFormData({ ...formData, interior_number: e.target.value })}
+                      placeholder="No. Int (opcional)"
                     />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="postal_code">Código Postal</Label>
+                    <Input
+                      id="postal_code"
+                      value={formData.postal_code}
+                      onChange={(e) => setFormData({ ...formData, postal_code: e.target.value })}
+                      placeholder="C.P."
+                      maxLength={5}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="neighborhood">Colonia</Label>
+                    <Input
+                      id="neighborhood"
+                      value={formData.neighborhood}
+                      onChange={(e) => setFormData({ ...formData, neighborhood: e.target.value })}
+                      placeholder="Colonia"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="city">Ciudad</Label>
+                    <Input
+                      id="city"
+                      value={formData.city}
+                      onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                      placeholder="Ciudad o Municipio"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="state">Estado</Label>
+                    <Select
+                      value={formData.state}
+                      onValueChange={(value) => setFormData({ ...formData, state: value })}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Seleccionar estado" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {MEXICAN_STATES.map((state) => (
+                          <SelectItem key={state} value={state}>
+                            {state}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                 </div>
               </div>

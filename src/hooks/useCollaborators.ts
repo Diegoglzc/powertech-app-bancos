@@ -9,11 +9,16 @@ export interface Collaborator {
   payment_scheme: string;
   manages_petty_cash: boolean;
   uses_travel_expenses: boolean;
+  receives_loans: boolean;
   is_seller: boolean;
   is_active: boolean;
   deactivated_at: string | null;
   created_at: string;
   updated_at: string;
+  email: string | null;
+  phone: string | null;
+  position: string | null;
+  department: string | null;
   // Joined from branches table
   branches?: {
     id: string;

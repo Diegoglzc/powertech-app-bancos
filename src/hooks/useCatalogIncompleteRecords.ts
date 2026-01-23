@@ -25,9 +25,9 @@ export function useCatalogIncompleteRecords(): IncompleteRecordsCounts {
     (s) => !s.rfc || (!s.email && !s.phone)
   ).length;
 
-  // Incomplete collaborators: missing branch_id
+  // Incomplete collaborators: active collaborators missing email AND phone
   const incompleteCollaborators = collaborators.filter(
-    (c) => !c.branch_id && c.is_active
+    (c) => c.is_active && (!c.email && !c.phone)
   ).length;
 
   return {

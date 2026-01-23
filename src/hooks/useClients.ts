@@ -2,6 +2,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 
+export type PersonType = 'fisica' | 'moral';
+
 export interface Client {
   id: string;
   name: string;
@@ -9,6 +11,15 @@ export interface Client {
   rfc: string | null;
   email: string | null;
   phone: string | null;
+  person_type: PersonType | null;
+  tax_regime: string | null;
+  street: string | null;
+  exterior_number: string | null;
+  interior_number: string | null;
+  neighborhood: string | null;
+  postal_code: string | null;
+  city: string | null;
+  state: string | null;
   requires_review: boolean;
   requires_counterreceipt: boolean;
   requires_portal_entry: boolean;
@@ -21,8 +32,15 @@ export interface CreateClientData {
   name: string;
   branch?: string | null;
   rfc?: string | null;
-  email?: string | null;
-  phone?: string | null;
+  person_type?: PersonType | null;
+  tax_regime?: string | null;
+  street?: string | null;
+  exterior_number?: string | null;
+  interior_number?: string | null;
+  neighborhood?: string | null;
+  postal_code?: string | null;
+  city?: string | null;
+  state?: string | null;
   requires_review?: boolean;
   requires_counterreceipt?: boolean;
   requires_portal_entry?: boolean;
@@ -68,8 +86,15 @@ export function useClients() {
           name: data.name.trim().toUpperCase(),
           branch: data.branch?.trim().toUpperCase() || null,
           rfc: data.rfc?.trim().toUpperCase() || null,
-          email: data.email?.trim().toLowerCase() || null,
-          phone: data.phone?.trim() || null,
+          person_type: data.person_type || 'moral',
+          tax_regime: data.tax_regime || null,
+          street: data.street?.trim() || null,
+          exterior_number: data.exterior_number?.trim() || null,
+          interior_number: data.interior_number?.trim() || null,
+          neighborhood: data.neighborhood?.trim() || null,
+          postal_code: data.postal_code?.trim() || null,
+          city: data.city?.trim() || null,
+          state: data.state?.trim() || null,
           requires_review: data.requires_review || false,
           requires_counterreceipt: data.requires_counterreceipt || false,
           requires_portal_entry: data.requires_portal_entry || false,
@@ -109,8 +134,15 @@ export function useClients() {
           name: data.name.trim().toUpperCase(),
           branch: data.branch?.trim().toUpperCase() || null,
           rfc: data.rfc?.trim().toUpperCase() || null,
-          email: data.email?.trim().toLowerCase() || null,
-          phone: data.phone?.trim() || null,
+          person_type: data.person_type || 'moral',
+          tax_regime: data.tax_regime || null,
+          street: data.street?.trim() || null,
+          exterior_number: data.exterior_number?.trim() || null,
+          interior_number: data.interior_number?.trim() || null,
+          neighborhood: data.neighborhood?.trim() || null,
+          postal_code: data.postal_code?.trim() || null,
+          city: data.city?.trim() || null,
+          state: data.state?.trim() || null,
           requires_review: data.requires_review || false,
           requires_counterreceipt: data.requires_counterreceipt || false,
           requires_portal_entry: data.requires_portal_entry || false,

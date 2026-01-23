@@ -360,44 +360,71 @@ export type Database = {
       clients: {
         Row: {
           branch: string | null
+          city: string | null
           created_at: string
           email: string | null
+          exterior_number: string | null
           id: string
+          interior_number: string | null
           is_active: boolean
           name: string
+          neighborhood: string | null
+          person_type: string | null
           phone: string | null
+          postal_code: string | null
           requires_counterreceipt: boolean
           requires_portal_entry: boolean
           requires_review: boolean
           rfc: string | null
+          state: string | null
+          street: string | null
+          tax_regime: string | null
           updated_at: string
         }
         Insert: {
           branch?: string | null
+          city?: string | null
           created_at?: string
           email?: string | null
+          exterior_number?: string | null
           id?: string
+          interior_number?: string | null
           is_active?: boolean
           name: string
+          neighborhood?: string | null
+          person_type?: string | null
           phone?: string | null
+          postal_code?: string | null
           requires_counterreceipt?: boolean
           requires_portal_entry?: boolean
           requires_review?: boolean
           rfc?: string | null
+          state?: string | null
+          street?: string | null
+          tax_regime?: string | null
           updated_at?: string
         }
         Update: {
           branch?: string | null
+          city?: string | null
           created_at?: string
           email?: string | null
+          exterior_number?: string | null
           id?: string
+          interior_number?: string | null
           is_active?: boolean
           name?: string
+          neighborhood?: string | null
+          person_type?: string | null
           phone?: string | null
+          postal_code?: string | null
           requires_counterreceipt?: boolean
           requires_portal_entry?: boolean
           requires_review?: boolean
           rfc?: string | null
+          state?: string | null
+          street?: string | null
+          tax_regime?: string | null
           updated_at?: string
         }
         Relationships: []

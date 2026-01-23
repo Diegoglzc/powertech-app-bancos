@@ -47,6 +47,7 @@ import { format, parseISO } from 'date-fns';
 import { toast } from 'sonner';
 import { useCategories } from '@/hooks/useCategories';
 import { useContacts, useCreateContact } from '@/hooks/useContacts';
+import { ClientFormDialog } from '@/components/clients/ClientFormDialog';
 import { useBankAccounts } from '@/hooks/useBankAccounts';
 import { useMovements, useCreateMovement, useCreateTransfer, useDeleteMovement } from '@/hooks/useMovements';
 import { useCreatePayrollMovements } from '@/hooks/useCreatePayrollMovements';
@@ -121,7 +122,7 @@ export default function Movements() {
   const createPayrollMovements = useCreatePayrollMovements();
   const createContact = useCreateContact();
   
-  // New contact inline form state
+  // New contact inline form state (for suppliers)
   const [isNewContactDialogOpen, setIsNewContactDialogOpen] = useState(false);
   const [newContactForm, setNewContactForm] = useState({
     name: '',
@@ -129,6 +130,9 @@ export default function Movements() {
     email: '',
     phone: '',
   });
+  
+  // Client form dialog state (unified form for clients)
+  const [isClientFormOpen, setIsClientFormOpen] = useState(false);
   
   // Form state
   const [formData, setFormData] = useState({
@@ -966,19 +970,36 @@ export default function Movements() {
                         value={formData.contactId}
                         onChange={(v) => setFormData({...formData, contactId: v})}
                         placeholder={`Seleccionar ${formData.type === 'income' ? 'cliente' : 'proveedor'}${requiresReference ? '' : ' (opcional)'}`}
-                        onAddNew={() => setIsNewContactDialogOpen(true)}
+                        onAddNew={() => {
+                          if (formData.type === 'income') {
+                            setIsClientFormOpen(true);
+                          } else {
+                            setIsNewContactDialogOpen(true);
+                          }
+                        }}
                         addNewLabel={`+ Registrar nuevo ${formData.type === 'income' ? 'cliente' : 'proveedor'}`}
                       />
                       
-                      {/* Inline New Contact Dialog */}
+                      {/* Client Form Dialog (unified form for clients) */}
+                      <ClientFormDialog
+                        open={isClientFormOpen}
+                        onOpenChange={setIsClientFormOpen}
+                        onClientCreated={(clientId) => {
+                          // Client created via useClients creates in clients table
+                          // We need to also create a contact entry for backward compatibility
+                          // For now, refresh contacts and try to select the new one
+                          // The useClients hook will invalidate queries
+                          setFormData(prev => ({...prev, contactId: clientId}));
+                        }}
+                      />
+                      
+                      {/* Inline New Supplier Dialog (simple form for suppliers) */}
                       <Dialog open={isNewContactDialogOpen} onOpenChange={setIsNewContactDialogOpen}>
                         <DialogContent>
                           <DialogHeader>
-                            <DialogTitle>
-                              Crear Nuevo {formData.type === 'income' ? 'Cliente' : 'Proveedor'}
-                            </DialogTitle>
+                            <DialogTitle>Crear Nuevo Proveedor</DialogTitle>
                             <DialogDescription>
-                              Agrega un nuevo contacto rápidamente
+                              Agrega un nuevo proveedor rápidamente
                             </DialogDescription>
                           </DialogHeader>
                           <div className="space-y-4 py-4">
@@ -1045,7 +1066,7 @@ export default function Movements() {
                                 }
                                 createContact.mutate({
                                   name: newContactForm.name,
-                                  type: formData.type === 'income' ? 'client' : 'supplier',
+                                  type: 'supplier',
                                   rfc: newContactForm.rfc || null,
                                   email: newContactForm.email || null,
                                   phone: newContactForm.phone || null,

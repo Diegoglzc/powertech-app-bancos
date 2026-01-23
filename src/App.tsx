@@ -28,8 +28,12 @@ const Settings = lazy(() => import("./pages/Settings"));
 // Cobranza pages
 const CobranzaDashboard = lazy(() => import("./pages/cobranza/CobranzaDashboard"));
 const Facturas = lazy(() => import("./pages/cobranza/Facturas"));
-const CobranzaClientes = lazy(() => import("./pages/cobranza/Clientes"));
-const Sucursales = lazy(() => import("./pages/cobranza/Sucursales"));
+
+// Catálogos pages
+const CatalogosClientes = lazy(() => import("./pages/catalogos/Clientes"));
+const CatalogosProveedores = lazy(() => import("./pages/catalogos/Proveedores"));
+const CatalogosColaboradores = lazy(() => import("./pages/catalogos/Colaboradores"));
+const CatalogosSucursales = lazy(() => import("./pages/catalogos/Sucursales"));
 
 const queryClient = new QueryClient();
 
@@ -64,8 +68,12 @@ const App = () => (
               {/* Cobranza System Routes */}
               <Route path="/cobranza/dashboard" element={<ProtectedRoute><CobranzaDashboard /></ProtectedRoute>} />
               <Route path="/cobranza/facturas" element={<ProtectedRoute><Facturas /></ProtectedRoute>} />
-              <Route path="/cobranza/clientes" element={<ProtectedRoute><CobranzaClientes /></ProtectedRoute>} />
-              <Route path="/cobranza/sucursales" element={<ProtectedRoute><Sucursales /></ProtectedRoute>} />
+              
+              {/* Catálogos System Routes */}
+              <Route path="/catalogos/clientes" element={<ProtectedRoute><CatalogosClientes /></ProtectedRoute>} />
+              <Route path="/catalogos/proveedores" element={<ProtectedRoute><CatalogosProveedores /></ProtectedRoute>} />
+              <Route path="/catalogos/colaboradores" element={<ProtectedRoute><CatalogosColaboradores /></ProtectedRoute>} />
+              <Route path="/catalogos/sucursales" element={<ProtectedRoute><CatalogosSucursales /></ProtectedRoute>} />
               
               {/* Legacy routes - redirect to new structure */}
               <Route path="/movimientos" element={<ProtectedRoute><Movements /></ProtectedRoute>} />

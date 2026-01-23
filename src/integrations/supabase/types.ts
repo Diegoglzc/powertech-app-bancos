@@ -407,12 +407,17 @@ export type Database = {
           branch_id: string
           created_at: string
           deactivated_at: string | null
+          department: string | null
+          email: string | null
           id: string
           is_active: boolean
           is_seller: boolean
           manages_petty_cash: boolean
           name: string
           payment_scheme: string
+          phone: string | null
+          position: string | null
+          receives_loans: boolean
           updated_at: string
           uses_travel_expenses: boolean
         }
@@ -420,12 +425,17 @@ export type Database = {
           branch_id: string
           created_at?: string
           deactivated_at?: string | null
+          department?: string | null
+          email?: string | null
           id?: string
           is_active?: boolean
           is_seller?: boolean
           manages_petty_cash?: boolean
           name: string
           payment_scheme?: string
+          phone?: string | null
+          position?: string | null
+          receives_loans?: boolean
           updated_at?: string
           uses_travel_expenses?: boolean
         }
@@ -433,12 +443,17 @@ export type Database = {
           branch_id?: string
           created_at?: string
           deactivated_at?: string | null
+          department?: string | null
+          email?: string | null
           id?: string
           is_active?: boolean
           is_seller?: boolean
           manages_petty_cash?: boolean
           name?: string
           payment_scheme?: string
+          phone?: string | null
+          position?: string | null
+          receives_loans?: boolean
           updated_at?: string
           uses_travel_expenses?: boolean
         }
@@ -484,12 +499,16 @@ export type Database = {
       }
       contacts: {
         Row: {
+          address: string | null
+          bank_account: string | null
           created_at: string
+          credit_limit: number | null
           deactivated_at: string | null
           email: string | null
           id: string
           is_active: boolean
           name: string
+          payment_terms: string | null
           phone: string | null
           requires_counterreceipt: boolean
           requires_portal_entry: boolean
@@ -499,12 +518,16 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          address?: string | null
+          bank_account?: string | null
           created_at?: string
+          credit_limit?: number | null
           deactivated_at?: string | null
           email?: string | null
           id?: string
           is_active?: boolean
           name: string
+          payment_terms?: string | null
           phone?: string | null
           requires_counterreceipt?: boolean
           requires_portal_entry?: boolean
@@ -514,12 +537,16 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          address?: string | null
+          bank_account?: string | null
           created_at?: string
+          credit_limit?: number | null
           deactivated_at?: string | null
           email?: string | null
           id?: string
           is_active?: boolean
           name?: string
+          payment_terms?: string | null
           phone?: string | null
           requires_counterreceipt?: boolean
           requires_portal_entry?: boolean

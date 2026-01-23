@@ -2,8 +2,7 @@ import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { Switch } from "@/components/ui/switch";
 import {
   Dialog,
   DialogContent,
@@ -126,16 +125,16 @@ export function InlineClientForm({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-hidden flex flex-col">
-        <DialogHeader>
+      <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col">
+        <DialogHeader className="flex-shrink-0">
           <DialogTitle>Nuevo Cliente</DialogTitle>
           <DialogDescription>
             Ingresa la información del cliente y sus contactos
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="flex flex-col flex-1 overflow-hidden">
-          <ScrollArea className="flex-1 pr-4">
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+          <div className="flex-1 overflow-y-auto pr-2">
             <div className="space-y-4 pb-4">
               <h3 className="font-medium">Información del Cliente</h3>
 
@@ -211,12 +210,12 @@ export function InlineClientForm({
                       Cliente solicita contrarrecibo para proceso de pago
                     </p>
                   </div>
-                  <Checkbox
+                  <Switch
                     checked={formData.requires_counterreceipt}
                     onCheckedChange={(checked) =>
                       setFormData({
                         ...formData,
-                        requires_counterreceipt: checked === true,
+                        requires_counterreceipt: checked,
                       })
                     }
                   />
@@ -229,12 +228,12 @@ export function InlineClientForm({
                       Factura debe ser revisada antes de envío
                     </p>
                   </div>
-                  <Checkbox
+                  <Switch
                     checked={formData.requires_review}
                     onCheckedChange={(checked) =>
                       setFormData({
                         ...formData,
-                        requires_review: checked === true,
+                        requires_review: checked,
                       })
                     }
                   />
@@ -247,12 +246,12 @@ export function InlineClientForm({
                       Cliente tiene portal propio para facturas
                     </p>
                   </div>
-                  <Checkbox
+                  <Switch
                     checked={formData.requires_portal_entry}
                     onCheckedChange={(checked) =>
                       setFormData({
                         ...formData,
-                        requires_portal_entry: checked === true,
+                        requires_portal_entry: checked,
                       })
                     }
                   />
@@ -372,9 +371,9 @@ export function InlineClientForm({
               )}
             </div>
             </div>
-          </ScrollArea>
+          </div>
 
-          <DialogFooter className="pt-4 border-t">
+          <DialogFooter className="flex-shrink-0 pt-4 border-t mt-4">
             <Button
               type="button"
               variant="outline"

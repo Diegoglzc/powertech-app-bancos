@@ -8,6 +8,7 @@ export type Currency = 'MXN' | 'USD' | 'EUR';
 
 export interface Invoice {
   id: string;
+  client_id: string | null;
   contact_id: string;
   invoice_number: string;
   uuid_sat: string | null;
@@ -30,7 +31,13 @@ export interface Invoice {
   portal_complete: boolean;
   created_at: string;
   updated_at: string;
-  // Joined data
+  // Joined data - now from clients table
+  client?: {
+    id: string;
+    name: string;
+    rfc: string | null;
+  } | null;
+  // Legacy contact reference (for backwards compatibility)
   contact?: {
     id: string;
     name: string;
@@ -49,7 +56,7 @@ export interface Invoice {
 }
 
 export interface CreateInvoiceData {
-  contact_id: string;
+  client_id: string;
   invoice_number: string;
   uuid_sat?: string | null;
   purchase_order?: string | null;
@@ -80,7 +87,7 @@ const invoicesTable = () => supabase.from('invoices' as any);
 export function useInvoices(filters?: {
   status?: InvoiceStatus;
   payment_status?: PaymentStatus;
-  contact_id?: string;
+  client_id?: string;
   from_date?: string;
   to_date?: string;
 }) {
@@ -90,6 +97,7 @@ export function useInvoices(filters?: {
       let query = invoicesTable()
         .select(`
           *,
+          client:clients(id, name, rfc),
           contact:contacts(id, name, type, rfc),
           collaborator:collaborators!invoices_collaborator_id_fkey(id, name),
           branch:branches(id, name)
@@ -102,8 +110,8 @@ export function useInvoices(filters?: {
       if (filters?.payment_status) {
         query = query.eq('payment_status', filters.payment_status);
       }
-      if (filters?.contact_id) {
-        query = query.eq('contact_id', filters.contact_id);
+      if (filters?.client_id) {
+        query = query.eq('client_id', filters.client_id);
       }
       if (filters?.from_date) {
         query = query.gte('issue_date', filters.from_date);
@@ -128,6 +136,7 @@ export function useInvoice(id: string | null) {
       const { data, error } = await invoicesTable()
         .select(`
           *,
+          client:clients(id, name, rfc),
           contact:contacts(id, name, type, rfc),
           collaborator:collaborators!invoices_collaborator_id_fkey(id, name),
           branch:branches(id, name)
@@ -159,7 +168,8 @@ export function useCreateInvoice() {
 
       const { data: result, error } = await invoicesTable()
         .insert({
-          contact_id: data.contact_id,
+          client_id: data.client_id,
+          contact_id: data.client_id, // Keep contact_id for backwards compatibility
           invoice_number: data.invoice_number.trim(),
           uuid_sat: data.uuid_sat?.trim() || null,
           purchase_order: data.purchase_order?.trim() || null,
@@ -174,6 +184,7 @@ export function useCreateInvoice() {
         })
         .select(`
           *,
+          client:clients(id, name, rfc),
           contact:contacts(id, name, type, rfc),
           collaborator:collaborators!invoices_collaborator_id_fkey(id, name),
           branch:branches(id, name)
@@ -213,7 +224,10 @@ export function useUpdateInvoice() {
 
       const updateData: Record<string, unknown> = {};
       
-      if (data.contact_id !== undefined) updateData.contact_id = data.contact_id;
+      if (data.client_id !== undefined) {
+        updateData.client_id = data.client_id;
+        updateData.contact_id = data.client_id; // Keep in sync
+      }
       if (data.invoice_number !== undefined) updateData.invoice_number = data.invoice_number.trim();
       if (data.uuid_sat !== undefined) updateData.uuid_sat = data.uuid_sat?.trim() || null;
       if (data.purchase_order !== undefined) updateData.purchase_order = data.purchase_order?.trim() || null;
@@ -238,6 +252,7 @@ export function useUpdateInvoice() {
         .eq('id', data.id)
         .select(`
           *,
+          client:clients(id, name, rfc),
           contact:contacts(id, name, type, rfc),
           collaborator:collaborators!invoices_collaborator_id_fkey(id, name),
           branch:branches(id, name)

@@ -6,7 +6,7 @@ import { format } from "date-fns";
 import { CalendarIcon, Upload, X, Loader2, FileText, UserPlus } from "lucide-react";
 import { useCreateInvoice, useInvoices } from "@/hooks/useInvoices";
 import { useContacts } from "@/hooks/useContacts";
-import { useBranches } from "@/hooks/useBranches";
+import { useBranchesWithSellers } from "@/hooks/useBranchesWithSellers";
 import { useVendedores } from "@/hooks/useVendedores";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -98,7 +98,7 @@ export function InvoiceForm({ open, onOpenChange }: InvoiceFormProps) {
   const createInvoice = useCreateInvoice();
   const { data: existingInvoices = [] } = useInvoices();
   const { data: allContacts = [] } = useContacts();
-  const { data: branches = [] } = useBranches();
+  const { data: branches = [] } = useBranchesWithSellers();
   const { vendedores } = useVendedores();
 
   const contacts = allContacts.filter((c) => c.type === "client");
@@ -266,6 +266,7 @@ export function InvoiceForm({ open, onOpenChange }: InvoiceFormProps) {
         if (data && !data.error) {
           if (data.invoice_number) form.setValue("invoice_number", data.invoice_number);
           if (data.uuid) form.setValue("uuid_sat", data.uuid);
+          if (data.purchase_order) form.setValue("purchase_order", data.purchase_order);
           if (data.currency) form.setValue("currency", data.currency as any);
           if (data.amount) {
             form.setValue("amount", formatAmount(String(data.amount)));

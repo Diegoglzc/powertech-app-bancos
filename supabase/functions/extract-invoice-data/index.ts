@@ -5,6 +5,13 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+// Format invoice number with zero-padded folio (minimum 4 digits)
+function formatInvoiceNumber(serie: string | null, folio: string | null): string | null {
+  if (!folio) return null;
+  const paddedFolio = folio.padStart(4, '0');
+  return serie ? `${serie}${paddedFolio}` : paddedFolio;
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
@@ -25,48 +32,42 @@ serve(async (req) => {
       throw new Error("LOVABLE_API_KEY is not configured");
     }
 
-    // Extract UUID from XML first for validation
+    // ============ EXTRACT DATA FROM XML ============
+    // UUID from XML (authoritative source)
     const uuidMatch = xmlContent.match(/<[^:]*:?TimbreFiscalDigital[^>]*UUID="([^"]*)"/i);
     const xmlUuid = uuidMatch ? uuidMatch[1].trim().toUpperCase() : null;
 
-    // Extract invoice number from XML
+    // Invoice number from XML: Serie + Folio (zero-padded to 4 digits minimum)
     const folioMatch = xmlContent.match(/Folio="([^"]*)"/i);
     const serieMatch = xmlContent.match(/Serie="([^"]*)"/i);
-    const xmlInvoiceNumber = serieMatch && folioMatch 
-      ? `${serieMatch[1]}${folioMatch[1]}` 
-      : folioMatch ? folioMatch[1] : null;
+    const xmlInvoiceNumber = formatInvoiceNumber(
+      serieMatch ? serieMatch[1] : null,
+      folioMatch ? folioMatch[1] : null
+    );
 
-    // Extract TOTAL amount from XML (not subtotal)
-    // NOTE: Use \bTotal to avoid matching SubTotal="..."
+    // Total amount from XML (NOT subtotal - use word boundary)
     const totalMatch = xmlContent.match(/\bTotal="([^"]*)"/i);
     const xmlAmount = totalMatch ? parseFloat(totalMatch[1]) : null;
 
-    // Extract currency from XML
+    // Currency from XML
     const currencyMatch = xmlContent.match(/Moneda="([^"]*)"/i);
     const xmlCurrency = currencyMatch ? currencyMatch[1].toUpperCase() : "MXN";
 
-    // Extract issue date from XML
-    const fechaMatch = xmlContent.match(/Fecha="([^"]*)"/i);
-    const xmlIssueDate = fechaMatch ? fechaMatch[1].split("T")[0] : null;
-
-    // Extract client name from XML (Receptor)
+    // Client name from XML (Receptor) - for auto-matching
     const receptorMatch = xmlContent.match(/<[^:]*:?Receptor[^>]*Nombre="([^"]*)"/i);
     const clientName = receptorMatch ? receptorMatch[1].trim() : null;
 
-    // Use AI to extract additional data from PDF (including purchase order and due date)
-    // The AI prompt is very specific about how to find the purchase order in Power Tech invoices
+    // ============ EXTRACT DATA FROM PDF VIA AI ============
+    // The AI will extract: purchase_order, issue_date, due_date, and UUID for validation
     const prompt = `Analiza esta factura mexicana (CFDI) en formato PDF.
 
-Extrae la siguiente información:
-1. Número de factura (serie + folio, ej: "FCEDM-0145")
-2. UUID/Folio Fiscal (formato: XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX)
-3. Fecha de emisión (formato: YYYY-MM-DD) - busca "Fecha de factura"
-4. Fecha de vencimiento (formato: YYYY-MM-DD) - busca específicamente "Fecha límite" en la tabla de encabezados
-5. Monto TOTAL (el monto final CON IVA incluido, NO el subtotal)
-6. Moneda (MXN, USD, EUR)
-7. Nombre del cliente/receptor
+Extrae ÚNICAMENTE la siguiente información del PDF:
 
-8. ORDEN DE COMPRA - REGLAS MUY IMPORTANTES:
+1. Fecha de emisión (formato: YYYY-MM-DD) - busca "Fecha de factura" o "Fecha de Emisión"
+2. Fecha de vencimiento (formato: YYYY-MM-DD) - busca específicamente "Fecha límite" en la tabla de encabezados
+3. Folio Fiscal / UUID - busca el texto "Folio Fiscal:" en la sección "Información Extra" cerca del final del documento. El UUID tiene formato: XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX
+
+4. ORDEN DE COMPRA - REGLAS MUY IMPORTANTES:
    - La factura tiene una tabla con columnas como: "Fecha de factura", "Fecha límite", "Fecha de entrega", "Origen", "Código de cliente", "Uso", "Forma de Pago", "Método de Pago"
    - SOLO si existe una columna llamada "Referencia" en esa fila de encabezados, entonces hay Orden de Compra
    - Si existe "Referencia", el número de OC es el valor que está DEBAJO de esa columna (ej: "4547253751")
@@ -74,19 +75,15 @@ Extrae la siguiente información:
    - NO confundas "Referencia" con otros campos como "Código de cliente", "Origen", etc.
 
 IMPORTANTE: 
-- Para el monto, usa el TOTAL (con IVA), NO el subtotal
 - Para la fecha de vencimiento, usa "Fecha límite", NO la fecha de emisión
 - Para purchase_order, SOLO devuelve un valor si existe la columna "Referencia"
+- El UUID/Folio Fiscal lo usaremos para validar que el PDF corresponda al XML
 
 Responde ÚNICAMENTE con JSON válido:
 {
-  "invoice_number": "string o null",
-  "uuid": "string o null",
   "issue_date": "YYYY-MM-DD o null",
   "due_date": "YYYY-MM-DD o null",
-  "amount": number o null,
-  "currency": "MXN" | "USD" | "EUR",
-  "client_name": "string o null",
+  "uuid": "string o null",
   "purchase_order": "string o null"
 }
 
@@ -101,7 +98,7 @@ No incluyas explicaciones, solo el JSON.`;
       body: JSON.stringify({
         model: "google/gemini-3-flash-preview",
         messages: [
-          { role: "system", content: "Eres un experto en extracción de datos de facturas mexicanas CFDI. Extrae datos precisos y responde solo con JSON válido. Para el monto siempre usa el TOTAL (con impuestos), nunca el subtotal." },
+          { role: "system", content: "Eres un experto en extracción de datos de facturas mexicanas CFDI. Extrae datos precisos y responde solo con JSON válido." },
           { 
             role: "user", 
             content: [
@@ -134,18 +131,19 @@ No incluyas explicaciones, solo el JSON.`;
       const errorText = await response.text();
       console.error("AI gateway error:", response.status, errorText);
       
-      // Fallback to XML data only
+      // Fallback to XML data only (no PDF validation possible)
       return new Response(
         JSON.stringify({
           invoice_number: xmlInvoiceNumber,
           uuid: xmlUuid,
-          issue_date: xmlIssueDate,
+          issue_date: null,
           due_date: null,
           amount: xmlAmount,
           currency: xmlCurrency,
           client_name: clientName,
-          purchase_order: null,
-          source: "xml_only"
+          purchase_order: "NA",
+          source: "xml_only",
+          validation_skipped: true
         }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
@@ -154,35 +152,48 @@ No incluyas explicaciones, solo el JSON.`;
     const aiResponse = await response.json();
     const content = aiResponse.choices?.[0]?.message?.content || "";
 
-    // Parse AI response
-    let extractedData: any = {};
+    // Parse AI response for PDF data
+    let pdfData: any = {};
     try {
-      // Try to extract JSON from response
       const jsonMatch = content.match(/\{[\s\S]*\}/);
       if (jsonMatch) {
-        extractedData = JSON.parse(jsonMatch[0]);
+        pdfData = JSON.parse(jsonMatch[0]);
       }
     } catch (parseError) {
       console.error("Error parsing AI response:", parseError);
     }
 
-    // Merge AI data with XML data (XML takes precedence for certain fields like UUID and Total)
-    const finalData = {
-      invoice_number: extractedData.invoice_number || xmlInvoiceNumber,
-      uuid: xmlUuid || extractedData.uuid, // XML UUID is authoritative
-      issue_date: xmlIssueDate || extractedData.issue_date,
-      due_date: extractedData.due_date || null, // AI extraction for due date
-      amount: xmlAmount || extractedData.amount, // XML Total is authoritative
-      currency: xmlCurrency || extractedData.currency || "MXN",
-      client_name: clientName || extractedData.client_name,
-      purchase_order: extractedData.purchase_order || "NA", // "NA" when no purchase order found
-    };
-
-    // Validate UUID consistency between PDF extraction and XML
-    if (extractedData.uuid && xmlUuid && 
-        extractedData.uuid.toUpperCase() !== xmlUuid.toUpperCase()) {
-      console.warn("UUID mismatch between PDF and XML, using XML UUID");
+    // ============ VALIDATE UUID MATCH ============
+    const pdfUuid = pdfData.uuid ? pdfData.uuid.trim().toUpperCase() : null;
+    
+    if (xmlUuid && pdfUuid && xmlUuid !== pdfUuid) {
+      // UUID mismatch - PDF and XML are from different invoices
+      return new Response(
+        JSON.stringify({
+          error: "uuid_mismatch",
+          message: "El PDF y el XML no corresponden a la misma factura. Los folios fiscales (UUID) no coinciden.",
+          xml_uuid: xmlUuid,
+          pdf_uuid: pdfUuid
+        }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
     }
+
+    // ============ BUILD FINAL RESPONSE ============
+    // XML is authoritative for: invoice_number, uuid, amount, currency
+    // PDF is authoritative for: issue_date, due_date, purchase_order
+    const finalData = {
+      // From XML (authoritative)
+      invoice_number: xmlInvoiceNumber,
+      uuid: xmlUuid,
+      amount: xmlAmount,
+      currency: xmlCurrency,
+      client_name: clientName,
+      // From PDF (via AI)
+      issue_date: pdfData.issue_date || null,
+      due_date: pdfData.due_date || null,
+      purchase_order: pdfData.purchase_order || "NA",
+    };
 
     return new Response(
       JSON.stringify(finalData),

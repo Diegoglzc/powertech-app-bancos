@@ -102,7 +102,7 @@ export function InvoiceTimeline({
               {index > 0 && (
                 <div 
                   className={cn(
-                    "h-0.5 w-16 sm:w-24 md:w-32 lg:w-48",
+                    "h-0.5 flex-1 min-w-[100px] sm:min-w-[150px] md:min-w-[200px] lg:min-w-[300px] xl:min-w-[400px]",
                     getLineColor(index - 1)
                   )}
                 />

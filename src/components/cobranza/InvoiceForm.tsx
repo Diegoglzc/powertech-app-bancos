@@ -258,6 +258,30 @@ export function InvoiceForm({ open, onOpenChange }: InvoiceFormProps) {
           } else {
             toast.error("Error al procesar los archivos");
           }
+          setUploadedPdf(null);
+          setUploadedXml(null);
+          setIsProcessing(false);
+          return;
+        }
+
+        // Check for UUID mismatch error from backend
+        if (data?.error === "uuid_mismatch") {
+          toast.error("Los archivos PDF y XML no corresponden a la misma factura. Los folios fiscales (UUID) no coinciden.", {
+            duration: 6000,
+          });
+          setUploadedPdf(null);
+          setUploadedXml(null);
+          form.reset();
+          setIsProcessing(false);
+          return;
+        }
+
+        // Check for any other error from backend
+        if (data?.error) {
+          toast.error(data.message || "Error al procesar los archivos");
+          setUploadedPdf(null);
+          setUploadedXml(null);
+          form.reset();
           setIsProcessing(false);
           return;
         }

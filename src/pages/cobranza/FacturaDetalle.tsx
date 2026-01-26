@@ -5,15 +5,37 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useInvoice } from "@/hooks/useInvoices";
+import { useInvoiceDocuments, useUploadInvoiceDocument, type InvoiceDocumentType } from "@/hooks/useInvoiceDocuments";
 import { formatCurrency } from "@/types";
-import { format } from "date-fns";
+import { format, differenceInDays } from "date-fns";
 import { es } from "date-fns/locale";
-import { ArrowLeft, FileText, Calendar, Building2, User, DollarSign } from "lucide-react";
+import { 
+  ArrowLeft, 
+  CheckCircle, 
+  Circle, 
+  Upload, 
+  FileText,
+  FileCode,
+  FileCheck,
+  Truck
+} from "lucide-react";
+import { useRef } from "react";
+
+// Document type configuration for display
+const REQUIRED_DOCUMENTS = [
+  { type: 'pdf' as InvoiceDocumentType, label: 'PDF de Factura', icon: FileText },
+  { type: 'xml' as InvoiceDocumentType, label: 'XML de Factura', icon: FileCode },
+  { type: 'purchase_order' as InvoiceDocumentType, label: 'Orden de Compra', icon: FileCheck },
+  { type: 'other' as InvoiceDocumentType, label: 'Evidencia de Entrega / Orden de Servicio', icon: Truck },
+];
 
 const FacturaDetalle = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { data: invoice, isLoading, isError } = useInvoice(id || null);
+  const { data: documents = [] } = useInvoiceDocuments(id || null);
+  const uploadDocument = useUploadInvoiceDocument();
+  const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -27,28 +49,60 @@ const FacturaDetalle = () => {
     }
   };
 
+  // Calculate documentation progress
+  const uploadedDocTypes = new Set(documents.map(d => d.document_type));
+  const docProgress = Math.round((uploadedDocTypes.size / REQUIRED_DOCUMENTS.length) * 100);
+
+  // Calculate days since registration
+  const daysSinceCreation = invoice ? differenceInDays(new Date(), new Date(invoice.created_at)) : 0;
+
+  // Handle file upload
+  const handleFileUpload = async (documentType: InvoiceDocumentType, file: File) => {
+    if (!id) return;
+    await uploadDocument.mutateAsync({
+      invoiceId: id,
+      file,
+      documentType,
+    });
+  };
+
+  const triggerFileInput = (docType: string) => {
+    fileInputRefs.current[docType]?.click();
+  };
+
+  // Determine payment timeline status
+  const getPaymentStatus = () => {
+    if (!invoice) return 'pending';
+    if (invoice.payment_status === 'paid') return 'paid';
+    const now = new Date();
+    if (new Date(invoice.due_date) < now) return 'overdue';
+    return 'pending';
+  };
+
+  const paymentStatus = getPaymentStatus();
+
   if (isLoading) {
     return (
-      <CobranzaLayout title="Detalle de Factura" subtitle="Cargando...">
-        <Card>
-          <CardContent className="py-8">
-            <div className="space-y-4">
-              {[1, 2, 3, 4].map((i) => (
-                <Skeleton key={i} className="h-12 w-full" />
-              ))}
-            </div>
-          </CardContent>
-        </Card>
+      <CobranzaLayout title="Cargando..." subtitle="Detalles y documentación">
+        <div className="space-y-6">
+          {[1, 2, 3].map((i) => (
+            <Card key={i}>
+              <CardContent className="py-8">
+                <Skeleton className="h-32 w-full" />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
       </CobranzaLayout>
     );
   }
 
   if (isError || !invoice) {
     return (
-      <CobranzaLayout title="Detalle de Factura" subtitle="Error">
+      <CobranzaLayout title="Error" subtitle="No se encontró la factura">
         <Card>
           <CardContent className="py-8 text-center">
-            <p className="text-muted-foreground mb-4">No se encontró la factura</p>
+            <p className="text-muted-foreground mb-4">No se encontró la factura solicitada</p>
             <Button onClick={() => navigate("/cobranza/facturas")}>
               <ArrowLeft className="h-4 w-4 mr-2" />
               Volver a Facturas
@@ -62,158 +116,258 @@ const FacturaDetalle = () => {
   return (
     <CobranzaLayout 
       title={`Factura ${invoice.invoice_number}`}
-      subtitle="Detalle de la factura"
-      actions={
-        <Button variant="outline" onClick={() => navigate("/cobranza/facturas")}>
+      subtitle="Detalles y documentación"
+      actions={getStatusBadge(invoice.payment_status || "pending")}
+    >
+      <div className="space-y-6">
+        {/* Back button */}
+        <Button 
+          variant="ghost" 
+          onClick={() => navigate("/cobranza/facturas")}
+          className="mb-2"
+        >
           <ArrowLeft className="h-4 w-4 mr-2" />
           Volver
         </Button>
-      }
-    >
-      <div className="grid gap-6 md:grid-cols-2">
-        {/* Información General */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <FileText className="h-5 w-5" />
-              Información General
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Número de Factura</span>
-              <span className="font-medium">{invoice.invoice_number}</span>
-            </div>
-            {invoice.uuid_sat && (
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">UUID SAT</span>
-                <span className="font-mono text-sm">{invoice.uuid_sat}</span>
-              </div>
-            )}
-            {invoice.purchase_order && (
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Orden de Compra</span>
-                <span className="font-medium">{invoice.purchase_order}</span>
-              </div>
-            )}
-            <div className="flex justify-between items-center">
-              <span className="text-muted-foreground">Estado</span>
-              {getStatusBadge(invoice.payment_status || "pending")}
-            </div>
-          </CardContent>
-        </Card>
 
-        {/* Monto */}
+        {/* Proceso Power Tech */}
         <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <DollarSign className="h-5 w-5" />
-              Monto
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Monto Total</span>
-              <span className="text-2xl font-bold">
-                {formatCurrency(invoice.amount, invoice.currency)}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Moneda</span>
-              <span className="font-medium">{invoice.currency}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Monto Pagado</span>
-              <span className="font-medium">
-                {formatCurrency(invoice.paid_amount || 0, invoice.currency)}
-              </span>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Cliente */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <User className="h-5 w-5" />
-              Cliente
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Nombre</span>
-              <span className="font-medium">
-                {invoice.client?.name || invoice.contact?.name || "-"}
-              </span>
-            </div>
-            {(invoice.client?.rfc || invoice.contact?.rfc) && (
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">RFC</span>
-                <span className="font-mono">{invoice.client?.rfc || invoice.contact?.rfc}</span>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Fechas */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Calendar className="h-5 w-5" />
-              Fechas
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Fecha de Emisión</span>
-              <span className="font-medium">
-                {format(new Date(invoice.issue_date), "dd MMMM yyyy", { locale: es })}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Fecha de Vencimiento</span>
-              <span className="font-medium">
-                {format(new Date(invoice.due_date), "dd MMMM yyyy", { locale: es })}
-              </span>
-            </div>
-            {invoice.collection_date && (
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Fecha de Cobro</span>
-                <span className="font-medium">
-                  {format(new Date(invoice.collection_date), "dd MMMM yyyy", { locale: es })}
-                </span>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Asignación */}
-        <Card className="md:col-span-2">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Building2 className="h-5 w-5" />
-              Asignación
-            </CardTitle>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-lg">Proceso Power Tech</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Sucursal</span>
-                <span className="font-medium">{invoice.branch?.name || "-"}</span>
+            <div className="flex items-center justify-between relative py-8">
+              {/* Progress line */}
+              <div className="absolute left-[60px] right-[60px] top-1/2 h-0.5 bg-accent -translate-y-1/2" />
+              
+              {/* Registro step */}
+              <div className="relative z-10 flex flex-col items-center">
+                <div className="w-12 h-12 rounded-full bg-accent/20 border-2 border-accent flex items-center justify-center">
+                  <CheckCircle className="h-6 w-6 text-accent" />
+                </div>
+                <span className="mt-2 text-sm font-medium">Registro</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Vendedor</span>
-                <span className="font-medium">{invoice.collaborator?.name || "-"}</span>
+
+              {/* Documentación step */}
+              <div className="relative z-10 flex flex-col items-center">
+                <div className={`w-12 h-12 rounded-full flex items-center justify-center border-2 ${
+                  docProgress === 100 
+                    ? 'bg-accent/20 border-accent' 
+                    : 'bg-orange-100 border-orange-400'
+                }`}>
+                  {docProgress === 100 ? (
+                    <CheckCircle className="h-6 w-6 text-accent" />
+                  ) : (
+                    <Circle className="h-6 w-6 text-orange-400" />
+                  )}
+                </div>
+                <span className="mt-2 text-sm font-medium">Documentación</span>
+                {daysSinceCreation > 0 && (
+                  <span className="text-xs text-orange-500">{daysSinceCreation}d</span>
+                )}
+              </div>
+
+              {/* Progress percentage */}
+              <div className="absolute right-0 top-1/2 -translate-y-1/2">
+                <span className={`text-3xl font-bold ${
+                  docProgress === 100 ? 'text-accent' : 'text-orange-500'
+                }`}>
+                  {docProgress}%
+                </span>
               </div>
             </div>
           </CardContent>
         </Card>
+
+        {/* Proceso del Cliente */}
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-lg">Proceso del Cliente</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex items-center justify-around py-8">
+              {/* Pendiente */}
+              <div className="flex flex-col items-center">
+                <div className={`w-12 h-12 rounded-full flex items-center justify-center border-2 ${
+                  paymentStatus === 'pending' || paymentStatus === 'overdue' || paymentStatus === 'paid'
+                    ? 'bg-accent/20 border-accent'
+                    : 'bg-muted border-muted-foreground/30'
+                }`}>
+                  {(paymentStatus === 'pending' || paymentStatus === 'overdue' || paymentStatus === 'paid') ? (
+                    <CheckCircle className="h-6 w-6 text-accent" />
+                  ) : (
+                    <Circle className="h-6 w-6 text-muted-foreground/50" />
+                  )}
+                </div>
+                <span className="mt-2 text-sm font-medium">Pendiente</span>
+              </div>
+
+              {/* Vencida */}
+              <div className="flex flex-col items-center">
+                <div className={`w-12 h-12 rounded-full flex items-center justify-center border-2 ${
+                  paymentStatus === 'overdue' || paymentStatus === 'paid'
+                    ? 'bg-accent/20 border-accent'
+                    : 'bg-muted border-muted-foreground/30'
+                }`}>
+                  {(paymentStatus === 'overdue' || paymentStatus === 'paid') ? (
+                    <CheckCircle className="h-6 w-6 text-accent" />
+                  ) : (
+                    <Circle className="h-6 w-6 text-muted-foreground/50" />
+                  )}
+                </div>
+                <span className="mt-2 text-sm font-medium">Vencida</span>
+              </div>
+
+              {/* Pagada */}
+              <div className="flex flex-col items-center">
+                <div className={`w-12 h-12 rounded-full flex items-center justify-center border-2 ${
+                  paymentStatus === 'paid'
+                    ? 'bg-accent/20 border-accent'
+                    : 'bg-muted border-muted-foreground/30'
+                }`}>
+                  {paymentStatus === 'paid' ? (
+                    <CheckCircle className="h-6 w-6 text-accent" />
+                  ) : (
+                    <Circle className="h-6 w-6 text-muted-foreground/50" />
+                  )}
+                </div>
+                <span className="mt-2 text-sm font-medium">Pagada</span>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Información General y Documentos */}
+        <div className="grid gap-6 lg:grid-cols-2">
+          {/* Información General */}
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-lg">Información General</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div>
+                <span className="text-sm text-accent">Cliente</span>
+                <p className="font-medium">{invoice.client?.name || invoice.contact?.name || "-"}</p>
+                <p className="text-sm text-accent">{invoice.branch?.name || ""}</p>
+              </div>
+
+              <div>
+                <span className="text-sm text-accent">Vendedor</span>
+                <p className="font-medium">{invoice.collaborator?.name || "-"}</p>
+              </div>
+
+              {invoice.uuid_sat && (
+                <div>
+                  <span className="text-sm text-accent">UUID</span>
+                  <p className="font-mono text-sm break-all">{invoice.uuid_sat}</p>
+                </div>
+              )}
+
+              <div>
+                <span className="text-sm text-accent">Orden de Compra</span>
+                <p className="font-medium">{invoice.purchase_order || "NA"}</p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <span className="text-sm text-accent">Monto</span>
+                  <p className="font-medium">{formatCurrency(invoice.amount, invoice.currency)}</p>
+                </div>
+                <div>
+                  <span className="text-sm text-accent">Moneda</span>
+                  <p className="font-medium">{invoice.currency}</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <span className="text-sm text-accent">Fecha de Emisión</span>
+                  <p className="font-medium">
+                    {format(new Date(invoice.issue_date), "dd/MM/yyyy")}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-sm text-accent">Fecha de Vencimiento</span>
+                  <p className="font-medium">
+                    {format(new Date(invoice.due_date), "dd/MM/yyyy")}
+                  </p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Documentos */}
+          <Card>
+            <CardHeader className="pb-2 flex flex-row items-center justify-between">
+              <CardTitle className="text-lg">Documentos</CardTitle>
+              <span className="text-sm text-muted-foreground">
+                {uploadedDocTypes.size} / {REQUIRED_DOCUMENTS.length}
+              </span>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {REQUIRED_DOCUMENTS.map((doc) => {
+                const uploadedDoc = documents.find(d => d.document_type === doc.type);
+                const Icon = doc.icon;
+
+                return (
+                  <div 
+                    key={doc.type}
+                    className="flex items-center justify-between p-3 rounded-lg border bg-muted/30"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className={`w-8 h-8 rounded-full flex items-center justify-center ${
+                        uploadedDoc 
+                          ? 'bg-accent/20 text-accent' 
+                          : 'bg-muted text-muted-foreground'
+                      }`}>
+                        {uploadedDoc ? (
+                          <CheckCircle className="h-4 w-4" />
+                        ) : (
+                          <Circle className="h-4 w-4" />
+                        )}
+                      </div>
+                      <div>
+                        <p className="font-medium text-sm">{doc.label}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {uploadedDoc ? 'Cargado' : 'Pendiente'}
+                        </p>
+                      </div>
+                    </div>
+                    
+                    <input
+                      type="file"
+                      ref={el => fileInputRefs.current[doc.type] = el}
+                      className="hidden"
+                      accept={doc.type === 'xml' ? '.xml' : doc.type === 'pdf' ? '.pdf' : '*'}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          handleFileUpload(doc.type, file);
+                          e.target.value = '';
+                        }
+                      }}
+                    />
+                    
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => triggerFileInput(doc.type)}
+                      disabled={uploadDocument.isPending}
+                    >
+                      <Upload className="h-4 w-4" />
+                    </Button>
+                  </div>
+                );
+              })}
+            </CardContent>
+          </Card>
+        </div>
 
         {/* Notas */}
         {invoice.notes && (
-          <Card className="md:col-span-2">
-            <CardHeader>
-              <CardTitle>Notas</CardTitle>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-lg">Notas</CardTitle>
             </CardHeader>
             <CardContent>
               <p className="text-muted-foreground">{invoice.notes}</p>

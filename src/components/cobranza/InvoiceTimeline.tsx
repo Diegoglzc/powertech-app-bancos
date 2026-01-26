@@ -1,4 +1,4 @@
-import { CheckCircle, Circle } from "lucide-react";
+import { CheckCircle, Circle, AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface TimelineStep {
@@ -28,6 +28,12 @@ export function InvoiceTimeline({
   const totalSteps = steps.length;
   const percentage = totalSteps > 0 ? (completedSteps / totalSteps) * 100 : 0;
 
+  // Find the step with daysInProgress for the alert
+  const pendingStepWithDays = steps.find(s => !s.completed && s.daysInProgress !== undefined);
+  const daysInProgress = pendingStepWithDays?.daysInProgress || 0;
+  const isCritical = daysInProgress >= 7;
+  const isWarning = daysInProgress >= 3 && daysInProgress < 7;
+
   const getLineColor = (index: number) => {
     if (disabled) return "bg-muted";
     
@@ -47,13 +53,6 @@ export function InvoiceTimeline({
     return "bg-accent";
   };
 
-  const getUrgencyLevel = (step: TimelineStep) => {
-    if (step.completed || !step.daysInProgress) return "normal";
-    if (step.daysInProgress >= 7) return "critical";
-    if (step.daysInProgress >= 3) return "warning";
-    return "normal";
-  };
-
   const getNodeColor = (step: TimelineStep, index: number) => {
     if (disabled) return "text-muted-foreground border-muted";
     
@@ -64,9 +63,8 @@ export function InvoiceTimeline({
     if (colorScheme === "green") return step.completed ? "text-accent border-accent bg-accent/10" : "text-muted-foreground border-muted";
     
     if (!step.completed) {
-      const urgency = getUrgencyLevel(step);
-      if (urgency === "critical") return "text-destructive border-destructive bg-destructive/20 border-2";
-      if (urgency === "warning") return "text-warning border-warning bg-warning/20 border-2";
+      if (step.daysInProgress !== undefined && step.daysInProgress >= 7) return "text-destructive border-destructive bg-destructive/20 border-2";
+      if (step.daysInProgress !== undefined && step.daysInProgress >= 3) return "text-warning border-warning bg-warning/20 border-2";
       return "text-muted-foreground border-muted";
     }
     
@@ -112,9 +110,11 @@ export function InvoiceTimeline({
               {/* Step node */}
               <div className="relative flex flex-col items-center">
                 <div className={cn(
-                  "w-14 h-14 rounded-full flex items-center justify-center border-2",
+                  "w-14 h-14 rounded-full flex items-center justify-center border-2 transition-all",
                   getNodeColor(step, index),
-                  step.isClickable && !disabled && "cursor-pointer hover:opacity-80"
+                  step.isClickable && !disabled && "cursor-pointer hover:opacity-80",
+                  // Add pulse animation for critical steps
+                  !step.completed && step.daysInProgress !== undefined && step.daysInProgress >= 7 && "animate-pulse"
                 )}
                   onClick={() => step.isClickable && !disabled && step.onClick?.()}
                 >
@@ -123,27 +123,12 @@ export function InvoiceTimeline({
                   ) : (
                     <Circle className="h-7 w-7" />
                   )}
-                  {!step.completed && step.daysInProgress && step.daysInProgress >= 3 && (
-                    <span className="absolute -top-1 -right-1 w-4 h-4 bg-destructive rounded-full animate-pulse" />
-                  )}
                 </div>
 
                 {/* Step label */}
-                <div className="absolute -bottom-10 flex flex-col items-center whitespace-nowrap">
-                  <span className="text-sm font-medium">
-                    {step.label}
-                  </span>
-                  <span className={cn(
-                    "text-xs",
-                    !step.completed && step.daysInProgress && step.daysInProgress > 0 ? (
-                      getUrgencyLevel(step) === "critical" ? "text-destructive font-bold" :
-                      getUrgencyLevel(step) === "warning" ? "text-warning font-semibold" :
-                      "text-muted-foreground"
-                    ) : "opacity-0"
-                  )}>
-                    {!step.completed && step.daysInProgress && step.daysInProgress > 0 ? `${step.daysInProgress}d` : '\u00A0'}
-                  </span>
-                </div>
+                <span className="absolute -bottom-8 text-sm font-medium whitespace-nowrap">
+                  {step.label}
+                </span>
               </div>
             </div>
           ))}
@@ -156,6 +141,38 @@ export function InvoiceTimeline({
           </span>
         )}
       </div>
+
+      {/* Days counter alert - shown below the timeline when there's a pending step with days */}
+      {pendingStepWithDays && daysInProgress > 0 && (
+        <div className={cn(
+          "flex items-center justify-center gap-2 py-3 px-4 rounded-lg transition-all",
+          isCritical 
+            ? "bg-destructive/10 border border-destructive animate-pulse" 
+            : isWarning 
+              ? "bg-warning/10 border border-warning"
+              : "bg-muted border border-border"
+        )}>
+          {isCritical && (
+            <AlertTriangle className="h-5 w-5 text-destructive animate-bounce" />
+          )}
+          <span className={cn(
+            "text-sm font-medium",
+            isCritical 
+              ? "text-destructive" 
+              : isWarning 
+                ? "text-warning" 
+                : "text-muted-foreground"
+          )}>
+            {isCritical 
+              ? `¡Atención! ${daysInProgress} días en ${pendingStepWithDays.label}` 
+              : `${daysInProgress} días en ${pendingStepWithDays.label}`
+            }
+          </span>
+          {isCritical && (
+            <AlertTriangle className="h-5 w-5 text-destructive animate-bounce" />
+          )}
+        </div>
+      )}
     </div>
   );
 }

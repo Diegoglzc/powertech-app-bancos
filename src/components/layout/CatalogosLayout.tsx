@@ -86,14 +86,6 @@ export const CatalogosLayout = ({ children, title, subtitle }: CatalogosLayoutPr
             )}
           </div>
           
-          <button
-            onClick={() => navigate("/")}
-            className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Volver al selector
-          </button>
-
           <nav className="flex flex-1 flex-col">
             <ul role="list" className="flex flex-1 flex-col gap-y-7">
               <li>
@@ -127,7 +119,14 @@ export const CatalogosLayout = ({ children, title, subtitle }: CatalogosLayoutPr
                 </ul>
               </li>
 
-              <li className="mt-auto">
+              <li className="mt-auto space-y-1">
+                <button
+                  onClick={() => navigate("/")}
+                  className="group -mx-2 flex w-full gap-x-3 rounded-md p-2 text-sm font-semibold leading-6 text-muted-foreground hover:bg-accent hover:text-foreground"
+                >
+                  <ArrowLeft className="h-6 w-6 shrink-0" />
+                  Cambiar aplicación
+                </button>
                 <button
                   onClick={handleSignOut}
                   className="group -mx-2 flex w-full gap-x-3 rounded-md p-2 text-sm font-semibold leading-6 text-muted-foreground hover:bg-accent hover:text-foreground"

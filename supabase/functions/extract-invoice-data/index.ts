@@ -37,7 +37,8 @@ serve(async (req) => {
       : folioMatch ? folioMatch[1] : null;
 
     // Extract TOTAL amount from XML (not subtotal)
-    const totalMatch = xmlContent.match(/Total="([^"]*)"/i);
+    // NOTE: Use \bTotal to avoid matching SubTotal="..."
+    const totalMatch = xmlContent.match(/\bTotal="([^"]*)"/i);
     const xmlAmount = totalMatch ? parseFloat(totalMatch[1]) : null;
 
     // Extract currency from XML
@@ -56,6 +57,57 @@ serve(async (req) => {
     const condicionesPagoMatch = xmlContent.match(/CondicionesDePago="([^"]*)"/i);
     const condicionesPago = condicionesPagoMatch ? condicionesPagoMatch[1] : null;
 
+    const extractPurchaseOrderFromXml = (xml: string): string | null => {
+      const attr = xml.match(/\b(?:OrdenCompra|PurchaseOrder|BuyerOrder|BuyerOrderReference|OrderReference|Referencia)="([^"]{4,80})"/i);
+      if (attr?.[1]) {
+        const v = String(attr[1]).trim();
+        // Prefer long digit-ish values
+        const digits = v.match(/\d{6,20}/)?.[0];
+        return digits || v;
+      }
+
+      const patterns = [
+        /(?:Orden\s*de\s*Compra|Orden\s*Compra|O\.?\s*C\.?|Purchase\s*Order|PO|Referencia|Ref\.?)[^\d]{0,30}(\d{6,20})/i,
+        /\b(\d{8,20})\b(?=[^\n]{0,60}(?:Orden\s*de\s*Compra|O\.?\s*C\.?|Purchase\s*Order|PO|Referencia|Ref\.?))/i,
+      ];
+      for (const p of patterns) {
+        const m = xml.match(p);
+        if (m?.[1]) return m[1];
+      }
+      return null;
+    };
+
+    const extractPurchaseOrderFromPdf = (pdfB64: string): string | null => {
+      try {
+        const bytes = Uint8Array.from(atob(pdfB64), (c) => c.charCodeAt(0));
+        // Latin1 keeps byte values 0-255 without throwing on invalid UTF-8
+        const text = new TextDecoder("latin1").decode(bytes);
+
+        // Look for long digit sequences near keywords (Referencia/OC/PO)
+        const keywordRegex = /(referencia|orden\s*de\s*compra|orden\s*compra|\boc\b|purchase\s*order|\bpo\b)/i;
+
+        // First pass: digits near keywords in a small window
+        const digitIter = text.matchAll(/\b\d{8,20}\b/g);
+        for (const m of digitIter) {
+          const start = Math.max(0, m.index! - 120);
+          const end = Math.min(text.length, m.index! + m[0].length + 120);
+          const window = text.slice(start, end);
+          if (keywordRegex.test(window)) return m[0];
+        }
+
+        // Second pass: common label patterns
+        const labeled = text.match(/(?:Referencia|Orden\s*de\s*Compra|OC|PO|Purchase\s*Order)\s*[:#-]?\s*(\d{8,20})/i);
+        if (labeled?.[1]) return labeled[1];
+
+        return null;
+      } catch {
+        return null;
+      }
+    };
+
+    const xmlPurchaseOrder = extractPurchaseOrderFromXml(xmlContent);
+    const pdfPurchaseOrder = extractPurchaseOrderFromPdf(pdfBase64);
+
     // Use AI to extract additional data from PDF (including purchase order and due date)
     const prompt = `Analiza el siguiente contenido de una factura mexicana (CFDI) en formato PDF codificado en base64.
 
@@ -67,7 +119,7 @@ Extrae la siguiente información:
 5. Monto TOTAL (el monto final CON impuestos incluidos, NO el subtotal)
 6. Moneda (MXN, USD, EUR)
 7. Nombre del cliente/receptor
-8. Orden de Compra / Número de referencia / Purchase Order - Busca en campos como "Referencia", "OC", "Orden de Compra", "PO", "Purchase Order", "No. de Orden"
+8. Orden de Compra / Número de referencia / Purchase Order - Busca en campos como "Referencia", "OC", "Orden de Compra", "PO", "Purchase Order", "No. de Orden". En algunas facturas, este dato viene bajo la columna "Referencia".
 
 IMPORTANTE: 
 - Para el monto, SIEMPRE usa el TOTAL final (con IVA incluido), NO el subtotal
@@ -96,7 +148,7 @@ No incluyas explicaciones, solo el JSON.`;
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-2.5-flash",
+        model: "google/gemini-3-flash-preview",
         messages: [
           { role: "system", content: "Eres un experto en extracción de datos de facturas mexicanas CFDI. Extrae datos precisos y responde solo con JSON válido. Para el monto siempre usa el TOTAL (con impuestos), nunca el subtotal." },
           { 
@@ -172,7 +224,7 @@ No incluyas explicaciones, solo el JSON.`;
       amount: xmlAmount || extractedData.amount, // XML Total is authoritative
       currency: xmlCurrency || extractedData.currency || "MXN",
       client_name: clientName || extractedData.client_name,
-      purchase_order: extractedData.purchase_order || null, // AI extraction for purchase order
+      purchase_order: xmlPurchaseOrder || extractedData.purchase_order || pdfPurchaseOrder || null,
     };
 
     // Validate UUID consistency between PDF extraction and XML

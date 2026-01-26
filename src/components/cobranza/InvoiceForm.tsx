@@ -237,62 +237,27 @@ export function InvoiceForm({ open, onOpenChange }: InvoiceFormProps) {
         });
 
         // Step 3: Call edge function to extract data
-        const { data, error } = await supabase.functions.invoke("extract-invoice-data", {
-          body: {
+        // We use fetch directly to properly handle 400 responses with JSON body
+        const functionUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/extract-invoice-data`;
+        const response = await fetch(functionUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
+          },
+          body: JSON.stringify({
             pdfBase64,
             xmlContent,
             pdfFileName: pdfFile.name,
             xmlFileName: xmlFile.name,
-          },
+          }),
         });
 
         if (currentRequestIdRef.current !== reqId) return;
 
-        if (error) {
-          console.error("Error from edge function:", error);
-          
-          // Try to parse error context for structured errors (like uuid_mismatch)
-          let errorContext: any = null;
-          try {
-            if (typeof error.context === "string") {
-              errorContext = JSON.parse(error.context);
-            } else if (error.context) {
-              errorContext = error.context;
-            }
-          } catch {
-            // Not a JSON error context
-          }
+        const data = await response.json();
 
-          // Check for UUID mismatch error
-          if (errorContext?.error === "uuid_mismatch") {
-            toast.error("Los archivos PDF y XML no corresponden a la misma factura. Los folios fiscales (UUID) no coinciden.", {
-              duration: 6000,
-            });
-            setUploadedPdf(null);
-            setUploadedXml(null);
-            form.reset();
-            setIsProcessing(false);
-            return;
-          }
-
-          const errMessage = (error as any)?.message ?? errorContext?.message ?? "";
-          if (errMessage?.includes("Límite") || errMessage?.includes("429")) {
-            toast.error("Límite de solicitudes alcanzado. Intenta de nuevo en unos minutos.");
-          } else if (errMessage?.includes("créditos") || errMessage?.includes("402")) {
-            toast.error("Se requieren créditos. Contacta al administrador.");
-          } else if (errMessage?.includes("uuid_mismatch") || errMessage?.includes("no corresponden")) {
-            toast.error("Los archivos PDF y XML no corresponden a la misma factura.", { duration: 6000 });
-          } else {
-            toast.error(errorContext?.message || "Error al procesar los archivos");
-          }
-          setUploadedPdf(null);
-          setUploadedXml(null);
-          form.reset();
-          setIsProcessing(false);
-          return;
-        }
-
-        // Check for UUID mismatch error from backend
+        // Check for UUID mismatch error (400 response)
         if (data?.error === "uuid_mismatch") {
           toast.error("Los archivos PDF y XML no corresponden a la misma factura. Los folios fiscales (UUID) no coinciden.", {
             duration: 6000,
@@ -304,9 +269,17 @@ export function InvoiceForm({ open, onOpenChange }: InvoiceFormProps) {
           return;
         }
 
-        // Check for any other error from backend
-        if (data?.error) {
-          toast.error(data.message || "Error al procesar los archivos");
+        // Check for other errors
+        if (!response.ok || data?.error) {
+          console.error("Error from edge function:", data);
+          const errMessage = data?.message || data?.error || "";
+          if (errMessage?.includes("Límite") || response.status === 429) {
+            toast.error("Límite de solicitudes alcanzado. Intenta de nuevo en unos minutos.");
+          } else if (errMessage?.includes("créditos") || response.status === 402) {
+            toast.error("Se requieren créditos. Contacta al administrador.");
+          } else {
+            toast.error(data?.message || "Error al procesar los archivos");
+          }
           setUploadedPdf(null);
           setUploadedXml(null);
           form.reset();

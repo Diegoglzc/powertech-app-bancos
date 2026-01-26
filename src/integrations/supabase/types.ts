@@ -672,7 +672,7 @@ export type Database = {
           client_id: string | null
           collaborator_id: string | null
           collection_date: string | null
-          contact_id: string
+          contact_id: string | null
           counterreceipt_complete: boolean
           created_at: string
           created_by: string | null
@@ -699,7 +699,7 @@ export type Database = {
           client_id?: string | null
           collaborator_id?: string | null
           collection_date?: string | null
-          contact_id: string
+          contact_id?: string | null
           counterreceipt_complete?: boolean
           created_at?: string
           created_by?: string | null
@@ -726,7 +726,7 @@ export type Database = {
           client_id?: string | null
           collaborator_id?: string | null
           collection_date?: string | null
-          contact_id?: string
+          contact_id?: string | null
           counterreceipt_complete?: boolean
           created_at?: string
           created_by?: string | null

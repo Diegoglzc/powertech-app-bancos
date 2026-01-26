@@ -142,8 +142,8 @@ export function InvoiceTimeline({
         )}
       </div>
 
-      {/* Days counter alert - shown below the timeline when there's a pending step with days */}
-      {pendingStepWithDays && daysInProgress > 0 && (
+      {/* Days counter alert - shown below the timeline when there's a pending step */}
+      {pendingStepWithDays && daysInProgress !== undefined && (
         <div className={cn(
           "flex items-center justify-center gap-2 py-3 px-4 rounded-lg transition-all mt-2",
           isCritical 

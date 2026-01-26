@@ -411,11 +411,11 @@ const CobranzaDashboard = () => {
                 <table className="w-full">
                   <thead>
                     <tr className="text-left text-sm text-muted-foreground border-b">
-                      <th className="pb-3 font-medium">Factura</th>
-                      <th className="pb-3 font-medium">Cliente</th>
-                      <th className="pb-3 font-medium text-right">Monto</th>
-                      <th className="pb-3 font-medium">Vencimiento</th>
-                      <th className="pb-3 font-medium text-right">Estado</th>
+                      <th className="pb-3 pr-4 font-medium">Factura</th>
+                      <th className="pb-3 px-4 font-medium">Cliente</th>
+                      <th className="pb-3 px-4 font-medium text-right">Monto</th>
+                      <th className="pb-3 px-4 font-medium">Vencimiento</th>
+                      <th className="pb-3 pl-4 font-medium text-right">Estado</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -424,21 +424,21 @@ const CobranzaDashboard = () => {
                         key={invoice.id}
                         className="border-b last:border-0 hover:bg-muted/50"
                       >
-                        <td className="py-3 font-medium">
+                        <td className="py-3 pr-4 font-medium">
                           {invoice.invoice_number}
                         </td>
-                        <td className="py-3">
+                        <td className="py-3 px-4">
                           {invoice.client?.name || invoice.contact?.name || "Sin cliente"}
                         </td>
-                        <td className="py-3 text-right font-medium">
+                        <td className="py-3 px-4 text-right font-medium">
                           {formatCurrency(invoice.amount, invoice.currency)}
                         </td>
-                        <td className="py-3">
+                        <td className="py-3 px-4">
                           {format(new Date(invoice.due_date), "dd MMM yyyy", {
                             locale: es,
                           })}
                         </td>
-                        <td className="py-3 text-right">
+                        <td className="py-3 pl-4 text-right">
                           {getStatusBadge(getActualStatus(invoice))}
                         </td>
                       </tr>

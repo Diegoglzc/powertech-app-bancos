@@ -89,10 +89,10 @@ export function InvoiceTimeline({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <h3 className="text-xl font-semibold">{title}</h3>
 
-      <div className="flex items-center py-8">
+      <div className="flex items-center py-8 pb-12">
         {/* Steps container - centered */}
         <div className="flex-1 flex items-center justify-center">
           {steps.map((step, index) => (

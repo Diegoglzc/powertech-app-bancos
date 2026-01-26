@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 import { DocumentViewerDialog } from "@/components/cobranza/DocumentViewerDialog";
+import { InvoiceTimeline } from "@/components/cobranza/InvoiceTimeline";
 
 // Document type configuration for display
 const REQUIRED_DOCUMENTS = [
@@ -89,12 +90,22 @@ const FacturaDetalle = () => {
 
   const paymentStatus = getPaymentStatus();
 
-  // Get line color based on progress (traffic light)
-  const getProgressLineColor = () => {
-    if (docProgress === 100) return 'bg-accent';
-    if (docProgress >= 50) return 'bg-orange-400';
-    return 'bg-orange-400';
-  };
+  // Power Tech timeline steps
+  const pwtSteps = [
+    { label: "Registro", completed: true },
+    { 
+      label: "Documentación", 
+      completed: isPwtComplete,
+      daysInProgress: !isPwtComplete ? daysSinceCreation : undefined
+    },
+  ];
+
+  // Client process timeline steps
+  const clientSteps = [
+    { label: "Pendiente", completed: isPwtComplete && (paymentStatus === 'pending' || paymentStatus === 'overdue' || paymentStatus === 'paid') },
+    { label: "Vencida", completed: isPwtComplete && (paymentStatus === 'overdue' || paymentStatus === 'paid') },
+    { label: "Pagada", completed: isPwtComplete && paymentStatus === 'paid' },
+  ];
 
   if (isLoading) {
     return (
@@ -147,115 +158,24 @@ const FacturaDetalle = () => {
 
         {/* Proceso Power Tech */}
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-lg">Proceso Power Tech</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-center justify-between relative py-4">
-              {/* Progress line - centered on circles */}
-              <div 
-                className={`absolute left-[24px] right-[120px] h-0.5 top-[calc(50%-8px)] ${getProgressLineColor()}`}
-              />
-              
-              {/* Registro step */}
-              <div className="relative z-10 flex flex-col items-center">
-                <div className="w-12 h-12 rounded-full bg-accent/20 border-2 border-accent flex items-center justify-center">
-                  <CheckCircle className="h-6 w-6 text-accent" />
-                </div>
-                <span className="mt-2 text-sm font-medium">Registro</span>
-              </div>
-
-              {/* Documentación step */}
-              <div className="relative z-10 flex flex-col items-center">
-                <div className={`w-12 h-12 rounded-full flex items-center justify-center border-2 ${
-                  isPwtComplete 
-                    ? 'bg-accent/20 border-accent' 
-                    : 'bg-orange-100 border-orange-400'
-                }`}>
-                  {isPwtComplete ? (
-                    <CheckCircle className="h-6 w-6 text-accent" />
-                  ) : (
-                    <Circle className="h-6 w-6 text-orange-400" />
-                  )}
-                </div>
-                <span className="mt-2 text-sm font-medium">Documentación</span>
-                {!isPwtComplete && daysSinceCreation > 0 && (
-                  <span className="text-xs text-orange-500">{daysSinceCreation}d</span>
-                )}
-              </div>
-
-              {/* Progress percentage */}
-              <div className="relative z-10">
-                <span className={`text-3xl font-bold ${
-                  isPwtComplete ? 'text-accent' : 'text-orange-500'
-                }`}>
-                  {docProgress}%
-                </span>
-              </div>
-            </div>
+          <CardContent className="pt-6 pb-10">
+            <InvoiceTimeline
+              title="Proceso Power Tech"
+              steps={pwtSteps}
+              showPercentage={true}
+            />
           </CardContent>
         </Card>
 
         {/* Proceso del Cliente */}
         <Card className={!isPwtComplete ? 'opacity-50' : ''}>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-lg">Proceso del Cliente</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-center justify-around relative py-4">
-              {/* Connecting lines */}
-              <div className={`absolute left-[16%] right-[16%] h-0.5 top-[calc(50%-8px)] ${
-                isPwtComplete ? 'bg-accent' : 'bg-muted-foreground/30'
-              }`} />
-
-              {/* Pendiente */}
-              <div className="relative z-10 flex flex-col items-center">
-                <div className={`w-12 h-12 rounded-full flex items-center justify-center border-2 ${
-                  isPwtComplete && (paymentStatus === 'pending' || paymentStatus === 'overdue' || paymentStatus === 'paid')
-                    ? 'bg-accent/20 border-accent'
-                    : 'bg-muted border-muted-foreground/30'
-                }`}>
-                  {isPwtComplete && (paymentStatus === 'pending' || paymentStatus === 'overdue' || paymentStatus === 'paid') ? (
-                    <CheckCircle className="h-6 w-6 text-accent" />
-                  ) : (
-                    <Circle className="h-6 w-6 text-muted-foreground/50" />
-                  )}
-                </div>
-                <span className="mt-2 text-sm font-medium">Pendiente</span>
-              </div>
-
-              {/* Vencida */}
-              <div className="relative z-10 flex flex-col items-center">
-                <div className={`w-12 h-12 rounded-full flex items-center justify-center border-2 ${
-                  isPwtComplete && (paymentStatus === 'overdue' || paymentStatus === 'paid')
-                    ? 'bg-accent/20 border-accent'
-                    : 'bg-muted border-muted-foreground/30'
-                }`}>
-                  {isPwtComplete && (paymentStatus === 'overdue' || paymentStatus === 'paid') ? (
-                    <CheckCircle className="h-6 w-6 text-accent" />
-                  ) : (
-                    <Circle className="h-6 w-6 text-muted-foreground/50" />
-                  )}
-                </div>
-                <span className="mt-2 text-sm font-medium">Vencida</span>
-              </div>
-
-              {/* Pagada */}
-              <div className="relative z-10 flex flex-col items-center">
-                <div className={`w-12 h-12 rounded-full flex items-center justify-center border-2 ${
-                  isPwtComplete && paymentStatus === 'paid'
-                    ? 'bg-accent/20 border-accent'
-                    : 'bg-muted border-muted-foreground/30'
-                }`}>
-                  {isPwtComplete && paymentStatus === 'paid' ? (
-                    <CheckCircle className="h-6 w-6 text-accent" />
-                  ) : (
-                    <Circle className="h-6 w-6 text-muted-foreground/50" />
-                  )}
-                </div>
-                <span className="mt-2 text-sm font-medium">Pagada</span>
-              </div>
-            </div>
+          <CardContent className="pt-6 pb-10">
+            <InvoiceTimeline
+              title="Proceso del Cliente"
+              steps={clientSteps}
+              disabled={!isPwtComplete}
+              colorScheme="green"
+            />
           </CardContent>
         </Card>
 

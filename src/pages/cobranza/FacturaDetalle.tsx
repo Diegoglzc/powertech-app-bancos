@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useInvoice } from "@/hooks/useInvoices";
-import { useInvoiceDocuments, useUploadInvoiceDocument, type InvoiceDocumentType, type InvoiceDocument } from "@/hooks/useInvoiceDocuments";
+import { useInvoiceDocuments, useUploadInvoiceDocument, useDeleteInvoiceDocument, type InvoiceDocumentType, type InvoiceDocument } from "@/hooks/useInvoiceDocuments";
 import { formatCurrency } from "@/types";
 import { format, differenceInDays } from "date-fns";
 import { 
@@ -17,7 +17,9 @@ import {
   FileCode,
   FileCheck,
   Truck,
-  Eye
+  Eye,
+  Trash2,
+  RefreshCw
 } from "lucide-react";
 import { useRef, useState } from "react";
 import { DocumentViewerDialog } from "@/components/cobranza/DocumentViewerDialog";
@@ -37,8 +39,21 @@ const FacturaDetalle = () => {
   const { data: invoice, isLoading, isError } = useInvoice(id || null);
   const { data: documents = [] } = useInvoiceDocuments(id || null);
   const uploadDocument = useUploadInvoiceDocument();
+  const deleteDocument = useDeleteInvoiceDocument();
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const [viewingDocument, setViewingDocument] = useState<InvoiceDocument | null>(null);
+
+  // Handle document deletion
+  const handleDeleteDocument = async (doc: InvoiceDocument) => {
+    if (!id) return;
+    if (window.confirm(`¿Estás seguro de eliminar "${doc.file_name}"?`)) {
+      await deleteDocument.mutateAsync({
+        id: doc.id,
+        invoiceId: id,
+        fileUrl: doc.file_url,
+      });
+    }
+  };
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -291,15 +306,36 @@ const FacturaDetalle = () => {
                     />
                     
                     {isUploaded ? (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setViewingDocument(uploadedDoc)}
-                        className="gap-2"
-                      >
-                        <Eye className="h-4 w-4" />
-                        Ver
-                      </Button>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setViewingDocument(uploadedDoc)}
+                          className="gap-2"
+                        >
+                          <Eye className="h-4 w-4" />
+                          Ver
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => triggerFileInput(doc.type)}
+                          disabled={uploadDocument.isPending}
+                          title="Reemplazar documento"
+                        >
+                          <RefreshCw className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => handleDeleteDocument(uploadedDoc)}
+                          disabled={deleteDocument.isPending}
+                          className="text-destructive hover:text-destructive"
+                          title="Eliminar documento"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
                     ) : (
                       <Button
                         variant="ghost"

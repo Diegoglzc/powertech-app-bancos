@@ -167,15 +167,18 @@ No incluyas explicaciones, solo el JSON.`;
     const pdfUuid = pdfData.uuid ? pdfData.uuid.trim().toUpperCase() : null;
     
     if (xmlUuid && pdfUuid && xmlUuid !== pdfUuid) {
-      // UUID mismatch - PDF and XML are from different invoices
+      // UUID mismatch - PDF and XML are from different invoices.
+      // IMPORTANT: return 200 so the client can treat this as a validation result
+      // (some clients/frameworks surface non-2xx as a fatal error/blank screen).
       return new Response(
         JSON.stringify({
           error: "uuid_mismatch",
           message: "El PDF y el XML no corresponden a la misma factura. Los folios fiscales (UUID) no coinciden.",
           xml_uuid: xmlUuid,
-          pdf_uuid: pdfUuid
+          pdf_uuid: pdfUuid,
+          validation_error: true
         }),
-        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 

@@ -250,16 +250,44 @@ export function InvoiceForm({ open, onOpenChange }: InvoiceFormProps) {
 
         if (error) {
           console.error("Error from edge function:", error);
-          const errMessage = (error as any)?.message ?? "";
-          if (errMessage?.includes("Límite")) {
-            toast.error(errMessage);
-          } else if (errMessage?.includes("créditos")) {
+          
+          // Try to parse error context for structured errors (like uuid_mismatch)
+          let errorContext: any = null;
+          try {
+            if (typeof error.context === "string") {
+              errorContext = JSON.parse(error.context);
+            } else if (error.context) {
+              errorContext = error.context;
+            }
+          } catch {
+            // Not a JSON error context
+          }
+
+          // Check for UUID mismatch error
+          if (errorContext?.error === "uuid_mismatch") {
+            toast.error("Los archivos PDF y XML no corresponden a la misma factura. Los folios fiscales (UUID) no coinciden.", {
+              duration: 6000,
+            });
+            setUploadedPdf(null);
+            setUploadedXml(null);
+            form.reset();
+            setIsProcessing(false);
+            return;
+          }
+
+          const errMessage = (error as any)?.message ?? errorContext?.message ?? "";
+          if (errMessage?.includes("Límite") || errMessage?.includes("429")) {
+            toast.error("Límite de solicitudes alcanzado. Intenta de nuevo en unos minutos.");
+          } else if (errMessage?.includes("créditos") || errMessage?.includes("402")) {
             toast.error("Se requieren créditos. Contacta al administrador.");
+          } else if (errMessage?.includes("uuid_mismatch") || errMessage?.includes("no corresponden")) {
+            toast.error("Los archivos PDF y XML no corresponden a la misma factura.", { duration: 6000 });
           } else {
-            toast.error("Error al procesar los archivos");
+            toast.error(errorContext?.message || "Error al procesar los archivos");
           }
           setUploadedPdf(null);
           setUploadedXml(null);
+          form.reset();
           setIsProcessing(false);
           return;
         }

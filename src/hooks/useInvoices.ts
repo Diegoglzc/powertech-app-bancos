@@ -31,11 +31,14 @@ export interface Invoice {
   portal_complete: boolean;
   created_at: string;
   updated_at: string;
-  // Joined data - now from clients table
+  // Joined data - now from clients table with special conditions
   client?: {
     id: string;
     name: string;
     rfc: string | null;
+    requires_review: boolean;
+    requires_counterreceipt: boolean;
+    requires_portal_entry: boolean;
   } | null;
   // Legacy contact reference (for backwards compatibility)
   contact?: {
@@ -97,7 +100,7 @@ export function useInvoices(filters?: {
       let query = invoicesTable()
         .select(`
           *,
-          client:clients(id, name, rfc),
+          client:clients(id, name, rfc, requires_review, requires_counterreceipt, requires_portal_entry),
           contact:contacts(id, name, type, rfc),
           collaborator:collaborators!invoices_collaborator_id_fkey(id, name),
           branch:branches(id, name)
@@ -136,7 +139,7 @@ export function useInvoice(id: string | null) {
       const { data, error } = await invoicesTable()
         .select(`
           *,
-          client:clients(id, name, rfc),
+          client:clients(id, name, rfc, requires_review, requires_counterreceipt, requires_portal_entry),
           contact:contacts(id, name, type, rfc),
           collaborator:collaborators!invoices_collaborator_id_fkey(id, name),
           branch:branches(id, name)
@@ -184,7 +187,7 @@ export function useCreateInvoice() {
         })
         .select(`
           *,
-          client:clients(id, name, rfc),
+          client:clients(id, name, rfc, requires_review, requires_counterreceipt, requires_portal_entry),
           contact:contacts(id, name, type, rfc),
           collaborator:collaborators!invoices_collaborator_id_fkey(id, name),
           branch:branches(id, name)
@@ -252,7 +255,7 @@ export function useUpdateInvoice() {
         .eq('id', data.id)
         .select(`
           *,
-          client:clients(id, name, rfc),
+          client:clients(id, name, rfc, requires_review, requires_counterreceipt, requires_portal_entry),
           contact:contacts(id, name, type, rfc),
           collaborator:collaborators!invoices_collaborator_id_fkey(id, name),
           branch:branches(id, name)

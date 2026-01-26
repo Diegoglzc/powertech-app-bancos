@@ -236,14 +236,20 @@ export function InvoiceForm({ open, onOpenChange }: InvoiceFormProps) {
           pdfReader.readAsDataURL(pdfFile);
         });
 
-        // Step 3: Call edge function to extract data
-        // We use fetch directly to properly handle 400 responses with JSON body
+        // Step 3: Call backend function to extract data
+        // Important: treat non-2xx (e.g. uuid_mismatch=400) as a normal validation response.
+        // Also: use the current user session token when available.
         const functionUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/extract-invoice-data`;
+        const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+        const sessionRes = await supabase.auth.getSession();
+        const accessToken = sessionRes.data.session?.access_token;
+
         const response = await fetch(functionUrl, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "Authorization": `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
+            apikey: publishableKey,
+            Authorization: `Bearer ${accessToken || publishableKey}`,
           },
           body: JSON.stringify({
             pdfBase64,
@@ -255,9 +261,16 @@ export function InvoiceForm({ open, onOpenChange }: InvoiceFormProps) {
 
         if (currentRequestIdRef.current !== reqId) return;
 
-        const data = await response.json();
+        // Parse JSON safely (some error responses can be empty/non-JSON)
+        let data: any = null;
+        try {
+          const raw = await response.text();
+          data = raw ? JSON.parse(raw) : null;
+        } catch {
+          data = null;
+        }
 
-        // Check for UUID mismatch error (400 response)
+        // UUID mismatch is expected when files are different: show message + clear files
         if (data?.error === "uuid_mismatch") {
           toast.error("Los archivos PDF y XML no corresponden a la misma factura. Los folios fiscales (UUID) no coinciden.", {
             duration: 6000,
@@ -271,14 +284,14 @@ export function InvoiceForm({ open, onOpenChange }: InvoiceFormProps) {
 
         // Check for other errors
         if (!response.ok || data?.error) {
-          console.error("Error from edge function:", data);
+          console.error("Error from edge function:", { status: response.status, data });
           const errMessage = data?.message || data?.error || "";
-          if (errMessage?.includes("Límite") || response.status === 429) {
+          if (response.status === 429 || errMessage?.includes("Límite")) {
             toast.error("Límite de solicitudes alcanzado. Intenta de nuevo en unos minutos.");
-          } else if (errMessage?.includes("créditos") || response.status === 402) {
+          } else if (response.status === 402 || errMessage?.includes("créditos")) {
             toast.error("Se requieren créditos. Contacta al administrador.");
           } else {
-            toast.error(data?.message || "Error al procesar los archivos");
+            toast.error(data?.message || `Error al procesar los archivos (HTTP ${response.status})`);
           }
           setUploadedPdf(null);
           setUploadedXml(null);

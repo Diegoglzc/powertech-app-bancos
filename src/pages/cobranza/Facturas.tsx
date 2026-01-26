@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { CobranzaLayout } from "@/components/layout/CobranzaLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -19,18 +20,31 @@ import {
   SelectTrigger, 
   SelectValue 
 } from "@/components/ui/select";
-import { useInvoices } from "@/hooks/useInvoices";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { useInvoices, useDeleteInvoice } from "@/hooks/useInvoices";
 import { useBranches } from "@/hooks/useBranches";
 import { useVendedores } from "@/hooks/useVendedores";
 import { formatCurrency } from "@/types";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
-import { Plus, Search, FileText, X, Filter } from "lucide-react";
+import { Plus, Search, FileText, X, Filter, Upload, Eye, Trash2 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { InvoiceForm } from "@/components/cobranza/InvoiceForm";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { toast } from "sonner";
 
 const Facturas = () => {
+  const navigate = useNavigate();
   const {
     data: invoices = [],
     isLoading,
@@ -38,6 +52,7 @@ const Facturas = () => {
     error,
     refetch,
   } = useInvoices();
+  const deleteInvoice = useDeleteInvoice();
   const { data: branches = [] } = useBranches();
   const { vendedores } = useVendedores();
   
@@ -45,15 +60,19 @@ const Facturas = () => {
   const [filterBranch, setFilterBranch] = useState("all");
   const [filterSeller, setFilterSeller] = useState("all");
   const [filterStatus, setFilterStatus] = useState("all");
+  const [filterCurrency, setFilterCurrency] = useState("all");
   const [isFormOpen, setIsFormOpen] = useState(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [invoiceToDelete, setInvoiceToDelete] = useState<string | null>(null);
 
-  const hasActiveFilters = filterBranch !== "all" || filterSeller !== "all" || filterStatus !== "all" || searchQuery;
+  const hasActiveFilters = filterBranch !== "all" || filterSeller !== "all" || filterStatus !== "all" || filterCurrency !== "all" || searchQuery;
 
   const clearAllFilters = () => {
     setSearchQuery("");
     setFilterBranch("all");
     setFilterSeller("all");
     setFilterStatus("all");
+    setFilterCurrency("all");
   };
 
   const filteredInvoices = (invoices || []).filter((invoice) => {
@@ -76,6 +95,9 @@ const Facturas = () => {
     // Status filter
     if (filterStatus !== "all" && invoice.payment_status !== filterStatus) return false;
 
+    // Currency filter
+    if (filterCurrency !== "all" && invoice.currency !== filterCurrency) return false;
+
     return true;
   });
 
@@ -91,9 +113,38 @@ const Facturas = () => {
     }
   };
 
+  const handleDelete = async () => {
+    if (!invoiceToDelete) return;
+    
+    try {
+      await deleteInvoice.mutateAsync(invoiceToDelete);
+      toast.success("Factura eliminada correctamente");
+    } catch (err) {
+      toast.error("Error al eliminar la factura");
+    } finally {
+      setDeleteDialogOpen(false);
+      setInvoiceToDelete(null);
+    }
+  };
+
+  const openDeleteDialog = (e: React.MouseEvent, invoiceId: string) => {
+    e.stopPropagation();
+    setInvoiceToDelete(invoiceId);
+    setDeleteDialogOpen(true);
+  };
+
+  const handleView = (e: React.MouseEvent, invoiceId: string) => {
+    e.stopPropagation();
+    navigate(`/cobranza/facturas/${invoiceId}`);
+  };
+
+  const handleBulkUpload = () => {
+    toast.info("Funcionalidad de carga masiva próximamente");
+  };
+
   if (isLoading) {
     return (
-      <CobranzaLayout title="Facturas" subtitle="Gestión de facturas de cobranza">
+      <CobranzaLayout title="Gestión de Facturas" subtitle="Administra todas las facturas de cobranza">
         <Card>
           <CardHeader>
             <Skeleton className="h-8 w-48" />
@@ -116,7 +167,7 @@ const Facturas = () => {
       "No se pudieron cargar las facturas. Intenta nuevamente.";
 
     return (
-      <CobranzaLayout title="Facturas" subtitle="Gestión de facturas de cobranza">
+      <CobranzaLayout title="Gestión de Facturas" subtitle="Administra todas las facturas de cobranza">
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -143,17 +194,28 @@ const Facturas = () => {
   }
 
   return (
-    <CobranzaLayout title="Facturas" subtitle="Gestión de facturas de cobranza">
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle className="flex items-center gap-2">
-            <FileText className="h-5 w-5" />
-            Facturas ({filteredInvoices.length})
-          </CardTitle>
-          <Button onClick={() => setIsFormOpen(true)}>
+    <CobranzaLayout 
+      title="Gestión de Facturas" 
+      subtitle="Administra todas las facturas de cobranza"
+      actions={
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={handleBulkUpload}>
+            <Upload className="h-4 w-4 mr-2" />
+            Carga Masiva
+          </Button>
+          <Button onClick={() => setIsFormOpen(true)} className="bg-accent text-accent-foreground hover:bg-accent/90">
             <Plus className="h-4 w-4 mr-2" />
             Nueva Factura
           </Button>
+        </div>
+      }
+    >
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <FileText className="h-5 w-5" />
+            Listado de Facturas
+          </CardTitle>
         </CardHeader>
         <CardContent>
           {/* Filters */}
@@ -208,6 +270,23 @@ const Facturas = () => {
               </SelectContent>
             </Select>
 
+            <ToggleGroup 
+              type="single" 
+              value={filterCurrency} 
+              onValueChange={(value) => value && setFilterCurrency(value)}
+              className="border rounded-md"
+            >
+              <ToggleGroupItem value="all" className="px-3">
+                Todas
+              </ToggleGroupItem>
+              <ToggleGroupItem value="MXN" className="px-3">
+                MXN
+              </ToggleGroupItem>
+              <ToggleGroupItem value="USD" className="px-3">
+                USD
+              </ToggleGroupItem>
+            </ToggleGroup>
+
             {hasActiveFilters && (
               <Button variant="outline" onClick={clearAllFilters}>
                 <X className="h-4 w-4 mr-2" />
@@ -240,33 +319,57 @@ const Facturas = () => {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Número</TableHead>
+                    <TableHead>Factura</TableHead>
                     <TableHead>Cliente</TableHead>
-                    <TableHead>Sucursal</TableHead>
                     <TableHead>Vendedor</TableHead>
+                    <TableHead>Sucursal</TableHead>
                     <TableHead className="text-right">Monto</TableHead>
-                    <TableHead>Fecha Emisión</TableHead>
                     <TableHead>Vencimiento</TableHead>
                     <TableHead>Estado</TableHead>
+                    <TableHead className="text-right">Acciones</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                 {filteredInvoices.map((invoice) => (
-                    <TableRow key={invoice.id} className="cursor-pointer hover:bg-muted/50">
-                      <TableCell className="font-medium">{invoice.invoice_number}</TableCell>
-                      <TableCell>{invoice.client?.name || invoice.contact?.name || "-"}</TableCell>
-                      <TableCell>{invoice.branch?.name || "-"}</TableCell>
+                    <TableRow key={invoice.id} className="hover:bg-muted/50">
+                      <TableCell className="font-medium">
+                        <div className="flex items-center gap-2">
+                          <FileText className="h-4 w-4 text-muted-foreground" />
+                          {invoice.invoice_number}
+                        </div>
+                      </TableCell>
+                      <TableCell className="max-w-[200px] truncate">
+                        {invoice.client?.name || invoice.contact?.name || "-"}
+                      </TableCell>
                       <TableCell>{invoice.collaborator?.name || "-"}</TableCell>
+                      <TableCell>{invoice.branch?.name || "-"}</TableCell>
                       <TableCell className="text-right font-medium">
-                        {formatCurrency(invoice.amount, invoice.currency as any)}
+                        <span>{formatCurrency(invoice.amount, invoice.currency as any)}</span>
+                        <span className="ml-1 text-xs text-muted-foreground">{invoice.currency}</span>
                       </TableCell>
                       <TableCell>
-                        {format(new Date(invoice.issue_date), "dd MMM yyyy", { locale: es })}
-                      </TableCell>
-                      <TableCell>
-                        {format(new Date(invoice.due_date), "dd MMM yyyy", { locale: es })}
+                        {format(new Date(invoice.due_date), "dd/MM/yyyy", { locale: es })}
                       </TableCell>
                       <TableCell>{getStatusBadge(invoice.payment_status || "pending")}</TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex items-center justify-end gap-2">
+                          <Button 
+                            variant="ghost" 
+                            size="sm"
+                            onClick={(e) => handleView(e, invoice.id)}
+                          >
+                            Ver
+                          </Button>
+                          <Button 
+                            variant="ghost" 
+                            size="icon"
+                            className="text-muted-foreground hover:text-destructive"
+                            onClick={(e) => openDeleteDialog(e, invoice.id)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -277,6 +380,26 @@ const Facturas = () => {
       </Card>
 
       {isFormOpen && <InvoiceForm open={isFormOpen} onOpenChange={setIsFormOpen} />}
+
+      <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Eliminar factura?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Esta acción no se puede deshacer. La factura será eliminada permanentemente.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction 
+              onClick={handleDelete}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              Eliminar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </CobranzaLayout>
   );
 };

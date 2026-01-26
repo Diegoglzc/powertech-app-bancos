@@ -21,7 +21,6 @@ import {
 } from "@/components/ui/select";
 import { useClients, type PersonType } from "@/hooks/useClients";
 import { useCreateClientContacts } from "@/hooks/useClientContacts";
-import { useCreateContact } from "@/hooks/useContacts";
 import { Plus, Trash2, Loader2, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 import { getRegimesByPersonType, validateRFC, MEXICAN_STATES } from "@/data/taxRegimes";
@@ -86,7 +85,6 @@ export function ClientFormDialog({
 }: ClientFormDialogProps) {
   const { createClient } = useClients();
   const createClientContacts = useCreateClientContacts();
-  const createContact = useCreateContact();
 
   const [formData, setFormData] = useState<FormData>(initialFormData);
   const [contacts, setContacts] = useState<ContactInfo[]>([
@@ -177,29 +175,9 @@ export function ClientFormDialog({
           );
         }
         
-        // Also create a contact entry in the contacts table for backward compatibility
-        // This ensures the client appears in movement dropdowns
-        createContact.mutate({
-          name: formData.name,
-          type: 'client',
-          rfc: formData.rfc || null,
-          requires_review: formData.requires_review,
-          requires_counterreceipt: formData.requires_counterreceipt,
-          requires_portal_entry: formData.requires_portal_entry,
-        }, {
-          onSuccess: (createdContact) => {
-            onOpenChange(false);
-            // Return the contact ID for use in movement forms
-            if (createdContact) {
-              onClientCreated?.(createdContact.id);
-            }
-          },
-          onError: () => {
-            // Even if contact creation fails, client was created successfully
-            onOpenChange(false);
-            onClientCreated?.(newClient.id);
-          }
-        });
+        onOpenChange(false);
+        // Return the client ID from the clients table
+        onClientCreated?.(newClient.id);
       },
     });
   };

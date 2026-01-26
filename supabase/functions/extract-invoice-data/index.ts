@@ -36,7 +36,7 @@ serve(async (req) => {
       ? `${serieMatch[1]}${folioMatch[1]}` 
       : folioMatch ? folioMatch[1] : null;
 
-    // Extract amount from XML
+    // Extract TOTAL amount from XML (not subtotal)
     const totalMatch = xmlContent.match(/Total="([^"]*)"/i);
     const xmlAmount = totalMatch ? parseFloat(totalMatch[1]) : null;
 
@@ -52,17 +52,26 @@ serve(async (req) => {
     const receptorMatch = xmlContent.match(/<[^:]*:?Receptor[^>]*Nombre="([^"]*)"/i);
     const clientName = receptorMatch ? receptorMatch[1].trim() : null;
 
-    // Use AI to extract additional data from PDF
+    // Extract CondicionesDePago from XML (may contain due date info)
+    const condicionesPagoMatch = xmlContent.match(/CondicionesDePago="([^"]*)"/i);
+    const condicionesPago = condicionesPagoMatch ? condicionesPagoMatch[1] : null;
+
+    // Use AI to extract additional data from PDF (including purchase order and due date)
     const prompt = `Analiza el siguiente contenido de una factura mexicana (CFDI) en formato PDF codificado en base64.
 
 Extrae la siguiente información:
 1. Número de factura (serie + folio, ej: "A1234" o "FAC-001")
 2. UUID/Folio Fiscal (formato: XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX)
 3. Fecha de emisión (formato: YYYY-MM-DD)
-4. Fecha de vencimiento si existe (formato: YYYY-MM-DD)
-5. Monto total
+4. Fecha de vencimiento / Fecha límite de pago (formato: YYYY-MM-DD) - Busca específicamente en campos como "Fecha límite", "Fecha de vencimiento", "Vencimiento", "Due date", o en las condiciones de pago
+5. Monto TOTAL (el monto final CON impuestos incluidos, NO el subtotal)
 6. Moneda (MXN, USD, EUR)
 7. Nombre del cliente/receptor
+8. Orden de Compra / Número de referencia / Purchase Order - Busca en campos como "Referencia", "OC", "Orden de Compra", "PO", "Purchase Order", "No. de Orden"
+
+IMPORTANTE: 
+- Para el monto, SIEMPRE usa el TOTAL final (con IVA incluido), NO el subtotal
+- Para la fecha de vencimiento, busca campos específicos de fecha límite de pago, NO la fecha de emisión
 
 El PDF está codificado en base64. Analiza el contenido y extrae los datos.
 
@@ -74,7 +83,8 @@ Responde ÚNICAMENTE con un objeto JSON válido con esta estructura:
   "due_date": "YYYY-MM-DD o null",
   "amount": number o null,
   "currency": "MXN" | "USD" | "EUR",
-  "client_name": "string o null"
+  "client_name": "string o null",
+  "purchase_order": "string o null"
 }
 
 No incluyas explicaciones, solo el JSON.`;
@@ -88,7 +98,7 @@ No incluyas explicaciones, solo el JSON.`;
       body: JSON.stringify({
         model: "google/gemini-2.5-flash",
         messages: [
-          { role: "system", content: "Eres un experto en extracción de datos de facturas mexicanas CFDI. Extrae datos precisos y responde solo con JSON válido." },
+          { role: "system", content: "Eres un experto en extracción de datos de facturas mexicanas CFDI. Extrae datos precisos y responde solo con JSON válido. Para el monto siempre usa el TOTAL (con impuestos), nunca el subtotal." },
           { 
             role: "user", 
             content: [
@@ -131,6 +141,7 @@ No incluyas explicaciones, solo el JSON.`;
           amount: xmlAmount,
           currency: xmlCurrency,
           client_name: clientName,
+          purchase_order: null,
           source: "xml_only"
         }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -152,15 +163,16 @@ No incluyas explicaciones, solo el JSON.`;
       console.error("Error parsing AI response:", parseError);
     }
 
-    // Merge AI data with XML data (XML takes precedence for certain fields)
+    // Merge AI data with XML data (XML takes precedence for certain fields like UUID and Total)
     const finalData = {
       invoice_number: extractedData.invoice_number || xmlInvoiceNumber,
       uuid: xmlUuid || extractedData.uuid, // XML UUID is authoritative
       issue_date: xmlIssueDate || extractedData.issue_date,
-      due_date: extractedData.due_date || null,
-      amount: xmlAmount || extractedData.amount,
+      due_date: extractedData.due_date || null, // AI extraction for due date
+      amount: xmlAmount || extractedData.amount, // XML Total is authoritative
       currency: xmlCurrency || extractedData.currency || "MXN",
       client_name: clientName || extractedData.client_name,
+      purchase_order: extractedData.purchase_order || null, // AI extraction for purchase order
     };
 
     // Validate UUID consistency between PDF extraction and XML

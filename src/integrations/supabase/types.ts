@@ -112,6 +112,7 @@ export type Database = {
           amount: number
           balance_after: number
           category_id: string | null
+          client_id: string | null
           contact_id: string | null
           created_at: string
           created_by: string | null
@@ -128,6 +129,7 @@ export type Database = {
           amount: number
           balance_after: number
           category_id?: string | null
+          client_id?: string | null
           contact_id?: string | null
           created_at?: string
           created_by?: string | null
@@ -144,6 +146,7 @@ export type Database = {
           amount?: number
           balance_after?: number
           category_id?: string | null
+          client_id?: string | null
           contact_id?: string | null
           created_at?: string
           created_by?: string | null
@@ -168,6 +171,13 @@ export type Database = {
             columns: ["category_id"]
             isOneToOne: false
             referencedRelation: "movement_categories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bank_movements_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
             referencedColumns: ["id"]
           },
           {

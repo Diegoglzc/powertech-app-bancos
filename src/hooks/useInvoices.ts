@@ -169,7 +169,7 @@ export function useCreateInvoice() {
       const { data: result, error } = await invoicesTable()
         .insert({
           client_id: data.client_id,
-          contact_id: data.client_id, // Keep contact_id for backwards compatibility
+          // contact_id is now nullable and not required
           invoice_number: data.invoice_number.trim(),
           uuid_sat: data.uuid_sat?.trim() || null,
           purchase_order: data.purchase_order?.trim() || null,
@@ -226,7 +226,7 @@ export function useUpdateInvoice() {
       
       if (data.client_id !== undefined) {
         updateData.client_id = data.client_id;
-        updateData.contact_id = data.client_id; // Keep in sync
+        // Don't update contact_id - it's legacy and nullable now
       }
       if (data.invoice_number !== undefined) updateData.invoice_number = data.invoice_number.trim();
       if (data.uuid_sat !== undefined) updateData.uuid_sat = data.uuid_sat?.trim() || null;

@@ -91,18 +91,19 @@ export function InvoiceTimeline({
   };
 
   return (
-    <div className="space-y-2">
-      <h3 className="text-lg font-semibold">{title}</h3>
+    <div className="space-y-4">
+      <h3 className="text-xl font-semibold">{title}</h3>
 
-      <div className="flex items-center justify-between py-4">
-        <div className="flex items-center flex-1">
+      <div className="flex items-center py-8">
+        {/* Steps container - centered */}
+        <div className="flex-1 flex items-center justify-center">
           {steps.map((step, index) => (
             <div key={index} className="flex items-center">
               {/* Connecting line to the left (only for steps after the first) */}
               {index > 0 && (
                 <div 
                   className={cn(
-                    "h-0.5 flex-1 min-w-[100px] sm:min-w-[150px] md:min-w-[200px] lg:min-w-[300px] xl:min-w-[400px]",
+                    "h-0.5 w-32 sm:w-40 md:w-52 lg:w-64",
                     getLineColor(index - 1)
                   )}
                 />
@@ -111,16 +112,16 @@ export function InvoiceTimeline({
               {/* Step node */}
               <div className="relative flex flex-col items-center">
                 <div className={cn(
-                  "w-12 h-12 rounded-full flex items-center justify-center border-2",
+                  "w-14 h-14 rounded-full flex items-center justify-center border-2",
                   getNodeColor(step, index),
                   step.isClickable && !disabled && "cursor-pointer hover:opacity-80"
                 )}
                   onClick={() => step.isClickable && !disabled && step.onClick?.()}
                 >
                   {step.completed ? (
-                    <CheckCircle className="h-6 w-6" />
+                    <CheckCircle className="h-7 w-7" />
                   ) : (
-                    <Circle className="h-6 w-6" />
+                    <Circle className="h-7 w-7" />
                   )}
                   {!step.completed && step.daysInProgress && step.daysInProgress >= 3 && (
                     <span className="absolute -top-1 -right-1 w-4 h-4 bg-destructive rounded-full animate-pulse" />
@@ -128,7 +129,7 @@ export function InvoiceTimeline({
                 </div>
 
                 {/* Step label */}
-                <div className="absolute -bottom-8 flex flex-col items-center whitespace-nowrap">
+                <div className="absolute -bottom-10 flex flex-col items-center whitespace-nowrap">
                   <span className="text-sm font-medium">
                     {step.label}
                   </span>
@@ -148,8 +149,9 @@ export function InvoiceTimeline({
           ))}
         </div>
         
+        {/* Percentage on the right */}
         {showPercentage && (
-          <span className={cn("text-3xl font-bold ml-4", getPercentageColor())}>
+          <span className={cn("text-4xl font-bold ml-8", getPercentageColor())}>
             {Math.round(percentage)}%
           </span>
         )}

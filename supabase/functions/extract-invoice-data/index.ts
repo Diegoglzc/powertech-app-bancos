@@ -53,81 +53,32 @@ serve(async (req) => {
     const receptorMatch = xmlContent.match(/<[^:]*:?Receptor[^>]*Nombre="([^"]*)"/i);
     const clientName = receptorMatch ? receptorMatch[1].trim() : null;
 
-    // Extract CondicionesDePago from XML (may contain due date info)
-    const condicionesPagoMatch = xmlContent.match(/CondicionesDePago="([^"]*)"/i);
-    const condicionesPago = condicionesPagoMatch ? condicionesPagoMatch[1] : null;
-
-    const extractPurchaseOrderFromXml = (xml: string): string | null => {
-      const attr = xml.match(/\b(?:OrdenCompra|PurchaseOrder|BuyerOrder|BuyerOrderReference|OrderReference|Referencia)="([^"]{4,80})"/i);
-      if (attr?.[1]) {
-        const v = String(attr[1]).trim();
-        // Prefer long digit-ish values
-        const digits = v.match(/\d{6,20}/)?.[0];
-        return digits || v;
-      }
-
-      const patterns = [
-        /(?:Orden\s*de\s*Compra|Orden\s*Compra|O\.?\s*C\.?|Purchase\s*Order|PO|Referencia|Ref\.?)[^\d]{0,30}(\d{6,20})/i,
-        /\b(\d{8,20})\b(?=[^\n]{0,60}(?:Orden\s*de\s*Compra|O\.?\s*C\.?|Purchase\s*Order|PO|Referencia|Ref\.?))/i,
-      ];
-      for (const p of patterns) {
-        const m = xml.match(p);
-        if (m?.[1]) return m[1];
-      }
-      return null;
-    };
-
-    const extractPurchaseOrderFromPdf = (pdfB64: string): string | null => {
-      try {
-        const bytes = Uint8Array.from(atob(pdfB64), (c) => c.charCodeAt(0));
-        // Latin1 keeps byte values 0-255 without throwing on invalid UTF-8
-        const text = new TextDecoder("latin1").decode(bytes);
-
-        // Look for long digit sequences near keywords (Referencia/OC/PO)
-        const keywordRegex = /(referencia|orden\s*de\s*compra|orden\s*compra|\boc\b|purchase\s*order|\bpo\b)/i;
-
-        // First pass: digits near keywords in a small window
-        const digitIter = text.matchAll(/\b\d{8,20}\b/g);
-        for (const m of digitIter) {
-          const start = Math.max(0, m.index! - 120);
-          const end = Math.min(text.length, m.index! + m[0].length + 120);
-          const window = text.slice(start, end);
-          if (keywordRegex.test(window)) return m[0];
-        }
-
-        // Second pass: common label patterns
-        const labeled = text.match(/(?:Referencia|Orden\s*de\s*Compra|OC|PO|Purchase\s*Order)\s*[:#-]?\s*(\d{8,20})/i);
-        if (labeled?.[1]) return labeled[1];
-
-        return null;
-      } catch {
-        return null;
-      }
-    };
-
-    const xmlPurchaseOrder = extractPurchaseOrderFromXml(xmlContent);
-    const pdfPurchaseOrder = extractPurchaseOrderFromPdf(pdfBase64);
-
     // Use AI to extract additional data from PDF (including purchase order and due date)
-    const prompt = `Analiza el siguiente contenido de una factura mexicana (CFDI) en formato PDF codificado en base64.
+    // The AI prompt is very specific about how to find the purchase order in Power Tech invoices
+    const prompt = `Analiza esta factura mexicana (CFDI) en formato PDF.
 
 Extrae la siguiente información:
-1. Número de factura (serie + folio, ej: "A1234" o "FAC-001")
+1. Número de factura (serie + folio, ej: "FCEDM-0145")
 2. UUID/Folio Fiscal (formato: XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX)
-3. Fecha de emisión (formato: YYYY-MM-DD)
-4. Fecha de vencimiento / Fecha límite de pago (formato: YYYY-MM-DD) - Busca específicamente en campos como "Fecha límite", "Fecha de vencimiento", "Vencimiento", "Due date", o en las condiciones de pago
-5. Monto TOTAL (el monto final CON impuestos incluidos, NO el subtotal)
+3. Fecha de emisión (formato: YYYY-MM-DD) - busca "Fecha de factura"
+4. Fecha de vencimiento (formato: YYYY-MM-DD) - busca específicamente "Fecha límite" en la tabla de encabezados
+5. Monto TOTAL (el monto final CON IVA incluido, NO el subtotal)
 6. Moneda (MXN, USD, EUR)
 7. Nombre del cliente/receptor
-8. Orden de Compra / Número de referencia / Purchase Order - Busca en campos como "Referencia", "OC", "Orden de Compra", "PO", "Purchase Order", "No. de Orden". En algunas facturas, este dato viene bajo la columna "Referencia".
+
+8. ORDEN DE COMPRA - REGLAS MUY IMPORTANTES:
+   - La factura tiene una tabla con columnas como: "Fecha de factura", "Fecha límite", "Fecha de entrega", "Origen", "Código de cliente", "Uso", "Forma de Pago", "Método de Pago"
+   - SOLO si existe una columna llamada "Referencia" en esa fila de encabezados, entonces hay Orden de Compra
+   - Si existe "Referencia", el número de OC es el valor que está DEBAJO de esa columna (ej: "4547253751")
+   - Si NO existe la columna "Referencia" en los encabezados, entonces purchase_order debe ser null
+   - NO confundas "Referencia" con otros campos como "Código de cliente", "Origen", etc.
 
 IMPORTANTE: 
-- Para el monto, SIEMPRE usa el TOTAL final (con IVA incluido), NO el subtotal
-- Para la fecha de vencimiento, busca campos específicos de fecha límite de pago, NO la fecha de emisión
+- Para el monto, usa el TOTAL (con IVA), NO el subtotal
+- Para la fecha de vencimiento, usa "Fecha límite", NO la fecha de emisión
+- Para purchase_order, SOLO devuelve un valor si existe la columna "Referencia"
 
-El PDF está codificado en base64. Analiza el contenido y extrae los datos.
-
-Responde ÚNICAMENTE con un objeto JSON válido con esta estructura:
+Responde ÚNICAMENTE con JSON válido:
 {
   "invoice_number": "string o null",
   "uuid": "string o null",
@@ -224,7 +175,7 @@ No incluyas explicaciones, solo el JSON.`;
       amount: xmlAmount || extractedData.amount, // XML Total is authoritative
       currency: xmlCurrency || extractedData.currency || "MXN",
       client_name: clientName || extractedData.client_name,
-      purchase_order: xmlPurchaseOrder || extractedData.purchase_order || pdfPurchaseOrder || null,
+      purchase_order: extractedData.purchase_order || null, // Only from AI extraction
     };
 
     // Validate UUID consistency between PDF extraction and XML

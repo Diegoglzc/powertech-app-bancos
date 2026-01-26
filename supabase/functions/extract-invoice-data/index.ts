@@ -175,7 +175,7 @@ No incluyas explicaciones, solo el JSON.`;
       amount: xmlAmount || extractedData.amount, // XML Total is authoritative
       currency: xmlCurrency || extractedData.currency || "MXN",
       client_name: clientName || extractedData.client_name,
-      purchase_order: extractedData.purchase_order || null, // Only from AI extraction
+      purchase_order: extractedData.purchase_order || "NA", // "NA" when no purchase order found
     };
 
     // Validate UUID consistency between PDF extraction and XML

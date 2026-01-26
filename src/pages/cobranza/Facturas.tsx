@@ -61,9 +61,10 @@ const Facturas = () => {
     if (searchQuery) {
       const search = searchQuery.toLowerCase();
       const matchesNumber = invoice.invoice_number.toLowerCase().includes(search);
-      const matchesContact = invoice.contact?.name?.toLowerCase().includes(search);
+      const matchesClient = invoice.client?.name?.toLowerCase().includes(search) || 
+                            invoice.contact?.name?.toLowerCase().includes(search);
       const matchesPO = invoice.purchase_order?.toLowerCase().includes(search);
-      if (!matchesNumber && !matchesContact && !matchesPO) return false;
+      if (!matchesNumber && !matchesClient && !matchesPO) return false;
     }
 
     // Branch filter
@@ -250,10 +251,10 @@ const Facturas = () => {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredInvoices.map((invoice) => (
+                {filteredInvoices.map((invoice) => (
                     <TableRow key={invoice.id} className="cursor-pointer hover:bg-muted/50">
                       <TableCell className="font-medium">{invoice.invoice_number}</TableCell>
-                      <TableCell>{invoice.contact?.name || "-"}</TableCell>
+                      <TableCell>{invoice.client?.name || invoice.contact?.name || "-"}</TableCell>
                       <TableCell>{invoice.branch?.name || "-"}</TableCell>
                       <TableCell>{invoice.collaborator?.name || "-"}</TableCell>
                       <TableCell className="text-right font-medium">

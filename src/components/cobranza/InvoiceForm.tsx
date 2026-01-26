@@ -5,7 +5,7 @@ import * as z from "zod";
 import { format } from "date-fns";
 import { CalendarIcon, Upload, X, Loader2, FileText, UserPlus } from "lucide-react";
 import { useCreateInvoice, useInvoices } from "@/hooks/useInvoices";
-import { useContacts } from "@/hooks/useContacts";
+import { useClients } from "@/hooks/useClients";
 import { useBranchesWithSellers } from "@/hooks/useBranchesWithSellers";
 import { useVendedores } from "@/hooks/useVendedores";
 import { supabase } from "@/integrations/supabase/client";
@@ -68,7 +68,7 @@ const invoiceFormSchema = z.object({
   uuid_sat: z.string().optional(),
   purchase_order: z.string().optional(),
   currency: z.enum(["MXN", "USD", "EUR"]).default("MXN"),
-  contact_id: z.string().min(1, "Cliente requerido"),
+  client_id: z.string().min(1, "Cliente requerido"),
   branch_id: z.string().min(1, "Sucursal requerida"),
   collaborator_id: z.string().min(1, "Vendedor requerido"),
   amount: z
@@ -97,11 +97,9 @@ interface InvoiceFormProps {
 export function InvoiceForm({ open, onOpenChange }: InvoiceFormProps) {
   const createInvoice = useCreateInvoice();
   const { data: existingInvoices = [] } = useInvoices();
-  const { data: allContacts = [] } = useContacts();
+  const { clients, isLoading: clientsLoading } = useClients();
   const { data: branches = [] } = useBranchesWithSellers();
   const { vendedores } = useVendedores();
-
-  const contacts = allContacts.filter((c) => c.type === "client");
 
   const [selectedBranchId, setSelectedBranchId] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
@@ -120,7 +118,7 @@ export function InvoiceForm({ open, onOpenChange }: InvoiceFormProps) {
       uuid_sat: "",
       purchase_order: "",
       currency: "MXN",
-      contact_id: "",
+      client_id: "",
       branch_id: "",
       collaborator_id: "",
       amount: "",
@@ -142,17 +140,17 @@ export function InvoiceForm({ open, onOpenChange }: InvoiceFormProps) {
 
   // Auto-select client when clients load
   useEffect(() => {
-    if (!form.getValues("contact_id") && detectedClientName && contacts.length > 0) {
+    if (!form.getValues("client_id") && detectedClientName && clients.length > 0) {
       const target = normalizeName(detectedClientName);
-      const matched = contacts.find((c) => {
+      const matched = clients.find((c) => {
         const n = normalizeName(c.name);
         return n === target || n.startsWith(target) || target.startsWith(n);
       });
       if (matched) {
-        form.setValue("contact_id", matched.id);
+        form.setValue("client_id", matched.id);
       }
     }
-  }, [contacts, detectedClientName, form]);
+  }, [clients, detectedClientName, form]);
 
   const filteredVendedores = selectedBranchId
     ? vendedores.filter((v) => v.branch_id === selectedBranchId)
@@ -322,15 +320,15 @@ export function InvoiceForm({ open, onOpenChange }: InvoiceFormProps) {
           if (data.client_name) {
             setDetectedClientName(data.client_name);
 
-            if (contacts.length > 0) {
+            if (clients.length > 0) {
               const target = normalizeName(data.client_name);
-              const matchedClient = contacts.find((c) => {
+              const matchedClient = clients.find((c) => {
                 const n = normalizeName(c.name);
                 return n === target || n.startsWith(target) || target.startsWith(n);
               });
 
               if (matchedClient) {
-                form.setValue("contact_id", matchedClient.id);
+                form.setValue("client_id", matchedClient.id);
                 toast.success(`Datos extraídos. Cliente: ${matchedClient.name}`);
               } else {
                 toast.warning(`Cliente "${data.client_name}" no encontrado. Selecciónalo manualmente.`);
@@ -351,7 +349,7 @@ export function InvoiceForm({ open, onOpenChange }: InvoiceFormProps) {
         setIsProcessing(false);
       }
     },
-    [form, contacts, existingInvoices]
+    [form, clients, existingInvoices]
   );
 
   // Drag & Drop handlers for PDF
@@ -469,7 +467,7 @@ export function InvoiceForm({ open, onOpenChange }: InvoiceFormProps) {
         uuid_sat: data.uuid_sat || null,
         purchase_order: data.purchase_order || null,
         currency: data.currency,
-        contact_id: data.contact_id,
+        client_id: data.client_id,
         branch_id: data.branch_id,
         collaborator_id: data.collaborator_id,
         amount: Number(cleanAmount),
@@ -561,7 +559,7 @@ export function InvoiceForm({ open, onOpenChange }: InvoiceFormProps) {
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
             {/* Client not found alert */}
-            {detectedClientName && !form.watch("contact_id") && (
+            {detectedClientName && !form.watch("client_id") && (
               <Alert variant="destructive">
                 <AlertCircle className="h-4 w-4" />
                 <AlertTitle>Cliente no encontrado</AlertTitle>
@@ -761,7 +759,7 @@ export function InvoiceForm({ open, onOpenChange }: InvoiceFormProps) {
             {/* Client */}
             <FormField
               control={form.control}
-              name="contact_id"
+              name="client_id"
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Cliente</FormLabel>
@@ -772,9 +770,9 @@ export function InvoiceForm({ open, onOpenChange }: InvoiceFormProps) {
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
-                      {contacts.map((contact) => (
-                        <SelectItem key={contact.id} value={contact.id}>
-                          {contact.name}
+                      {clients.map((client) => (
+                        <SelectItem key={client.id} value={client.id}>
+                          {client.name}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -1021,7 +1019,7 @@ export function InvoiceForm({ open, onOpenChange }: InvoiceFormProps) {
       onOpenChange={setIsClientFormOpen}
       initialName={detectedClientName}
       onClientCreated={(clientId) => {
-        form.setValue("contact_id", clientId);
+        form.setValue("client_id", clientId);
         setDetectedClientName("");
       }}
     />

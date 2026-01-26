@@ -25,6 +25,11 @@ export interface MovementWithRelations extends BankMovement {
     name: string;
     type: string;
   };
+  client?: {
+    id: string;
+    name: string;
+    rfc: string | null;
+  };
 }
 
 export const useMovements = (filters?: {
@@ -55,6 +60,11 @@ export const useMovements = (filters?: {
             id,
             name,
             type
+          ),
+          client:clients(
+            id,
+            name,
+            rfc
           )
         `)
         .order('movement_date', { ascending: false })
@@ -103,6 +113,11 @@ export const useRecentMovements = (limit: number = 10) => {
             id,
             name,
             type
+          ),
+          client:clients(
+            id,
+            name,
+            rfc
           )
         `)
         .order('movement_date', { ascending: false })

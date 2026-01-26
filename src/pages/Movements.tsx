@@ -47,6 +47,7 @@ import { format, parseISO } from 'date-fns';
 import { toast } from 'sonner';
 import { useCategories } from '@/hooks/useCategories';
 import { useContacts, useCreateContact } from '@/hooks/useContacts';
+import { useClients } from '@/hooks/useClients';
 import { ClientFormDialog } from '@/components/clients/ClientFormDialog';
 import { useBankAccounts } from '@/hooks/useBankAccounts';
 import { useMovements, useCreateMovement, useCreateTransfer, useDeleteMovement } from '@/hooks/useMovements';
@@ -107,6 +108,7 @@ export default function Movements() {
   // Fetch real data from Supabase
   const { data: categories = [] } = useCategories();
   const { data: contacts = [] } = useContacts();
+  const { clients } = useClients();
   const { data: accounts = [], isLoading: accountsLoading } = useBankAccounts();
   const { data: allAccountCategories = [] } = useAllAccountAllowedCategories();
   const { data: movements = [], isLoading: movementsLoading } = useMovements({
@@ -143,7 +145,8 @@ export default function Movements() {
     amount: '',
     description: '',
     reference: '',
-    contactId: '',
+    contactId: '', // For suppliers (expense)
+    clientId: '', // For clients (income)
     // Transfer fields
     transferType: 'same_currency' as TransferType,
     destinationAccountId: '',
@@ -233,35 +236,43 @@ export default function Movements() {
     return allColabs.find(c => c.id === selectedCollaboratorId);
   }, [collaborators, allCollaborators, selectedCollaboratorId, isLoanPaymentCategory]);
 
-  // Filter contacts by type (clients for income, suppliers for expense)
-  const filteredContacts = useMemo(() => {
-    if (formData.type === 'income') {
-      return contacts.filter(c => c.type === 'client' && c.is_active);
-    } else if (formData.type === 'expense') {
-      return contacts.filter(c => c.type === 'supplier' && c.is_active);
-    }
-    return [];
-  }, [contacts, formData.type]);
+  // Filter contacts by type (suppliers for expense) or clients for income
+  const filteredSuppliers = useMemo(() => {
+    return contacts.filter(c => c.type === 'supplier' && c.is_active);
+  }, [contacts]);
 
-  // Get selected contact name
-  const selectedContact = useMemo(() => 
+  // Get selected contact (supplier) or client
+  const selectedSupplier = useMemo(() => 
     contacts.find(c => c.id === formData.contactId),
     [contacts, formData.contactId]
   );
+
+  const selectedClient = useMemo(() => 
+    clients.find(c => c.id === formData.clientId),
+    [clients, formData.clientId]
+  );
+
+  // For backward compatibility, get the selected entity name
+  const selectedEntityName = useMemo(() => {
+    if (formData.type === 'income') {
+      return selectedClient?.name;
+    }
+    return selectedSupplier?.name;
+  }, [formData.type, selectedClient, selectedSupplier]);
 
   // Generate automatic description for reference mode
   const generatedDescription = useMemo(() => {
     if (!requiresReference || !selectedCategory) return '';
     
     const parts = [selectedCategory.name];
-    if (selectedContact) {
-      parts.push(selectedContact.name);
+    if (selectedEntityName) {
+      parts.push(selectedEntityName);
     }
     if (formData.reference) {
       parts.push(formData.reference);
     }
     return parts.join(' - ');
-  }, [requiresReference, selectedCategory, selectedContact, formData.reference]);
+  }, [requiresReference, selectedCategory, selectedEntityName, formData.reference]);
 
   // Get selected account info
   const selectedAccount = activeAccounts.find(a => a.id === formData.accountId);
@@ -330,6 +341,7 @@ export default function Movements() {
       description: '',
       reference: '',
       contactId: '',
+      clientId: '',
       transferType: 'same_currency',
       destinationAccountId: '',
       exchangeRate: '',
@@ -491,8 +503,9 @@ export default function Movements() {
           amount: parseFloat(formData.amount),
           description: finalDescription,
           reference: formData.reference || null,
-          contact_id: formData.contactId || null,
-        }, {
+          contact_id: formData.type === 'expense' ? (formData.contactId || null) : null,
+          client_id: formData.type === 'income' ? (formData.clientId || null) : null,
+        } as any, {
           onSuccess: () => {
             setIsDialogOpen(false);
             resetForm();
@@ -965,33 +978,36 @@ export default function Movements() {
                         {formData.type === 'income' ? 'Cliente' : 'Proveedor'}
                         {requiresReference ? ' *' : ''}
                       </Label>
-                      <ContactDropdownWithFilter
-                        contacts={filteredContacts}
-                        value={formData.contactId}
-                        onChange={(v) => setFormData({...formData, contactId: v})}
-                        placeholder={`Seleccionar ${formData.type === 'income' ? 'cliente' : 'proveedor'}${requiresReference ? '' : ' (opcional)'}`}
-                        onAddNew={() => {
-                          if (formData.type === 'income') {
-                            setIsClientFormOpen(true);
-                          } else {
-                            setIsNewContactDialogOpen(true);
-                          }
-                        }}
-                        addNewLabel={`+ Registrar nuevo ${formData.type === 'income' ? 'cliente' : 'proveedor'}`}
-                      />
-                      
-                      {/* Client Form Dialog (unified form for clients) */}
-                      <ClientFormDialog
-                        open={isClientFormOpen}
-                        onOpenChange={setIsClientFormOpen}
-                        onClientCreated={(clientId) => {
-                          // Client created via useClients creates in clients table
-                          // We need to also create a contact entry for backward compatibility
-                          // For now, refresh contacts and try to select the new one
-                          // The useClients hook will invalidate queries
-                          setFormData(prev => ({...prev, contactId: clientId}));
-                        }}
-                      />
+                      {formData.type === 'income' ? (
+                        <>
+                          <ContactDropdownWithFilter
+                            contacts={clients.map(c => ({ id: c.id, name: c.name, type: 'client' as const, is_active: c.is_active, rfc: c.rfc }))}
+                            value={formData.clientId}
+                            onChange={(v) => setFormData({...formData, clientId: v})}
+                            placeholder={`Seleccionar cliente${requiresReference ? '' : ' (opcional)'}`}
+                            onAddNew={() => setIsClientFormOpen(true)}
+                            addNewLabel="+ Registrar nuevo cliente"
+                          />
+                          <ClientFormDialog
+                            open={isClientFormOpen}
+                            onOpenChange={setIsClientFormOpen}
+                            onClientCreated={(clientId) => {
+                              setFormData(prev => ({...prev, clientId: clientId}));
+                            }}
+                          />
+                        </>
+                      ) : (
+                        <>
+                          <ContactDropdownWithFilter
+                            contacts={filteredSuppliers}
+                            value={formData.contactId}
+                            onChange={(v) => setFormData({...formData, contactId: v})}
+                            placeholder={`Seleccionar proveedor${requiresReference ? '' : ' (opcional)'}`}
+                            onAddNew={() => setIsNewContactDialogOpen(true)}
+                            addNewLabel="+ Registrar nuevo proveedor"
+                          />
+                        </>
+                      )}
                       
                       {/* Inline New Supplier Dialog (simple form for suppliers) */}
                       <Dialog open={isNewContactDialogOpen} onOpenChange={setIsNewContactDialogOpen}>

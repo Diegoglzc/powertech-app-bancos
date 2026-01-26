@@ -1,12 +1,14 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Download, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { InvoiceDocument } from "@/hooks/useInvoiceDocuments";
-import * as pdfjsLib from "pdfjs-dist";
+import { Document, Page, pdfjs } from "react-pdf";
+import "react-pdf/dist/esm/Page/AnnotationLayer.css";
+import "react-pdf/dist/esm/Page/TextLayer.css";
 
 // Set worker source
-pdfjsLib.GlobalWorkerOptions.workerSrc = `//cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.js`;
+pdfjs.GlobalWorkerOptions.workerSrc = `//unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
 
 interface DocumentViewerDialogProps {
   document: InvoiceDocument | null;
@@ -14,115 +16,78 @@ interface DocumentViewerDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
-// PDF Viewer component using pdfjs-dist
+// PDF Viewer component using react-pdf
 const PdfViewer = ({ url }: { url: string }) => {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(0);
+  const [numPages, setNumPages] = useState<number>(0);
+  const [pageNumber, setPageNumber] = useState<number>(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Load PDF document
-  useEffect(() => {
-    const loadPdf = async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const loadingTask = pdfjsLib.getDocument(url);
-        const pdf = await loadingTask.promise;
-        setPdfDoc(pdf);
-        setTotalPages(pdf.numPages);
-        setCurrentPage(1);
-      } catch (err) {
-        console.error("Error loading PDF:", err);
-        setError("No se pudo cargar el PDF. Intenta descargarlo.");
-      } finally {
-        setLoading(false);
-      }
-    };
+  const onDocumentLoadSuccess = ({ numPages }: { numPages: number }) => {
+    setNumPages(numPages);
+    setPageNumber(1);
+    setLoading(false);
+  };
 
-    loadPdf();
-  }, [url]);
-
-  // Render current page
-  useEffect(() => {
-    const renderPage = async () => {
-      if (!pdfDoc || !canvasRef.current) return;
-
-      try {
-        const page = await pdfDoc.getPage(currentPage);
-        const canvas = canvasRef.current;
-        const context = canvas.getContext("2d");
-        if (!context) return;
-
-        // Scale to fit container width while maintaining aspect ratio
-        const containerWidth = canvas.parentElement?.clientWidth || 800;
-        const viewport = page.getViewport({ scale: 1 });
-        const scale = (containerWidth - 40) / viewport.width;
-        const scaledViewport = page.getViewport({ scale });
-
-        canvas.width = scaledViewport.width;
-        canvas.height = scaledViewport.height;
-
-        await page.render({
-          canvasContext: context,
-          viewport: scaledViewport,
-        }).promise;
-      } catch (err) {
-        console.error("Error rendering page:", err);
-      }
-    };
-
-    renderPage();
-  }, [pdfDoc, currentPage]);
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-[500px]">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="flex items-center justify-center h-[500px] text-muted-foreground">
-        <p>{error}</p>
-      </div>
-    );
-  }
+  const onDocumentLoadError = () => {
+    setError("No se pudo cargar el PDF. Intenta descargarlo.");
+    setLoading(false);
+  };
 
   return (
     <div className="flex flex-col items-center">
       {/* Page navigation */}
-      {totalPages > 1 && (
+      {numPages > 1 && (
         <div className="flex items-center gap-4 mb-4">
           <Button
             variant="outline"
             size="sm"
-            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-            disabled={currentPage <= 1}
+            onClick={() => setPageNumber((p) => Math.max(1, p - 1))}
+            disabled={pageNumber <= 1}
           >
             <ChevronLeft className="h-4 w-4" />
           </Button>
           <span className="text-sm">
-            Página {currentPage} de {totalPages}
+            Página {pageNumber} de {numPages}
           </span>
           <Button
             variant="outline"
             size="sm"
-            onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-            disabled={currentPage >= totalPages}
+            onClick={() => setPageNumber((p) => Math.min(numPages, p + 1))}
+            disabled={pageNumber >= numPages}
           >
             <ChevronRight className="h-4 w-4" />
           </Button>
         </div>
       )}
 
-      {/* Canvas for PDF rendering */}
+      {/* PDF Document */}
       <div className="overflow-auto max-h-[500px] w-full flex justify-center bg-muted/20 rounded-lg p-4">
-        <canvas ref={canvasRef} className="shadow-lg" />
+        {loading && (
+          <div className="flex items-center justify-center h-[400px]">
+            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+          </div>
+        )}
+        {error && (
+          <div className="flex items-center justify-center h-[400px] text-muted-foreground">
+            <p>{error}</p>
+          </div>
+        )}
+        <Document
+          file={url}
+          onLoadSuccess={onDocumentLoadSuccess}
+          onLoadError={onDocumentLoadError}
+          loading={null}
+          error={null}
+        >
+          <Page
+            pageNumber={pageNumber}
+            renderTextLayer={false}
+            renderAnnotationLayer={false}
+            className="shadow-lg"
+            width={700}
+          />
+        </Document>
       </div>
     </div>
   );

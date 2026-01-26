@@ -19,19 +19,21 @@ import {
   Truck,
   Eye,
   Trash2,
-  RefreshCw
+  RefreshCw,
+  ClipboardCheck,
+  Globe,
+  Search
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef, useState, useMemo } from "react";
 import { DocumentViewerDialog } from "@/components/cobranza/DocumentViewerDialog";
 import { InvoiceTimeline } from "@/components/cobranza/InvoiceTimeline";
 
-// Document type configuration for display
-const REQUIRED_DOCUMENTS = [
-  { type: 'pdf' as InvoiceDocumentType, label: 'PDF de Factura', icon: FileText },
-  { type: 'xml' as InvoiceDocumentType, label: 'XML de Factura', icon: FileCode },
-  { type: 'purchase_order' as InvoiceDocumentType, label: 'Orden de Compra', icon: FileCheck },
-  { type: 'other' as InvoiceDocumentType, label: 'Evidencia de Entrega / Orden de Servicio', icon: Truck },
-];
+// Document types will be computed dynamically based on client conditions
+type DocumentConfig = {
+  type: InvoiceDocumentType;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+};
 
 const FacturaDetalle = () => {
   const { id } = useParams<{ id: string }>();
@@ -42,6 +44,39 @@ const FacturaDetalle = () => {
   const deleteDocument = useDeleteInvoiceDocument();
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const [viewingDocument, setViewingDocument] = useState<InvoiceDocument | null>(null);
+
+  // Compute required documents dynamically based on invoice and client conditions
+  const requiredDocuments = useMemo((): DocumentConfig[] => {
+    const docs: DocumentConfig[] = [
+      // Always required
+      { type: 'pdf' as InvoiceDocumentType, label: 'PDF de Factura', icon: FileText },
+      { type: 'xml' as InvoiceDocumentType, label: 'XML de Factura', icon: FileCode },
+      { type: 'other' as InvoiceDocumentType, label: 'Evidencia de Entrega / Orden de Servicio', icon: Truck },
+    ];
+
+    // Orden de Compra: only if purchase_order exists and is not "NA"
+    const hasOC = invoice?.purchase_order && invoice.purchase_order.toUpperCase() !== 'NA';
+    if (hasOC) {
+      docs.push({ type: 'purchase_order' as InvoiceDocumentType, label: 'Orden de Compra', icon: FileCheck });
+    }
+
+    // Contrarrecibo: only if client requires it
+    if (invoice?.client?.requires_counterreceipt) {
+      docs.push({ type: 'payment_proof' as InvoiceDocumentType, label: 'Contrarrecibo', icon: ClipboardCheck });
+    }
+
+    // Portal: only if client requires it
+    if (invoice?.client?.requires_portal_entry) {
+      docs.push({ type: 'contract' as InvoiceDocumentType, label: 'Comprobante de Carga a Portal', icon: Globe });
+    }
+
+    // Revisión: only if client requires it
+    if (invoice?.client?.requires_review) {
+      docs.push({ type: 'credit_note' as InvoiceDocumentType, label: 'Evidencia de Revisión', icon: Search });
+    }
+
+    return docs;
+  }, [invoice]);
 
   // Handle document deletion
   const handleDeleteDocument = async (doc: InvoiceDocument) => {
@@ -58,18 +93,22 @@ const FacturaDetalle = () => {
   const getStatusBadge = (status: string) => {
     switch (status) {
       case "paid":
-        return <Badge className="bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400">Pagada</Badge>;
+        return <Badge variant="outline" className="border-green-500 text-green-600 dark:text-green-400">Pagada</Badge>;
       case "overdue":
-        return <Badge className="bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400">Vencida</Badge>;
+        return <Badge variant="outline" className="border-destructive text-destructive">Vencida</Badge>;
       case "pending":
       default:
-        return <Badge className="bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400">Pendiente</Badge>;
+        return <Badge variant="outline" className="border-yellow-500 text-yellow-600 dark:text-yellow-400">Pendiente</Badge>;
     }
   };
 
-  // Calculate documentation progress
+  // Calculate documentation progress based on dynamic required documents
   const uploadedDocTypes = new Set(documents.map(d => d.document_type));
-  const docProgress = Math.round((uploadedDocTypes.size / REQUIRED_DOCUMENTS.length) * 100);
+  const requiredDocTypes = requiredDocuments.map(d => d.type);
+  const uploadedRequiredCount = requiredDocTypes.filter(t => uploadedDocTypes.has(t)).length;
+  const docProgress = requiredDocuments.length > 0 
+    ? Math.round((uploadedRequiredCount / requiredDocuments.length) * 100) 
+    : 0;
   const isPwtComplete = docProgress === 100;
 
   // Calculate days since registration
@@ -115,7 +154,7 @@ const FacturaDetalle = () => {
     },
   ];
 
-  // Client process timeline steps
+  // Client process timeline steps - only active when PWT is complete
   const clientSteps = [
     { label: "Pendiente", completed: isPwtComplete && (paymentStatus === 'pending' || paymentStatus === 'overdue' || paymentStatus === 'paid') },
     { label: "Vencida", completed: isPwtComplete && (paymentStatus === 'overdue' || paymentStatus === 'paid') },
@@ -258,11 +297,11 @@ const FacturaDetalle = () => {
             <CardHeader className="pb-2 flex flex-row items-center justify-between">
               <CardTitle className="text-lg">Documentos</CardTitle>
               <span className="text-sm text-muted-foreground">
-                {uploadedDocTypes.size} / {REQUIRED_DOCUMENTS.length}
+                {uploadedRequiredCount} / {requiredDocuments.length}
               </span>
             </CardHeader>
             <CardContent className="space-y-3">
-              {REQUIRED_DOCUMENTS.map((doc) => {
+              {requiredDocuments.map((doc) => {
                 const uploadedDoc = getDocumentByType(doc.type);
                 const isUploaded = !!uploadedDoc;
 

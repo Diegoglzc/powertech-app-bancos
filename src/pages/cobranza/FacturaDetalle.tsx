@@ -5,10 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useInvoice } from "@/hooks/useInvoices";
-import { useInvoiceDocuments, useUploadInvoiceDocument, type InvoiceDocumentType } from "@/hooks/useInvoiceDocuments";
+import { useInvoiceDocuments, useUploadInvoiceDocument, type InvoiceDocumentType, type InvoiceDocument } from "@/hooks/useInvoiceDocuments";
 import { formatCurrency } from "@/types";
 import { format, differenceInDays } from "date-fns";
-import { es } from "date-fns/locale";
 import { 
   ArrowLeft, 
   CheckCircle, 
@@ -17,9 +16,11 @@ import {
   FileText,
   FileCode,
   FileCheck,
-  Truck
+  Truck,
+  Eye
 } from "lucide-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
+import { DocumentViewerDialog } from "@/components/cobranza/DocumentViewerDialog";
 
 // Document type configuration for display
 const REQUIRED_DOCUMENTS = [
@@ -36,6 +37,7 @@ const FacturaDetalle = () => {
   const { data: documents = [] } = useInvoiceDocuments(id || null);
   const uploadDocument = useUploadInvoiceDocument();
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const [viewingDocument, setViewingDocument] = useState<InvoiceDocument | null>(null);
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -52,6 +54,7 @@ const FacturaDetalle = () => {
   // Calculate documentation progress
   const uploadedDocTypes = new Set(documents.map(d => d.document_type));
   const docProgress = Math.round((uploadedDocTypes.size / REQUIRED_DOCUMENTS.length) * 100);
+  const isPwtComplete = docProgress === 100;
 
   // Calculate days since registration
   const daysSinceCreation = invoice ? differenceInDays(new Date(), new Date(invoice.created_at)) : 0;
@@ -70,6 +73,11 @@ const FacturaDetalle = () => {
     fileInputRefs.current[docType]?.click();
   };
 
+  // Get document by type
+  const getDocumentByType = (docType: InvoiceDocumentType): InvoiceDocument | undefined => {
+    return documents.find(d => d.document_type === docType);
+  };
+
   // Determine payment timeline status
   const getPaymentStatus = () => {
     if (!invoice) return 'pending';
@@ -80,6 +88,13 @@ const FacturaDetalle = () => {
   };
 
   const paymentStatus = getPaymentStatus();
+
+  // Get line color based on progress (traffic light)
+  const getProgressLineColor = () => {
+    if (docProgress === 100) return 'bg-accent';
+    if (docProgress >= 50) return 'bg-orange-400';
+    return 'bg-orange-400';
+  };
 
   if (isLoading) {
     return (
@@ -136,9 +151,11 @@ const FacturaDetalle = () => {
             <CardTitle className="text-lg">Proceso Power Tech</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="flex items-center justify-between relative py-8">
-              {/* Progress line */}
-              <div className="absolute left-[60px] right-[60px] top-1/2 h-0.5 bg-accent -translate-y-1/2" />
+            <div className="flex items-center justify-between relative py-4">
+              {/* Progress line - centered on circles */}
+              <div 
+                className={`absolute left-[24px] right-[120px] h-0.5 top-[calc(50%-8px)] ${getProgressLineColor()}`}
+              />
               
               {/* Registro step */}
               <div className="relative z-10 flex flex-col items-center">
@@ -151,26 +168,26 @@ const FacturaDetalle = () => {
               {/* Documentación step */}
               <div className="relative z-10 flex flex-col items-center">
                 <div className={`w-12 h-12 rounded-full flex items-center justify-center border-2 ${
-                  docProgress === 100 
+                  isPwtComplete 
                     ? 'bg-accent/20 border-accent' 
                     : 'bg-orange-100 border-orange-400'
                 }`}>
-                  {docProgress === 100 ? (
+                  {isPwtComplete ? (
                     <CheckCircle className="h-6 w-6 text-accent" />
                   ) : (
                     <Circle className="h-6 w-6 text-orange-400" />
                   )}
                 </div>
                 <span className="mt-2 text-sm font-medium">Documentación</span>
-                {daysSinceCreation > 0 && (
+                {!isPwtComplete && daysSinceCreation > 0 && (
                   <span className="text-xs text-orange-500">{daysSinceCreation}d</span>
                 )}
               </div>
 
               {/* Progress percentage */}
-              <div className="absolute right-0 top-1/2 -translate-y-1/2">
+              <div className="relative z-10">
                 <span className={`text-3xl font-bold ${
-                  docProgress === 100 ? 'text-accent' : 'text-orange-500'
+                  isPwtComplete ? 'text-accent' : 'text-orange-500'
                 }`}>
                   {docProgress}%
                 </span>
@@ -180,20 +197,25 @@ const FacturaDetalle = () => {
         </Card>
 
         {/* Proceso del Cliente */}
-        <Card>
+        <Card className={!isPwtComplete ? 'opacity-50' : ''}>
           <CardHeader className="pb-2">
             <CardTitle className="text-lg">Proceso del Cliente</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="flex items-center justify-around py-8">
+            <div className="flex items-center justify-around relative py-4">
+              {/* Connecting lines */}
+              <div className={`absolute left-[16%] right-[16%] h-0.5 top-[calc(50%-8px)] ${
+                isPwtComplete ? 'bg-accent' : 'bg-muted-foreground/30'
+              }`} />
+
               {/* Pendiente */}
-              <div className="flex flex-col items-center">
+              <div className="relative z-10 flex flex-col items-center">
                 <div className={`w-12 h-12 rounded-full flex items-center justify-center border-2 ${
-                  paymentStatus === 'pending' || paymentStatus === 'overdue' || paymentStatus === 'paid'
+                  isPwtComplete && (paymentStatus === 'pending' || paymentStatus === 'overdue' || paymentStatus === 'paid')
                     ? 'bg-accent/20 border-accent'
                     : 'bg-muted border-muted-foreground/30'
                 }`}>
-                  {(paymentStatus === 'pending' || paymentStatus === 'overdue' || paymentStatus === 'paid') ? (
+                  {isPwtComplete && (paymentStatus === 'pending' || paymentStatus === 'overdue' || paymentStatus === 'paid') ? (
                     <CheckCircle className="h-6 w-6 text-accent" />
                   ) : (
                     <Circle className="h-6 w-6 text-muted-foreground/50" />
@@ -203,13 +225,13 @@ const FacturaDetalle = () => {
               </div>
 
               {/* Vencida */}
-              <div className="flex flex-col items-center">
+              <div className="relative z-10 flex flex-col items-center">
                 <div className={`w-12 h-12 rounded-full flex items-center justify-center border-2 ${
-                  paymentStatus === 'overdue' || paymentStatus === 'paid'
+                  isPwtComplete && (paymentStatus === 'overdue' || paymentStatus === 'paid')
                     ? 'bg-accent/20 border-accent'
                     : 'bg-muted border-muted-foreground/30'
                 }`}>
-                  {(paymentStatus === 'overdue' || paymentStatus === 'paid') ? (
+                  {isPwtComplete && (paymentStatus === 'overdue' || paymentStatus === 'paid') ? (
                     <CheckCircle className="h-6 w-6 text-accent" />
                   ) : (
                     <Circle className="h-6 w-6 text-muted-foreground/50" />
@@ -219,13 +241,13 @@ const FacturaDetalle = () => {
               </div>
 
               {/* Pagada */}
-              <div className="flex flex-col items-center">
+              <div className="relative z-10 flex flex-col items-center">
                 <div className={`w-12 h-12 rounded-full flex items-center justify-center border-2 ${
-                  paymentStatus === 'paid'
+                  isPwtComplete && paymentStatus === 'paid'
                     ? 'bg-accent/20 border-accent'
                     : 'bg-muted border-muted-foreground/30'
                 }`}>
-                  {paymentStatus === 'paid' ? (
+                  {isPwtComplete && paymentStatus === 'paid' ? (
                     <CheckCircle className="h-6 w-6 text-accent" />
                   ) : (
                     <Circle className="h-6 w-6 text-muted-foreground/50" />
@@ -306,8 +328,8 @@ const FacturaDetalle = () => {
             </CardHeader>
             <CardContent className="space-y-3">
               {REQUIRED_DOCUMENTS.map((doc) => {
-                const uploadedDoc = documents.find(d => d.document_type === doc.type);
-                const Icon = doc.icon;
+                const uploadedDoc = getDocumentByType(doc.type);
+                const isUploaded = !!uploadedDoc;
 
                 return (
                   <div 
@@ -316,11 +338,11 @@ const FacturaDetalle = () => {
                   >
                     <div className="flex items-center gap-3">
                       <div className={`w-8 h-8 rounded-full flex items-center justify-center ${
-                        uploadedDoc 
+                        isUploaded 
                           ? 'bg-accent/20 text-accent' 
                           : 'bg-muted text-muted-foreground'
                       }`}>
-                        {uploadedDoc ? (
+                        {isUploaded ? (
                           <CheckCircle className="h-4 w-4" />
                         ) : (
                           <Circle className="h-4 w-4" />
@@ -329,7 +351,7 @@ const FacturaDetalle = () => {
                       <div>
                         <p className="font-medium text-sm">{doc.label}</p>
                         <p className="text-xs text-muted-foreground">
-                          {uploadedDoc ? 'Cargado' : 'Pendiente'}
+                          {isUploaded ? 'Subido' : 'Pendiente'}
                         </p>
                       </div>
                     </div>
@@ -348,14 +370,26 @@ const FacturaDetalle = () => {
                       }}
                     />
                     
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => triggerFileInput(doc.type)}
-                      disabled={uploadDocument.isPending}
-                    >
-                      <Upload className="h-4 w-4" />
-                    </Button>
+                    {isUploaded ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setViewingDocument(uploadedDoc)}
+                        className="gap-2"
+                      >
+                        <Eye className="h-4 w-4" />
+                        Ver
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => triggerFileInput(doc.type)}
+                        disabled={uploadDocument.isPending}
+                      >
+                        <Upload className="h-4 w-4" />
+                      </Button>
+                    )}
                   </div>
                 );
               })}
@@ -375,6 +409,13 @@ const FacturaDetalle = () => {
           </Card>
         )}
       </div>
+
+      {/* Document Viewer Dialog */}
+      <DocumentViewerDialog
+        document={viewingDocument}
+        open={!!viewingDocument}
+        onOpenChange={(open) => !open && setViewingDocument(null)}
+      />
     </CobranzaLayout>
   );
 };

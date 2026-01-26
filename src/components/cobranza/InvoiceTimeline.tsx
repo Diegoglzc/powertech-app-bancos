@@ -89,10 +89,10 @@ export function InvoiceTimeline({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <h3 className="text-xl font-semibold">{title}</h3>
 
-      <div className="flex items-center py-8 pb-12">
+      <div className="flex items-center pt-4 pb-16">
         {/* Steps container - centered */}
         <div className="flex-1 flex items-center justify-center">
           {steps.map((step, index) => (
@@ -145,7 +145,7 @@ export function InvoiceTimeline({
       {/* Days counter alert - shown below the timeline when there's a pending step with days */}
       {pendingStepWithDays && daysInProgress > 0 && (
         <div className={cn(
-          "flex items-center justify-center gap-2 py-3 px-4 rounded-lg transition-all",
+          "flex items-center justify-center gap-2 py-3 px-4 rounded-lg transition-all mt-2",
           isCritical 
             ? "bg-destructive/10 border border-destructive animate-pulse" 
             : isWarning 

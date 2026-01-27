@@ -70,8 +70,14 @@ export function useUploadInvoiceDocument() {
       // Get current user
       const { data: { user } } = await supabase.auth.getUser();
       
-      // Generate unique file path
-      const fileName = `${invoiceId}/${Date.now()}_${file.name}`;
+      // Sanitize file name - remove special characters that Supabase doesn't accept
+      const sanitizedFileName = file.name
+        .replace(/[[\]{}()]/g, '') // Remove brackets and parentheses
+        .replace(/[^a-zA-Z0-9._-]/g, '_') // Replace other special chars with underscore
+        .replace(/_+/g, '_'); // Replace multiple underscores with single
+      
+      // Generate unique file path with sanitized name
+      const fileName = `${invoiceId}/${Date.now()}_${sanitizedFileName}`;
       
       // Upload to storage
       const { error: uploadError } = await supabase.storage

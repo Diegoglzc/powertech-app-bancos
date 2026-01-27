@@ -84,6 +84,35 @@ export function useCreateClientContacts() {
   });
 }
 
+export function useUpdateClientContact() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ id, clientId, ...data }: { id: string; clientId: string } & Partial<Omit<CreateClientContactData, 'client_id'>>) => {
+      const { error } = await supabase
+        .from('client_contacts')
+        .update({
+          name: data.name?.trim().toUpperCase(),
+          position: data.position?.trim() || null,
+          department: data.department?.trim() || null,
+          plant: data.plant?.trim() || null,
+          email: data.email?.trim().toLowerCase() || null,
+          phone: data.phone?.trim() || null,
+        })
+        .eq('id', id);
+
+      if (error) throw error;
+      return clientId;
+    },
+    onSuccess: (clientId) => {
+      queryClient.invalidateQueries({ queryKey: ['client-contacts', clientId] });
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || 'Error al actualizar contacto');
+    },
+  });
+}
+
 export function useDeleteClientContact() {
   const queryClient = useQueryClient();
 

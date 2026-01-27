@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { CatalogosLayout } from "@/components/layout/CatalogosLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -40,19 +40,27 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useClients, type Client, type PersonType } from "@/hooks/useClients";
-import { useCreateClientContacts } from "@/hooks/useClientContacts";
+import { 
+  useClientContacts, 
+  useCreateClientContacts, 
+  useUpdateClientContact, 
+  useDeleteClientContact 
+} from "@/hooks/useClientContacts";
 import { Plus, Search, Users, Pencil, Trash2, X, Loader2, AlertCircle } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { getRegimesByPersonType, validateRFC, MEXICAN_STATES } from "@/data/taxRegimes";
 
 interface ContactInfo {
+  id?: string; // For existing contacts
   name: string;
   position: string;
   email: string;
   phone: string;
   department: string;
   plant: string;
+  isNew?: boolean; // Track if it's a new contact to add
+  isDeleted?: boolean; // Track if contact should be deleted
 }
 
 interface FormData {
@@ -94,6 +102,8 @@ const initialFormData: FormData = {
 const CatalogosClientes = () => {
   const { clients, isLoading, createClient, updateClient, deleteClient } = useClients();
   const createClientContacts = useCreateClientContacts();
+  const updateClientContact = useUpdateClientContact();
+  const deleteClientContact = useDeleteClientContact();
   
   const [searchQuery, setSearchQuery] = useState("");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -103,8 +113,37 @@ const CatalogosClientes = () => {
 
   const [formData, setFormData] = useState<FormData>(initialFormData);
   const [contacts, setContacts] = useState<ContactInfo[]>([
-    { name: "", position: "", email: "", phone: "", department: "", plant: "" }
+    { name: "", position: "", email: "", phone: "", department: "", plant: "", isNew: true }
   ]);
+
+  // Fetch existing contacts when editing a client
+  const { data: existingContacts, isLoading: isLoadingContacts } = useClientContacts(
+    editingClient?.id || null
+  );
+
+  // Load existing contacts into state when they're fetched
+  useEffect(() => {
+    if (editingClient && existingContacts) {
+      const mappedContacts: ContactInfo[] = existingContacts.map(c => ({
+        id: c.id,
+        name: c.name,
+        position: c.position || "",
+        email: c.email || "",
+        phone: c.phone || "",
+        department: c.department || "",
+        plant: c.plant || "",
+        isNew: false,
+        isDeleted: false,
+      }));
+      
+      // Always have at least one contact slot
+      if (mappedContacts.length === 0) {
+        mappedContacts.push({ name: "", position: "", email: "", phone: "", department: "", plant: "", isNew: true });
+      }
+      
+      setContacts(mappedContacts);
+    }
+  }, [editingClient, existingContacts]);
 
   // RFC validation
   const rfcValidation = useMemo(() => {
@@ -124,7 +163,7 @@ const CatalogosClientes = () => {
 
   const resetForm = () => {
     setFormData(initialFormData);
-    setContacts([{ name: "", position: "", email: "", phone: "", department: "", plant: "" }]);
+    setContacts([{ name: "", position: "", email: "", phone: "", department: "", plant: "", isNew: true }]);
     setEditingClient(null);
   };
 
@@ -148,7 +187,8 @@ const CatalogosClientes = () => {
         requires_counterreceipt: client.requires_counterreceipt,
         requires_portal_entry: client.requires_portal_entry,
       });
-      setContacts([{ name: "", position: "", email: "", phone: "", department: "", plant: "" }]);
+      // Contacts will be loaded via the useEffect when existingContacts changes
+      setContacts([]);
     } else {
       resetForm();
     }
@@ -169,25 +209,40 @@ const CatalogosClientes = () => {
     });
   };
 
-  const handleContactChange = (index: number, field: keyof ContactInfo, value: string) => {
-    const updated = [...contacts];
-    updated[index][field] = value;
-    setContacts(updated);
+  const handleContactChange = (index: number, field: 'name' | 'position' | 'email' | 'phone' | 'department' | 'plant', value: string) => {
+    setContacts(prev => {
+      const updated = [...prev];
+      updated[index] = { ...updated[index], [field]: value };
+      return updated;
+    });
   };
 
   const handleAddContact = () => {
-    setContacts([...contacts, { name: "", position: "", email: "", phone: "", department: "", plant: "" }]);
+    setContacts([...contacts, { name: "", position: "", email: "", phone: "", department: "", plant: "", isNew: true }]);
   };
 
   const handleRemoveContact = (index: number) => {
-    if (contacts.length > 1) {
-      setContacts(contacts.filter((_, i) => i !== index));
+    const contact = contacts[index];
+    if (contact.id && !contact.isNew) {
+      // Mark existing contact for deletion instead of removing from array
+      setContacts(prev => {
+        const updated = [...prev];
+        updated[index] = { ...updated[index], isDeleted: true };
+        return updated;
+      });
+    } else {
+      // Remove new contact from array
+      if (contacts.filter(c => !c.isDeleted).length > 1) {
+        setContacts(contacts.filter((_, i) => i !== index));
+      }
     }
   };
 
-  const hasValidContact = contacts.some((c) => c.name.trim() !== "");
+  const visibleContacts = contacts.filter(c => !c.isDeleted);
+
+  const hasValidContact = visibleContacts.some((c) => c.name.trim() !== "");
   const canSubmit = formData.name.trim() && 
-    (editingClient || hasValidContact) && 
+    (editingClient ? true : hasValidContact) && 
     rfcValidation.valid;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -203,6 +258,49 @@ const CatalogosClientes = () => {
     }
 
     if (editingClient) {
+      // Handle contact updates, creates, and deletes
+      const contactsToDelete = contacts.filter(c => c.id && c.isDeleted);
+      const contactsToUpdate = contacts.filter(c => c.id && !c.isNew && !c.isDeleted && c.name.trim());
+      const contactsToCreate = contacts.filter(c => c.isNew && !c.isDeleted && c.name.trim());
+
+      // Delete marked contacts
+      for (const contact of contactsToDelete) {
+        if (contact.id) {
+          await deleteClientContact.mutateAsync({ id: contact.id, clientId: editingClient.id });
+        }
+      }
+
+      // Update existing contacts
+      for (const contact of contactsToUpdate) {
+        if (contact.id) {
+          await updateClientContact.mutateAsync({
+            id: contact.id,
+            clientId: editingClient.id,
+            name: contact.name,
+            position: contact.position || null,
+            email: contact.email || null,
+            phone: contact.phone || null,
+            department: contact.department || null,
+            plant: contact.plant || null,
+          });
+        }
+      }
+
+      // Create new contacts
+      if (contactsToCreate.length > 0) {
+        await createClientContacts.mutateAsync(
+          contactsToCreate.map(c => ({
+            client_id: editingClient.id,
+            name: c.name,
+            position: c.position || null,
+            email: c.email || null,
+            phone: c.phone || null,
+            department: c.department || null,
+            plant: c.plant || null,
+          }))
+        );
+      }
+
       updateClient.mutate(
         { ...formData, id: editingClient.id },
         {
@@ -216,7 +314,7 @@ const CatalogosClientes = () => {
       createClient.mutate(formData, {
         onSuccess: (newClient) => {
           // Create contacts for the new client
-          const validContacts = contacts.filter(c => c.name.trim());
+          const validContacts = contacts.filter(c => c.name.trim() && !c.isDeleted);
           if (validContacts.length > 0) {
             createClientContacts.mutate(
               validContacts.map(c => ({
@@ -620,44 +718,51 @@ const CatalogosClientes = () => {
                 </div>
               </div>
 
-              {/* Contacts Section - Only for new clients */}
-              {!editingClient && (
-                <div className="border-t pt-4 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="font-medium">Contactos</h3>
-                      <p className="text-xs text-muted-foreground">
-                        Se requiere al menos un contacto con nombre
-                      </p>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={handleAddContact}
-                    >
-                      <Plus className="h-4 w-4 mr-1" />
-                      Agregar Contacto
-                    </Button>
+              {/* Contacts Section */}
+              <div className="border-t pt-4 space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="font-medium">Contactos</h3>
+                    <p className="text-xs text-muted-foreground">
+                      {editingClient ? "Gestiona los contactos del cliente" : "Se requiere al menos un contacto con nombre"}
+                    </p>
                   </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleAddContact}
+                  >
+                    <Plus className="h-4 w-4 mr-1" />
+                    Agregar Contacto
+                  </Button>
+                </div>
 
-                  {contacts.length === 0 ? (
-                    <div className="border border-dashed rounded-lg p-6 text-center text-muted-foreground">
-                      <p className="text-sm">No hay contactos agregados.</p>
-                      <p className="text-xs mt-1">Haz clic en "Agregar Contacto" para añadir uno.</p>
-                    </div>
-                  ) : (
-                    <div className="space-y-4">
-                      {contacts.map((contact, index) => (
+                {isLoadingContacts && editingClient ? (
+                  <div className="border border-dashed rounded-lg p-6 text-center text-muted-foreground">
+                    <Loader2 className="h-6 w-6 mx-auto animate-spin mb-2" />
+                    <p className="text-sm">Cargando contactos...</p>
+                  </div>
+                ) : visibleContacts.length === 0 ? (
+                  <div className="border border-dashed rounded-lg p-6 text-center text-muted-foreground">
+                    <p className="text-sm">No hay contactos agregados.</p>
+                    <p className="text-xs mt-1">Haz clic en "Agregar Contacto" para añadir uno.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {contacts.map((contact, index) => {
+                      if (contact.isDeleted) return null;
+                      return (
                         <div
-                          key={index}
+                          key={contact.id || `new-${index}`}
                           className="border rounded-lg p-4 space-y-3 relative"
                         >
                           <div className="flex items-center justify-between">
                             <span className="text-sm font-medium text-muted-foreground">
-                              Contacto {index + 1}
+                              Contacto {visibleContacts.indexOf(contact) + 1}
+                              {contact.isNew && <Badge variant="outline" className="ml-2 text-xs">Nuevo</Badge>}
                             </span>
-                            {contacts.length > 1 && (
+                            {visibleContacts.length > 1 || editingClient ? (
                               <Button
                                 type="button"
                                 variant="ghost"
@@ -667,7 +772,7 @@ const CatalogosClientes = () => {
                               >
                                 <Trash2 className="h-4 w-4" />
                               </Button>
-                            )}
+                            ) : null}
                           </div>
 
                           <div className="grid grid-cols-2 gap-3">
@@ -734,11 +839,11 @@ const CatalogosClientes = () => {
                             </div>
                           </div>
                         </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Footer */}

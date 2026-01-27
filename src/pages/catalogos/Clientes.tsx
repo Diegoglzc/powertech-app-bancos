@@ -46,7 +46,9 @@ import {
   useUpdateClientContact, 
   useDeleteClientContact 
 } from "@/hooks/useClientContacts";
-import { Plus, Search, Users, Pencil, Trash2, X, Loader2, AlertCircle } from "lucide-react";
+import { Plus, Search, Users, Pencil, Trash2, X, Loader2, AlertCircle, Download, Upload } from "lucide-react";
+import { ClientsImportDialog } from "@/components/catalogos/ClientsImportDialog";
+import * as XLSX from 'xlsx';
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { getRegimesByPersonType, validateRFC, MEXICAN_STATES } from "@/data/taxRegimes";
@@ -110,6 +112,7 @@ const CatalogosClientes = () => {
   const [editingClient, setEditingClient] = useState<Client | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [clientToDelete, setClientToDelete] = useState<string | null>(null);
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
 
   const [formData, setFormData] = useState<FormData>(initialFormData);
   const [contacts, setContacts] = useState<ContactInfo[]>([
@@ -160,6 +163,39 @@ const CatalogosClientes = () => {
     client.branch?.toLowerCase().includes(searchQuery.toLowerCase()) ||
     client.rfc?.toLowerCase().includes(searchQuery.toLowerCase())
   );
+
+  const downloadTemplate = () => {
+    const templateData = [
+      {
+        'Nombre': 'EMPRESA EJEMPLO SA DE CV',
+        'Planta': 'MONTERREY',
+        'RFC': 'EEJ210101AB1',
+        'Tipo de Persona': 'moral',
+        'Calle': 'AV. CONSTITUCIÓN',
+        'Número Exterior': '123',
+        'Número Interior': 'A',
+        'Colonia': 'CENTRO',
+        'Código Postal': '64000',
+        'Ciudad': 'MONTERREY',
+        'Estado': 'NUEVO LEÓN',
+        'Requiere Revisión': 'No',
+        'Requiere Contrarrecibo': 'Sí',
+        'Requiere Portal': 'No',
+      },
+    ];
+
+    const worksheet = XLSX.utils.json_to_sheet(templateData);
+    worksheet['!cols'] = [
+      { wch: 35 }, { wch: 20 }, { wch: 15 }, { wch: 18 }, { wch: 25 },
+      { wch: 15 }, { wch: 15 }, { wch: 20 }, { wch: 15 }, { wch: 20 },
+      { wch: 20 }, { wch: 18 }, { wch: 22 }, { wch: 15 },
+    ];
+
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Clientes');
+    XLSX.writeFile(workbook, 'plantilla_clientes.xlsx');
+    toast.success('Plantilla descargada');
+  };
 
   const resetForm = () => {
     setFormData(initialFormData);
@@ -379,15 +415,25 @@ const CatalogosClientes = () => {
   return (
     <CatalogosLayout title="Clientes" subtitle="Catálogo de clientes de la empresa">
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
+        <CardHeader className="flex flex-row items-center justify-between flex-wrap gap-4">
           <CardTitle className="flex items-center gap-2">
             <Users className="h-5 w-5" />
             Clientes ({filteredClients.length})
           </CardTitle>
-          <Button onClick={() => handleOpenDialog()}>
-            <Plus className="h-4 w-4 mr-2" />
-            Nuevo Cliente
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={downloadTemplate}>
+              <Download className="h-4 w-4 mr-1" />
+              Plantilla
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => setImportDialogOpen(true)}>
+              <Upload className="h-4 w-4 mr-1" />
+              Importar
+            </Button>
+            <Button onClick={() => handleOpenDialog()}>
+              <Plus className="h-4 w-4 mr-2" />
+              Nuevo Cliente
+            </Button>
+          </div>
         </CardHeader>
         <CardContent>
           {/* Search */}
@@ -905,6 +951,12 @@ const CatalogosClientes = () => {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Import Dialog */}
+      <ClientsImportDialog
+        open={importDialogOpen}
+        onOpenChange={setImportDialogOpen}
+      />
     </CatalogosLayout>
   );
 };

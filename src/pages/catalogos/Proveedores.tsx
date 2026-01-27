@@ -37,7 +37,9 @@ import {
   useToggleContactStatus,
   useDeleteContact,
 } from "@/hooks/useContacts";
-import { Plus, Search, Truck, Pencil, Trash2, X, Loader2, Power, Mail, Phone, AlertTriangle } from "lucide-react";
+import { Plus, Search, Truck, Pencil, Trash2, X, Loader2, Power, Mail, Phone, AlertTriangle, Download, Upload } from "lucide-react";
+import { SuppliersImportDialog } from "@/components/catalogos/SuppliersImportDialog";
+import * as XLSX from 'xlsx';
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import type { Database } from "@/integrations/supabase/types";
@@ -72,6 +74,7 @@ const CatalogosProveedores = () => {
   const [supplierToDelete, setSupplierToDelete] = useState<string | null>(null);
   const [deactivateDialogOpen, setDeactivateDialogOpen] = useState(false);
   const [supplierToDeactivate, setSupplierToDeactivate] = useState<Contact | null>(null);
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
 
   const [formData, setFormData] = useState({
     name: "",
@@ -93,6 +96,32 @@ const CatalogosProveedores = () => {
     supplier.rfc?.toLowerCase().includes(searchQuery.toLowerCase()) ||
     supplier.email?.toLowerCase().includes(searchQuery.toLowerCase())
   );
+
+  const downloadTemplate = () => {
+    const templateData = [
+      {
+        'Nombre': 'PROVEEDOR EJEMPLO SA DE CV',
+        'RFC': 'PEJ210101AB1',
+        'Email': 'contacto@proveedor.com',
+        'Teléfono': '8112345678',
+        'Dirección': 'AV. INDUSTRIA 456, COL. CENTRO, MONTERREY, NL',
+        'Cuenta Bancaria / CLABE': '012345678901234567',
+        'Condiciones de Pago': '30 días',
+        'Límite de Crédito': 50000,
+      },
+    ];
+
+    const worksheet = XLSX.utils.json_to_sheet(templateData);
+    worksheet['!cols'] = [
+      { wch: 40 }, { wch: 15 }, { wch: 30 }, { wch: 15 },
+      { wch: 50 }, { wch: 25 }, { wch: 20 }, { wch: 18 },
+    ];
+
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Proveedores');
+    XLSX.writeFile(workbook, 'plantilla_proveedores.xlsx');
+    toast.success('Plantilla descargada');
+  };
 
   const resetForm = () => {
     setFormData({
@@ -252,15 +281,25 @@ const CatalogosProveedores = () => {
   return (
     <CatalogosLayout title="Proveedores" subtitle="Catálogo de proveedores de la empresa">
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
+        <CardHeader className="flex flex-row items-center justify-between flex-wrap gap-4">
           <CardTitle className="flex items-center gap-2">
             <Truck className="h-5 w-5" />
             Proveedores ({filteredSuppliers.length})
           </CardTitle>
-          <Button onClick={() => handleOpenDialog()}>
-            <Plus className="h-4 w-4 mr-2" />
-            Nuevo Proveedor
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={downloadTemplate}>
+              <Download className="h-4 w-4 mr-1" />
+              Plantilla
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => setImportDialogOpen(true)}>
+              <Upload className="h-4 w-4 mr-1" />
+              Importar
+            </Button>
+            <Button onClick={() => handleOpenDialog()}>
+              <Plus className="h-4 w-4 mr-2" />
+              Nuevo Proveedor
+            </Button>
+          </div>
         </CardHeader>
         <CardContent>
           {/* Search */}
@@ -645,6 +684,12 @@ const CatalogosProveedores = () => {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Import Dialog */}
+      <SuppliersImportDialog
+        open={importDialogOpen}
+        onOpenChange={setImportDialogOpen}
+      />
     </CatalogosLayout>
   );
 };

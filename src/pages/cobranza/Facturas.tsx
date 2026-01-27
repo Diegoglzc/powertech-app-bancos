@@ -36,12 +36,14 @@ import { useVendedores } from "@/hooks/useVendedores";
 import { formatCurrency } from "@/types";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
-import { Plus, Search, FileText, X, Filter, Upload, Eye, Trash2 } from "lucide-react";
+import { Plus, Search, FileText, X, Filter, Upload, Eye, Trash2, Download } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { InvoiceForm } from "@/components/cobranza/InvoiceForm";
+import { InvoiceImportDialog } from "@/components/cobranza/InvoiceImportDialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { toast } from "sonner";
+import * as XLSX from 'xlsx';
 
 const Facturas = () => {
   const navigate = useNavigate();
@@ -62,6 +64,7 @@ const Facturas = () => {
   const [filterStatus, setFilterStatus] = useState("all");
   const [filterCurrency, setFilterCurrency] = useState("all");
   const [isFormOpen, setIsFormOpen] = useState(false);
+  const [isImportDialogOpen, setIsImportDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [invoiceToDelete, setInvoiceToDelete] = useState<string | null>(null);
 
@@ -138,8 +141,33 @@ const Facturas = () => {
     navigate(`/cobranza/facturas/${invoiceId}`);
   };
 
-  const handleBulkUpload = () => {
-    toast.info("Funcionalidad de carga masiva próximamente");
+  const downloadInvoiceTemplate = () => {
+    const templateData = [
+      {
+        'Número de Factura': 'A0001',
+        'Cliente': 'NOMBRE DEL CLIENTE',
+        'Sucursal': 'MONTERREY',
+        'Vendedor': 'NOMBRE DEL VENDEDOR',
+        'Monto': 15000.00,
+        'Moneda': 'MXN',
+        'Fecha Emisión': '01/01/2025',
+        'Fecha Vencimiento': '31/01/2025',
+        'Orden de Compra': 'OC-12345',
+        'UUID SAT': '12345678-1234-1234-1234-123456789012',
+      },
+    ];
+
+    const worksheet = XLSX.utils.json_to_sheet(templateData);
+    worksheet['!cols'] = [
+      { wch: 20 }, { wch: 30 }, { wch: 20 }, { wch: 25 }, 
+      { wch: 15 }, { wch: 10 }, { wch: 15 }, { wch: 18 },
+      { wch: 20 }, { wch: 40 },
+    ];
+
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Facturas');
+    XLSX.writeFile(workbook, 'plantilla_facturas.xlsx');
+    toast.success('Plantilla descargada');
   };
 
   if (isLoading) {
@@ -199,7 +227,11 @@ const Facturas = () => {
       subtitle="Administra todas las facturas de cobranza"
       actions={
         <div className="flex gap-2">
-          <Button variant="outline" onClick={handleBulkUpload}>
+          <Button variant="outline" size="sm" onClick={downloadInvoiceTemplate}>
+            <Download className="h-4 w-4 mr-1" />
+            Plantilla
+          </Button>
+          <Button variant="outline" onClick={() => setIsImportDialogOpen(true)}>
             <Upload className="h-4 w-4 mr-2" />
             Carga Masiva
           </Button>
@@ -380,6 +412,11 @@ const Facturas = () => {
       </Card>
 
       {isFormOpen && <InvoiceForm open={isFormOpen} onOpenChange={setIsFormOpen} />}
+      
+      <InvoiceImportDialog 
+        open={isImportDialogOpen} 
+        onOpenChange={setIsImportDialogOpen} 
+      />
 
       <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
         <AlertDialogContent>

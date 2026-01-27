@@ -77,25 +77,68 @@ const KPICard = ({ title, value, subtitle, icon, trend, variant = 'default' }: K
 
 // Seller Report Section
 const SellerReportSection = () => {
+  const { data: branches = [], isLoading: loadingBranches } = useBranches();
   const { vendedores, isLoading: loadingVendedores } = useVendedores();
+  const [selectedBranch, setSelectedBranch] = useState<string>('all');
   const [selectedSeller, setSelectedSeller] = useState<string>('all');
+
+  // Filter sellers by selected branch
+  const filteredVendedores = selectedBranch === 'all' 
+    ? vendedores 
+    : vendedores.filter(v => v.branch_id === selectedBranch);
 
   return (
     <div className="space-y-6">
       {/* Filters */}
       <div className="flex flex-wrap gap-4">
+        <Select value={selectedBranch} onValueChange={(value) => {
+          setSelectedBranch(value);
+          setSelectedSeller('all'); // Reset seller when branch changes
+        }}>
+          <SelectTrigger className="w-[200px]">
+            <SelectValue placeholder="Sucursal" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Todas las sucursales</SelectItem>
+            {branches.map((b) => (
+              <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <Select value={selectedSeller} onValueChange={setSelectedSeller}>
           <SelectTrigger className="w-[250px]">
             <SelectValue placeholder="Seleccionar vendedor" />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Todos los vendedores</SelectItem>
-            {vendedores.map((v) => (
+            {filteredVendedores.map((v) => (
               <SelectItem key={v.id} value={v.id}>{v.name}</SelectItem>
             ))}
           </SelectContent>
         </Select>
       </div>
+
+      {/* Report Actions */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg">Generar Reporte de Vendedor</CardTitle>
+          <CardDescription>
+            Genera un reporte detallado del desempeño de cobranza por vendedor
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="flex flex-wrap gap-3">
+            <Button className="gap-2">
+              <FileDown className="h-4 w-4" />
+              Generar PDF
+            </Button>
+            <Button variant="outline" className="gap-2">
+              <Mail className="h-4 w-4" />
+              Enviar por Email
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* KPIs */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
@@ -151,13 +194,51 @@ const SellerReportSection = () => {
           icon={<Calendar className="h-5 w-5" />}
         />
       </div>
+    </div>
+  );
+};
+
+// Client Report Section
+const ClientReportSection = () => {
+  const { vendedores, isLoading: loadingVendedores } = useVendedores();
+  const [selectedSeller, setSelectedSeller] = useState<string>('all');
+  const [selectedClient, setSelectedClient] = useState<string>('all');
+
+  return (
+    <div className="space-y-6">
+      {/* Filters */}
+      <div className="flex flex-wrap gap-4">
+        <Select value={selectedSeller} onValueChange={(value) => {
+          setSelectedSeller(value);
+          setSelectedClient('all'); // Reset client when seller changes
+        }}>
+          <SelectTrigger className="w-[250px]">
+            <SelectValue placeholder="Seleccionar vendedor" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Todos los vendedores</SelectItem>
+            {vendedores.map((v) => (
+              <SelectItem key={v.id} value={v.id}>{v.name}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={selectedClient} onValueChange={setSelectedClient}>
+          <SelectTrigger className="w-[250px]">
+            <SelectValue placeholder="Seleccionar cliente" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Todos los clientes</SelectItem>
+            {/* Aquí irían los clientes filtrados por vendedor */}
+          </SelectContent>
+        </Select>
+      </div>
 
       {/* Report Actions */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">Generar Reporte de Vendedor</CardTitle>
+          <CardTitle className="text-lg">Generar Estado de Cuenta</CardTitle>
           <CardDescription>
-            Genera un reporte detallado del desempeño de cobranza por vendedor
+            Genera un estado de cuenta detallado para enviar al cliente
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -168,33 +249,11 @@ const SellerReportSection = () => {
             </Button>
             <Button variant="outline" className="gap-2">
               <Mail className="h-4 w-4" />
-              Enviar por Email
+              Enviar al Cliente
             </Button>
           </div>
         </CardContent>
       </Card>
-    </div>
-  );
-};
-
-// Client Report Section
-const ClientReportSection = () => {
-  const [selectedClient, setSelectedClient] = useState<string>('all');
-
-  return (
-    <div className="space-y-6">
-      {/* Filters */}
-      <div className="flex flex-wrap gap-4">
-        <Select value={selectedClient} onValueChange={setSelectedClient}>
-          <SelectTrigger className="w-[250px]">
-            <SelectValue placeholder="Seleccionar cliente" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Todos los clientes</SelectItem>
-            {/* Aquí irían los clientes */}
-          </SelectContent>
-        </Select>
-      </div>
 
       {/* KPIs */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
@@ -249,28 +308,6 @@ const ClientReportSection = () => {
           variant="warning"
         />
       </div>
-
-      {/* Report Actions */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Generar Estado de Cuenta</CardTitle>
-          <CardDescription>
-            Genera un estado de cuenta detallado para enviar al cliente
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="flex flex-wrap gap-3">
-            <Button className="gap-2">
-              <FileDown className="h-4 w-4" />
-              Generar PDF
-            </Button>
-            <Button variant="outline" className="gap-2">
-              <Mail className="h-4 w-4" />
-              Enviar al Cliente
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
     </div>
   );
 };
@@ -308,6 +345,36 @@ const ManagerReportSection = () => {
           </SelectContent>
         </Select>
       </div>
+
+      {/* Report Actions */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg">Reportes Ejecutivos</CardTitle>
+          <CardDescription>
+            Genera reportes consolidados para el análisis gerencial de cobranza
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="flex flex-wrap gap-3">
+            <Button className="gap-2">
+              <FileDown className="h-4 w-4" />
+              Reporte General PDF
+            </Button>
+            <Button variant="outline" className="gap-2">
+              <BarChart3 className="h-4 w-4" />
+              Reporte por Vendedor PDF
+            </Button>
+            <Button variant="outline" className="gap-2">
+              <Building2 className="h-4 w-4" />
+              Reporte por Sucursal PDF
+            </Button>
+            <Button variant="secondary" className="gap-2">
+              <Mail className="h-4 w-4" />
+              Enviar Resumen Semanal
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Executive KPIs */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
@@ -391,36 +458,6 @@ const ManagerReportSection = () => {
           icon={<Building2 className="h-5 w-5" />}
         />
       </div>
-
-      {/* Report Actions */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Reportes Ejecutivos</CardTitle>
-          <CardDescription>
-            Genera reportes consolidados para el análisis gerencial de cobranza
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="flex flex-wrap gap-3">
-            <Button className="gap-2">
-              <FileDown className="h-4 w-4" />
-              Reporte General PDF
-            </Button>
-            <Button variant="outline" className="gap-2">
-              <BarChart3 className="h-4 w-4" />
-              Reporte por Vendedor PDF
-            </Button>
-            <Button variant="outline" className="gap-2">
-              <Building2 className="h-4 w-4" />
-              Reporte por Sucursal PDF
-            </Button>
-            <Button variant="secondary" className="gap-2">
-              <Mail className="h-4 w-4" />
-              Enviar Resumen Semanal
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
     </div>
   );
 };

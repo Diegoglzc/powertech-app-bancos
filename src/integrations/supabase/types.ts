@@ -1032,6 +1032,69 @@ export type Database = {
           },
         ]
       }
+      report_history: {
+        Row: {
+          client_id: string | null
+          created_at: string
+          created_by: string | null
+          expires_at: string
+          file_path: string | null
+          file_url: string | null
+          filters: Json
+          id: string
+          name: string
+          seller_id: string | null
+          sent_at: string | null
+          sent_to_email: string | null
+          type: string
+        }
+        Insert: {
+          client_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          expires_at?: string
+          file_path?: string | null
+          file_url?: string | null
+          filters?: Json
+          id?: string
+          name: string
+          seller_id?: string | null
+          sent_at?: string | null
+          sent_to_email?: string | null
+          type: string
+        }
+        Update: {
+          client_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          expires_at?: string
+          file_path?: string | null
+          file_url?: string | null
+          filters?: Json
+          id?: string
+          name?: string
+          seller_id?: string | null
+          sent_at?: string | null
+          sent_to_email?: string | null
+          type?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "report_history_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "report_history_seller_id_fkey"
+            columns: ["seller_id"]
+            isOneToOne: false
+            referencedRelation: "collaborators"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       user_roles: {
         Row: {
           id: string

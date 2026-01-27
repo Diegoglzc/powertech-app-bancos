@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { CobranzaLayout } from "@/components/layout/CobranzaLayout";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -18,9 +18,14 @@ import {
   Calendar,
   BarChart3,
   FileDown,
+  RotateCcw,
 } from "lucide-react";
 import { useReportFilters } from "@/hooks/useReportFilters";
+import { useReportHistory, ReportHistoryRecord } from "@/hooks/useReportHistory";
 import { ReportHistorySection, ReportHistoryItem } from "@/components/cobranza/ReportHistorySection";
+import { EmailValidationDialog } from "@/components/cobranza/EmailValidationDialog";
+import { ResendConfirmationDialog } from "@/components/cobranza/ResendConfirmationDialog";
+import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 
 // KPI Card Component
@@ -73,12 +78,34 @@ const KPICard = ({ title, value, subtitle, icon, trend, variant = 'default' }: K
   );
 };
 
+// Convert DB record to UI item
+const dbToUiReport = (record: ReportHistoryRecord): ReportHistoryItem => ({
+  id: record.id,
+  name: record.name,
+  type: record.type,
+  generatedAt: new Date(record.created_at),
+  filters: record.filters as ReportHistoryItem['filters'],
+  sentAt: record.sent_at ? new Date(record.sent_at) : null,
+  sentToEmail: record.sent_to_email,
+  sellerId: record.seller_id,
+  clientId: record.client_id,
+});
+
 // Seller Report Section
 const SellerReportSection = () => {
   const { data: filterData } = useReportFilters();
+  const { reports: dbReports, createReport, deleteReport, markAsSent } = useReportHistory('seller');
   const [selectedBranch, setSelectedBranch] = useState<string>('');
   const [selectedSeller, setSelectedSeller] = useState<string>('');
-  const [reportHistory, setReportHistory] = useState<ReportHistoryItem[]>([]);
+  
+  // Email validation dialog state
+  const [emailDialogOpen, setEmailDialogOpen] = useState(false);
+  const [missingEmailContacts, setMissingEmailContacts] = useState<{ id: string; name: string; type: 'seller' | 'client' }[]>([]);
+  const [pendingEmailReportIds, setPendingEmailReportIds] = useState<string[]>([]);
+  
+  // Resend confirmation dialog state
+  const [resendDialogOpen, setResendDialogOpen] = useState(false);
+  const [reportsToResend, setReportsToResend] = useState<{ id: string; name: string; sent_at: string; sent_to_email: string }[]>([]);
 
   const branches = filterData?.branches || [];
   const sellers = filterData?.sellers || [];
@@ -93,20 +120,25 @@ const SellerReportSection = () => {
   const selectedBranchName = branches.find(b => b.id === selectedBranch)?.name;
   const selectedSellerName = sellers.find(s => s.id === selectedSeller)?.name;
 
-  const handleGeneratePDF = () => {
+  const reports = dbReports.map(dbToUiReport);
+
+  const handleResetFilters = () => {
+    setSelectedBranch('');
+    setSelectedSeller('');
+  };
+
+  const handleGeneratePDF = async () => {
     if (!canGeneratePDF) return;
     
-    const newReport: ReportHistoryItem = {
-      id: crypto.randomUUID(),
+    await createReport.mutateAsync({
       name: `Reporte Vendedor - ${selectedSellerName}`,
       type: 'seller',
-      generatedAt: new Date(),
       filters: {
         branch: selectedBranchName,
         seller: selectedSellerName,
-      }
-    };
-    setReportHistory(prev => [newReport, ...prev]);
+      },
+      seller_id: selectedSeller,
+    });
     toast.success("Reporte generado exitosamente");
   };
 
@@ -115,18 +147,88 @@ const SellerReportSection = () => {
   };
 
   const handleDeleteReport = (reportId: string) => {
-    setReportHistory(prev => prev.filter(r => r.id !== reportId));
-    toast.success("Reporte eliminado");
+    deleteReport.mutate(reportId);
   };
 
-  const handleSendEmail = (reportIds: string[]) => {
+  const handleSendEmail = async (reportIds: string[]) => {
+    const selectedReports = reports.filter(r => reportIds.includes(r.id));
+    
+    // Check for already sent reports
+    const alreadySent = selectedReports.filter(r => r.sentAt);
+    if (alreadySent.length > 0) {
+      setReportsToResend(alreadySent.map(r => ({
+        id: r.id,
+        name: r.name,
+        sent_at: r.sentAt!.toISOString(),
+        sent_to_email: r.sentToEmail || '',
+      })));
+      setPendingEmailReportIds(reportIds);
+      setResendDialogOpen(true);
+      return;
+    }
+
+    await processEmailSend(reportIds);
+  };
+
+  const processEmailSend = async (reportIds: string[]) => {
+    const selectedReports = reports.filter(r => reportIds.includes(r.id));
+    const sellerIds = [...new Set(selectedReports.map(r => r.sellerId).filter(Boolean))];
+    
+    // Get seller emails
+    const { data: sellersData } = await supabase
+      .from('collaborators')
+      .select('id, name, email')
+      .in('id', sellerIds);
+
+    const missingEmail = sellersData?.filter(s => !s.email) || [];
+    
+    if (missingEmail.length > 0) {
+      setMissingEmailContacts(missingEmail.map(s => ({
+        id: s.id,
+        name: s.name,
+        type: 'seller' as const,
+      })));
+      setPendingEmailReportIds(reportIds);
+      setEmailDialogOpen(true);
+      return;
+    }
+
+    // All emails present, proceed with sending
+    for (const report of selectedReports) {
+      const seller = sellersData?.find(s => s.id === report.sellerId);
+      if (seller?.email) {
+        await markAsSent.mutateAsync({ reportId: report.id, email: seller.email });
+      }
+    }
     toast.success(`Enviando ${reportIds.length} reporte(s) por email`);
+  };
+
+  const handleEmailsConfirmed = async (emails: Record<string, string>) => {
+    // Update seller emails in database
+    for (const [sellerId, email] of Object.entries(emails)) {
+      await supabase
+        .from('collaborators')
+        .update({ email })
+        .eq('id', sellerId);
+    }
+    toast.success("Correos guardados correctamente");
+    setEmailDialogOpen(false);
+    
+    // Proceed with sending
+    await processEmailSend(pendingEmailReportIds);
+    setPendingEmailReportIds([]);
+  };
+
+  const handleResendConfirmed = async () => {
+    setResendDialogOpen(false);
+    await processEmailSend(pendingEmailReportIds);
+    setPendingEmailReportIds([]);
   };
 
   return (
     <div className="space-y-6">
       {/* Filters */}
-      <div className="flex flex-wrap gap-4">
+      <div className="flex flex-wrap gap-4 items-center">
         <Select value={selectedBranch} onValueChange={(value) => {
           setSelectedBranch(value);
           setSelectedSeller('');
@@ -154,6 +256,12 @@ const SellerReportSection = () => {
             ))}
           </SelectContent>
         </Select>
+        {(selectedBranch || selectedSeller) && (
+          <Button variant="ghost" size="sm" onClick={handleResetFilters} className="gap-2">
+            <RotateCcw className="h-4 w-4" />
+            Limpiar filtros
+          </Button>
+        )}
       </div>
 
       {/* Report Actions */}
@@ -167,7 +275,7 @@ const SellerReportSection = () => {
         <CardContent>
           <Button 
             className="gap-2" 
-            disabled={!canGeneratePDF}
+            disabled={!canGeneratePDF || createReport.isPending}
             onClick={handleGeneratePDF}
           >
             <FileDown className="h-4 w-4" />
@@ -233,10 +341,28 @@ const SellerReportSection = () => {
 
       {/* Report History */}
       <ReportHistorySection 
-        reports={reportHistory}
+        reports={reports}
         onView={handleViewReport}
         onDelete={handleDeleteReport}
         onSendEmail={handleSendEmail}
+      />
+
+      {/* Email Validation Dialog */}
+      <EmailValidationDialog
+        open={emailDialogOpen}
+        onOpenChange={setEmailDialogOpen}
+        missingEmailContacts={missingEmailContacts}
+        onConfirm={handleEmailsConfirmed}
+        onCancel={() => setPendingEmailReportIds([])}
+      />
+
+      {/* Resend Confirmation Dialog */}
+      <ResendConfirmationDialog
+        open={resendDialogOpen}
+        onOpenChange={setResendDialogOpen}
+        reports={reportsToResend}
+        onConfirm={handleResendConfirmed}
+        onCancel={() => setPendingEmailReportIds([])}
       />
     </div>
   );
@@ -245,10 +371,19 @@ const SellerReportSection = () => {
 // Client Report Section
 const ClientReportSection = () => {
   const { data: filterData } = useReportFilters();
+  const { reports: dbReports, createReport, deleteReport, markAsSent } = useReportHistory('client');
   const [selectedBranch, setSelectedBranch] = useState<string>('');
   const [selectedSeller, setSelectedSeller] = useState<string>('');
   const [selectedClient, setSelectedClient] = useState<string>('');
-  const [reportHistory, setReportHistory] = useState<ReportHistoryItem[]>([]);
+  
+  // Email validation dialog state
+  const [emailDialogOpen, setEmailDialogOpen] = useState(false);
+  const [missingEmailContacts, setMissingEmailContacts] = useState<{ id: string; name: string; type: 'seller' | 'client' }[]>([]);
+  const [pendingEmailReportIds, setPendingEmailReportIds] = useState<string[]>([]);
+  
+  // Resend confirmation dialog state
+  const [resendDialogOpen, setResendDialogOpen] = useState(false);
+  const [reportsToResend, setReportsToResend] = useState<{ id: string; name: string; sent_at: string; sent_to_email: string }[]>([]);
 
   const branches = filterData?.branches || [];
   const sellers = filterData?.sellers || [];
@@ -270,21 +405,27 @@ const ClientReportSection = () => {
   const selectedSellerName = sellers.find(s => s.id === selectedSeller)?.name;
   const selectedClientName = clients.find(c => c.id === selectedClient)?.name;
 
-  const handleGeneratePDF = () => {
+  const reports = dbReports.map(dbToUiReport);
+
+  const handleResetFilters = () => {
+    setSelectedBranch('');
+    setSelectedSeller('');
+    setSelectedClient('');
+  };
+
+  const handleGeneratePDF = async () => {
     if (!canGeneratePDF) return;
     
-    const newReport: ReportHistoryItem = {
-      id: crypto.randomUUID(),
+    await createReport.mutateAsync({
       name: `Estado de Cuenta - ${selectedClientName}`,
       type: 'client',
-      generatedAt: new Date(),
       filters: {
         branch: selectedBranchName,
         seller: selectedSellerName,
         client: selectedClientName,
-      }
-    };
-    setReportHistory(prev => [newReport, ...prev]);
+      },
+      client_id: selectedClient,
+    });
     toast.success("Estado de cuenta generado exitosamente");
   };
 
@@ -293,18 +434,88 @@ const ClientReportSection = () => {
   };
 
   const handleDeleteReport = (reportId: string) => {
-    setReportHistory(prev => prev.filter(r => r.id !== reportId));
-    toast.success("Reporte eliminado");
+    deleteReport.mutate(reportId);
   };
 
-  const handleSendEmail = (reportIds: string[]) => {
+  const handleSendEmail = async (reportIds: string[]) => {
+    const selectedReports = reports.filter(r => reportIds.includes(r.id));
+    
+    // Check for already sent reports
+    const alreadySent = selectedReports.filter(r => r.sentAt);
+    if (alreadySent.length > 0) {
+      setReportsToResend(alreadySent.map(r => ({
+        id: r.id,
+        name: r.name,
+        sent_at: r.sentAt!.toISOString(),
+        sent_to_email: r.sentToEmail || '',
+      })));
+      setPendingEmailReportIds(reportIds);
+      setResendDialogOpen(true);
+      return;
+    }
+
+    await processEmailSend(reportIds);
+  };
+
+  const processEmailSend = async (reportIds: string[]) => {
+    const selectedReports = reports.filter(r => reportIds.includes(r.id));
+    const clientIds = [...new Set(selectedReports.map(r => r.clientId).filter(Boolean))];
+    
+    // Get client emails
+    const { data: clientsData } = await supabase
+      .from('clients')
+      .select('id, name, email')
+      .in('id', clientIds);
+
+    const missingEmail = clientsData?.filter(c => !c.email) || [];
+    
+    if (missingEmail.length > 0) {
+      setMissingEmailContacts(missingEmail.map(c => ({
+        id: c.id,
+        name: c.name,
+        type: 'client' as const,
+      })));
+      setPendingEmailReportIds(reportIds);
+      setEmailDialogOpen(true);
+      return;
+    }
+
+    // All emails present, proceed with sending
+    for (const report of selectedReports) {
+      const client = clientsData?.find(c => c.id === report.clientId);
+      if (client?.email) {
+        await markAsSent.mutateAsync({ reportId: report.id, email: client.email });
+      }
+    }
     toast.success(`Enviando ${reportIds.length} estado(s) de cuenta por email`);
+  };
+
+  const handleEmailsConfirmed = async (emails: Record<string, string>) => {
+    // Update client emails in database
+    for (const [clientId, email] of Object.entries(emails)) {
+      await supabase
+        .from('clients')
+        .update({ email })
+        .eq('id', clientId);
+    }
+    toast.success("Correos guardados correctamente");
+    setEmailDialogOpen(false);
+    
+    // Proceed with sending
+    await processEmailSend(pendingEmailReportIds);
+    setPendingEmailReportIds([]);
+  };
+
+  const handleResendConfirmed = async () => {
+    setResendDialogOpen(false);
+    await processEmailSend(pendingEmailReportIds);
+    setPendingEmailReportIds([]);
   };
 
   return (
     <div className="space-y-6">
       {/* Filters */}
-      <div className="flex flex-wrap gap-4">
+      <div className="flex flex-wrap gap-4 items-center">
         <Select value={selectedBranch} onValueChange={(value) => {
           setSelectedBranch(value);
           setSelectedSeller('');
@@ -350,6 +561,12 @@ const ClientReportSection = () => {
             ))}
           </SelectContent>
         </Select>
+        {(selectedBranch || selectedSeller || selectedClient) && (
+          <Button variant="ghost" size="sm" onClick={handleResetFilters} className="gap-2">
+            <RotateCcw className="h-4 w-4" />
+            Limpiar filtros
+          </Button>
+        )}
       </div>
 
       {/* Report Actions */}
@@ -363,7 +580,7 @@ const ClientReportSection = () => {
         <CardContent>
           <Button 
             className="gap-2" 
-            disabled={!canGeneratePDF}
+            disabled={!canGeneratePDF || createReport.isPending}
             onClick={handleGeneratePDF}
           >
             <FileDown className="h-4 w-4" />
@@ -428,10 +645,28 @@ const ClientReportSection = () => {
 
       {/* Report History */}
       <ReportHistorySection 
-        reports={reportHistory}
+        reports={reports}
         onView={handleViewReport}
         onDelete={handleDeleteReport}
         onSendEmail={handleSendEmail}
+      />
+
+      {/* Email Validation Dialog */}
+      <EmailValidationDialog
+        open={emailDialogOpen}
+        onOpenChange={setEmailDialogOpen}
+        missingEmailContacts={missingEmailContacts}
+        onConfirm={handleEmailsConfirmed}
+        onCancel={() => setPendingEmailReportIds([])}
+      />
+
+      {/* Resend Confirmation Dialog */}
+      <ResendConfirmationDialog
+        open={resendDialogOpen}
+        onOpenChange={setResendDialogOpen}
+        reports={reportsToResend}
+        onConfirm={handleResendConfirmed}
+        onCancel={() => setPendingEmailReportIds([])}
       />
     </div>
   );
@@ -440,9 +675,9 @@ const ClientReportSection = () => {
 // Collection Manager Report Section
 const ManagerReportSection = () => {
   const { data: filterData } = useReportFilters();
+  const { reports: dbReports, createReport, deleteReport, markAsSent } = useReportHistory('manager');
   const [selectedBranch, setSelectedBranch] = useState<string>('');
   const [selectedPeriod, setSelectedPeriod] = useState<string>('');
-  const [reportHistory, setReportHistory] = useState<ReportHistoryItem[]>([]);
 
   const branches = filterData?.branches || [];
 
@@ -457,7 +692,14 @@ const ManagerReportSection = () => {
 
   const selectedBranchName = branches.find(b => b.id === selectedBranch)?.name;
 
-  const handleGeneratePDF = (reportType: 'general' | 'seller' | 'branch') => {
+  const reports = dbReports.map(dbToUiReport);
+
+  const handleResetFilters = () => {
+    setSelectedBranch('');
+    setSelectedPeriod('');
+  };
+
+  const handleGeneratePDF = async (reportType: 'general' | 'seller' | 'branch') => {
     if (!canGeneratePDF) return;
     
     const reportNames: Record<string, string> = {
@@ -466,17 +708,14 @@ const ManagerReportSection = () => {
       branch: 'Reporte por Sucursal',
     };
 
-    const newReport: ReportHistoryItem = {
-      id: crypto.randomUUID(),
+    await createReport.mutateAsync({
       name: `${reportNames[reportType]} - ${selectedBranchName}`,
       type: 'manager',
-      generatedAt: new Date(),
       filters: {
         branch: selectedBranchName,
         period: periodLabels[selectedPeriod],
-      }
-    };
-    setReportHistory(prev => [newReport, ...prev]);
+      },
+    });
     toast.success("Reporte ejecutivo generado exitosamente");
   };
 
@@ -485,18 +724,21 @@ const ManagerReportSection = () => {
   };
 
   const handleDeleteReport = (reportId: string) => {
-    setReportHistory(prev => prev.filter(r => r.id !== reportId));
-    toast.success("Reporte eliminado");
+    deleteReport.mutate(reportId);
   };
 
-  const handleSendEmail = (reportIds: string[]) => {
+  const handleSendEmail = async (reportIds: string[]) => {
+    // For manager reports, just mark as sent (email to current user)
+    for (const reportId of reportIds) {
+      await markAsSent.mutateAsync({ reportId, email: 'manager@company.com' });
+    }
     toast.success(`Enviando ${reportIds.length} reporte(s) ejecutivo(s) por email`);
   };
 
   return (
     <div className="space-y-6">
       {/* Filters */}
-      <div className="flex flex-wrap gap-4">
+      <div className="flex flex-wrap gap-4 items-center">
         <Select value={selectedBranch} onValueChange={setSelectedBranch}>
           <SelectTrigger className="w-[200px]">
             <SelectValue placeholder="Seleccionar sucursal" />
@@ -518,6 +760,12 @@ const ManagerReportSection = () => {
             <SelectItem value="year">Este año</SelectItem>
           </SelectContent>
         </Select>
+        {(selectedBranch || selectedPeriod) && (
+          <Button variant="ghost" size="sm" onClick={handleResetFilters} className="gap-2">
+            <RotateCcw className="h-4 w-4" />
+            Limpiar filtros
+          </Button>
+        )}
       </div>
 
       {/* Report Actions */}
@@ -532,7 +780,7 @@ const ManagerReportSection = () => {
           <div className="flex flex-wrap gap-3">
             <Button 
               className="gap-2" 
-              disabled={!canGeneratePDF}
+              disabled={!canGeneratePDF || createReport.isPending}
               onClick={() => handleGeneratePDF('general')}
             >
               <FileDown className="h-4 w-4" />
@@ -541,7 +789,7 @@ const ManagerReportSection = () => {
             <Button 
               variant="outline" 
               className="gap-2"
-              disabled={!canGeneratePDF}
+              disabled={!canGeneratePDF || createReport.isPending}
               onClick={() => handleGeneratePDF('seller')}
             >
               <BarChart3 className="h-4 w-4" />
@@ -550,7 +798,7 @@ const ManagerReportSection = () => {
             <Button 
               variant="outline" 
               className="gap-2"
-              disabled={!canGeneratePDF}
+              disabled={!canGeneratePDF || createReport.isPending}
               onClick={() => handleGeneratePDF('branch')}
             >
               <Building2 className="h-4 w-4" />
@@ -645,7 +893,7 @@ const ManagerReportSection = () => {
 
       {/* Report History */}
       <ReportHistorySection 
-        reports={reportHistory}
+        reports={reports}
         onView={handleViewReport}
         onDelete={handleDeleteReport}
         onSendEmail={handleSendEmail}

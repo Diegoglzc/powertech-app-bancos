@@ -8,3 +8,6 @@ verify_jwt = false
 
 [functions.extract-invoice-data]
 verify_jwt = false
+
+[functions.cleanup-expired-reports]
+verify_jwt = false

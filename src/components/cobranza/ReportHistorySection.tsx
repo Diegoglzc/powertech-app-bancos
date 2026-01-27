@@ -10,7 +10,8 @@ import {
   TableHeader, 
   TableRow 
 } from "@/components/ui/table";
-import { Eye, Trash2, Mail, FileText } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Eye, Trash2, Mail, FileText, CheckCircle2 } from "lucide-react";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 
@@ -25,6 +26,10 @@ export interface ReportHistoryItem {
     client?: string;
     period?: string;
   };
+  sentAt?: Date | null;
+  sentToEmail?: string | null;
+  sellerId?: string | null;
+  clientId?: string | null;
 }
 
 interface ReportHistorySectionProps {
@@ -62,6 +67,11 @@ export function ReportHistorySection({
     }
   };
 
+  const handleSendEmail = () => {
+    onSendEmail(selectedReports);
+    setSelectedReports([]);
+  };
+
   const allSelected = reports.length > 0 && selectedReports.length === reports.length;
 
   const getTypeLabel = (type: ReportHistoryItem['type']) => {
@@ -78,13 +88,13 @@ export function ReportHistorySection({
         <div>
           <CardTitle className="text-lg">Historial de Reportes</CardTitle>
           <CardDescription>
-            Reportes generados recientemente
+            Reportes generados recientemente (se eliminan automáticamente después de 6 días)
           </CardDescription>
         </div>
         {selectedReports.length > 0 && (
           <Button 
             className="gap-2"
-            onClick={() => onSendEmail(selectedReports)}
+            onClick={handleSendEmail}
           >
             <Mail className="h-4 w-4" />
             Enviar por Email ({selectedReports.length})
@@ -105,6 +115,7 @@ export function ReportHistorySection({
               <TableHead>Tipo</TableHead>
               <TableHead>Filtros</TableHead>
               <TableHead>Fecha</TableHead>
+              <TableHead>Estado</TableHead>
               <TableHead className="text-right">Acciones</TableHead>
             </TableRow>
           </TableHeader>
@@ -140,6 +151,18 @@ export function ReportHistorySection({
                   <span className="text-sm text-muted-foreground">
                     {format(report.generatedAt, "dd MMM yyyy, HH:mm", { locale: es })}
                   </span>
+                </TableCell>
+                <TableCell>
+                  {report.sentAt ? (
+                    <Badge variant="secondary" className="gap-1">
+                      <CheckCircle2 className="h-3 w-3" />
+                      Enviado
+                    </Badge>
+                  ) : (
+                    <Badge variant="outline" className="text-muted-foreground">
+                      Pendiente
+                    </Badge>
+                  )}
                 </TableCell>
                 <TableCell className="text-right">
                   <div className="flex justify-end gap-2">

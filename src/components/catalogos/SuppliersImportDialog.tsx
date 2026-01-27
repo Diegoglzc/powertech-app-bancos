@@ -37,6 +37,7 @@ interface ImportedSupplier {
   // Validation results
   errors: string[];
   warnings: string[];
+  isDuplicate: boolean;
 }
 
 interface SuppliersImportDialogProps {
@@ -132,11 +133,14 @@ export function SuppliersImportDialog({ open, onOpenChange }: SuppliersImportDia
         // Validate required fields
         if (!name) errors.push('Nombre requerido');
         
-        // Check for duplicates
+        // Check for duplicates - mark as warning, not error (will be skipped during import)
+        let isDuplicate = false;
         if (name && existingNames.includes(name)) {
-          errors.push('Proveedor ya existe');
+          warnings.push('Proveedor ya existe (se omitirá)');
+          isDuplicate = true;
         } else if (name && seenNames.has(name)) {
-          errors.push('Nombre duplicado en archivo');
+          warnings.push('Duplicado en archivo (se omitirá)');
+          isDuplicate = true;
         }
         if (name) seenNames.add(name);
 
@@ -155,6 +159,7 @@ export function SuppliersImportDialog({ open, onOpenChange }: SuppliersImportDia
           credit_limit,
           errors,
           warnings,
+          isDuplicate,
         };
       });
 
@@ -170,7 +175,9 @@ export function SuppliersImportDialog({ open, onOpenChange }: SuppliersImportDia
     }
   };
 
-  const validSuppliers = importedData.filter(s => s.errors.length === 0);
+  // Valid suppliers: no errors and not duplicates
+  const validSuppliers = importedData.filter(s => s.errors.length === 0 && !s.isDuplicate);
+  const duplicateSuppliers = importedData.filter(s => s.isDuplicate && s.errors.length === 0);
   const invalidSuppliers = importedData.filter(s => s.errors.length > 0);
 
   const handleImport = async () => {
@@ -201,7 +208,11 @@ export function SuppliersImportDialog({ open, onOpenChange }: SuppliersImportDia
 
       if (error) throw error;
 
-      toast.success(`${validSuppliers.length} proveedor(es) importado(s) correctamente`);
+      let message = `${validSuppliers.length} proveedor(es) importado(s) correctamente`;
+      if (duplicateSuppliers.length > 0) {
+        message += `. ${duplicateSuppliers.length} duplicado(s) omitido(s)`;
+      }
+      toast.success(message);
       queryClient.invalidateQueries({ queryKey: ['contacts'] });
       onOpenChange(false);
       resetDialog();
@@ -277,11 +288,17 @@ export function SuppliersImportDialog({ open, onOpenChange }: SuppliersImportDia
 
         {step === 'preview' && (
           <div className="space-y-4">
-            <div className="flex gap-4">
+            <div className="flex gap-4 flex-wrap">
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="h-5 w-5 text-green-600" />
-                <span className="font-medium">{validSuppliers.length} válidos</span>
+                <span className="font-medium">{validSuppliers.length} para importar</span>
               </div>
+              {duplicateSuppliers.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="h-5 w-5 text-yellow-600" />
+                  <span className="font-medium">{duplicateSuppliers.length} duplicados (se omitirán)</span>
+                </div>
+              )}
               {invalidSuppliers.length > 0 && (
                 <div className="flex items-center gap-2">
                   <XCircle className="h-5 w-5 text-red-600" />
@@ -306,10 +323,21 @@ export function SuppliersImportDialog({ open, onOpenChange }: SuppliersImportDia
                 </TableHeader>
                 <TableBody>
                   {importedData.map((supplier, index) => (
-                    <TableRow key={index} className={supplier.errors.length > 0 ? 'bg-red-50 dark:bg-red-950/20' : ''}>
+                    <TableRow 
+                      key={index} 
+                      className={
+                        supplier.errors.length > 0 
+                          ? 'bg-destructive/10' 
+                          : supplier.isDuplicate 
+                            ? 'bg-yellow-50 dark:bg-yellow-950/20' 
+                            : ''
+                      }
+                    >
                       <TableCell>
                         {supplier.errors.length > 0 ? (
-                          <XCircle className="h-5 w-5 text-red-600" />
+                          <XCircle className="h-5 w-5 text-destructive" />
+                        ) : supplier.isDuplicate ? (
+                          <AlertTriangle className="h-5 w-5 text-yellow-600" />
                         ) : supplier.warnings.length > 0 ? (
                           <AlertTriangle className="h-5 w-5 text-yellow-600" />
                         ) : (
@@ -328,12 +356,12 @@ export function SuppliersImportDialog({ open, onOpenChange }: SuppliersImportDia
                       </TableCell>
                       <TableCell className="max-w-[200px]">
                         {supplier.errors.length > 0 && (
-                          <div className="text-xs text-red-600">
+                          <div className="text-xs text-destructive">
                             {supplier.errors.join(', ')}
                           </div>
                         )}
                         {supplier.errors.length === 0 && supplier.warnings.length > 0 && (
-                          <div className="text-xs text-yellow-600">
+                          <div className="text-xs text-amber-600 dark:text-amber-400">
                             {supplier.warnings.join(', ')}
                           </div>
                         )}

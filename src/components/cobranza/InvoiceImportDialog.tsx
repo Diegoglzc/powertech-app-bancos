@@ -318,7 +318,7 @@ export function InvoiceImportDialog({ open, onOpenChange }: InvoiceImportDialogP
         invoice_number: inv.invoice_number,
         client_id: inv.client_id,
         branch_id: inv.branch_id,
-        seller_id: inv.seller_id,
+        collaborator_id: inv.seller_id, // Uses collaborator_id field for seller
         amount: inv.amount,
         currency: inv.currency,
         issue_date: inv.issue_date,

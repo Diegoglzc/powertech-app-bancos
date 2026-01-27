@@ -228,7 +228,13 @@ const FacturaDetalle = () => {
               title="Proceso del Cliente"
               steps={clientSteps}
               disabled={!isPwtComplete}
-              colorScheme="green"
+              colorScheme={
+                paymentStatus === 'paid' 
+                  ? 'green' 
+                  : paymentStatus === 'overdue' 
+                    ? 'red' 
+                    : 'yellow'
+              }
             />
           </CardContent>
         </Card>

@@ -202,8 +202,8 @@ export function ImportPreviewDialog({
                 {validCollaborators.length} para importar
               </Badge>
               {duplicates.length > 0 && (
-                <Badge variant="destructive" className="text-sm">
-                  <X className="h-3 w-3 mr-1" />
+                <Badge variant="secondary" className="text-sm bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">
+                  <AlertTriangle className="h-3 w-3 mr-1" />
                   {duplicates.length} duplicados (se omitirán)
                 </Badge>
               )}
@@ -217,10 +217,10 @@ export function ImportPreviewDialog({
 
             {/* Duplicates warning */}
             {duplicates.length > 0 && (
-              <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3 text-sm">
-                <div className="flex items-center gap-2 text-destructive font-medium mb-2">
+              <div className="rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 p-3 text-sm">
+                <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300 font-medium mb-2">
                   <AlertTriangle className="h-4 w-4" />
-                  Colaboradores duplicados (no se importarán)
+                  Colaboradores duplicados (se omitirán automáticamente)
                 </div>
                 <div className="flex flex-wrap gap-1">
                   {duplicates.map((d, i) => (

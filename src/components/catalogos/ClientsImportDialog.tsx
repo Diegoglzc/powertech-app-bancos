@@ -45,6 +45,7 @@ interface ImportedClient {
   // Validation results
   errors: string[];
   warnings: string[];
+  isDuplicate: boolean;
 }
 
 interface ClientsImportDialogProps {
@@ -169,11 +170,14 @@ export function ClientsImportDialog({ open, onOpenChange }: ClientsImportDialogP
         // Validate required fields
         if (!name) errors.push('Nombre requerido');
         
-        // Check for duplicates
+        // Check for duplicates - mark as warning, not error (will be skipped during import)
+        let isDuplicate = false;
         if (name && existingNames.includes(name)) {
-          errors.push('Cliente ya existe');
+          warnings.push('Cliente ya existe (se omitirá)');
+          isDuplicate = true;
         } else if (name && seenNames.has(name)) {
-          errors.push('Nombre duplicado en archivo');
+          warnings.push('Duplicado en archivo (se omitirá)');
+          isDuplicate = true;
         }
         if (name) seenNames.add(name);
 
@@ -204,6 +208,7 @@ export function ClientsImportDialog({ open, onOpenChange }: ClientsImportDialogP
           requires_portal_entry,
           errors,
           warnings,
+          isDuplicate,
         };
       });
 
@@ -219,7 +224,9 @@ export function ClientsImportDialog({ open, onOpenChange }: ClientsImportDialogP
     }
   };
 
-  const validClients = importedData.filter(c => c.errors.length === 0);
+  // Valid clients: no errors and not duplicates
+  const validClients = importedData.filter(c => c.errors.length === 0 && !c.isDuplicate);
+  const duplicateClients = importedData.filter(c => c.isDuplicate && c.errors.length === 0);
   const invalidClients = importedData.filter(c => c.errors.length > 0);
 
   const handleImport = async () => {
@@ -255,7 +262,11 @@ export function ClientsImportDialog({ open, onOpenChange }: ClientsImportDialogP
 
       if (error) throw error;
 
-      toast.success(`${validClients.length} cliente(s) importado(s) correctamente`);
+      let message = `${validClients.length} cliente(s) importado(s) correctamente`;
+      if (duplicateClients.length > 0) {
+        message += `. ${duplicateClients.length} duplicado(s) omitido(s)`;
+      }
+      toast.success(message);
       queryClient.invalidateQueries({ queryKey: ['clients'] });
       onOpenChange(false);
       resetDialog();
@@ -331,11 +342,17 @@ export function ClientsImportDialog({ open, onOpenChange }: ClientsImportDialogP
 
         {step === 'preview' && (
           <div className="space-y-4">
-            <div className="flex gap-4">
+            <div className="flex gap-4 flex-wrap">
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="h-5 w-5 text-green-600" />
-                <span className="font-medium">{validClients.length} válidos</span>
+                <span className="font-medium">{validClients.length} para importar</span>
               </div>
+              {duplicateClients.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="h-5 w-5 text-yellow-600" />
+                  <span className="font-medium">{duplicateClients.length} duplicados (se omitirán)</span>
+                </div>
+              )}
               {invalidClients.length > 0 && (
                 <div className="flex items-center gap-2">
                   <XCircle className="h-5 w-5 text-red-600" />
@@ -360,10 +377,21 @@ export function ClientsImportDialog({ open, onOpenChange }: ClientsImportDialogP
                 </TableHeader>
                 <TableBody>
                   {importedData.map((client, index) => (
-                    <TableRow key={index} className={client.errors.length > 0 ? 'bg-red-50 dark:bg-red-950/20' : ''}>
+                    <TableRow 
+                      key={index} 
+                      className={
+                        client.errors.length > 0 
+                          ? 'bg-destructive/10' 
+                          : client.isDuplicate 
+                            ? 'bg-yellow-50 dark:bg-yellow-950/20' 
+                            : ''
+                      }
+                    >
                       <TableCell>
                         {client.errors.length > 0 ? (
-                          <XCircle className="h-5 w-5 text-red-600" />
+                          <XCircle className="h-5 w-5 text-destructive" />
+                        ) : client.isDuplicate ? (
+                          <AlertTriangle className="h-5 w-5 text-yellow-600" />
                         ) : client.warnings.length > 0 ? (
                           <AlertTriangle className="h-5 w-5 text-yellow-600" />
                         ) : (
@@ -388,12 +416,12 @@ export function ClientsImportDialog({ open, onOpenChange }: ClientsImportDialogP
                       </TableCell>
                       <TableCell className="max-w-[200px]">
                         {client.errors.length > 0 && (
-                          <div className="text-xs text-red-600">
+                          <div className="text-xs text-destructive">
                             {client.errors.join(', ')}
                           </div>
                         )}
                         {client.errors.length === 0 && client.warnings.length > 0 && (
-                          <div className="text-xs text-yellow-600">
+                          <div className="text-xs text-amber-600 dark:text-amber-400">
                             {client.warnings.join(', ')}
                           </div>
                         )}

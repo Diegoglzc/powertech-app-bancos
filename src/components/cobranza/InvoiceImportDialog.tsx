@@ -392,14 +392,14 @@ export function InvoiceImportDialog({ open, onOpenChange }: InvoiceImportDialogP
 
         {step === 'preview' && (
           <div className="space-y-4">
-            <div className="flex gap-4">
+            <div className="flex gap-4 flex-wrap">
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="h-5 w-5 text-green-600" />
-                <span className="font-medium">{validInvoices.length} válidas</span>
+                <span className="font-medium">{validInvoices.length} para importar</span>
               </div>
               {invalidInvoices.length > 0 && (
                 <div className="flex items-center gap-2">
-                  <XCircle className="h-5 w-5 text-red-600" />
+                  <XCircle className="h-5 w-5 text-destructive" />
                   <span className="font-medium">{invalidInvoices.length} con errores</span>
                 </div>
               )}
@@ -421,12 +421,12 @@ export function InvoiceImportDialog({ open, onOpenChange }: InvoiceImportDialogP
                 </TableHeader>
                 <TableBody>
                   {importedData.map((invoice, index) => (
-                    <TableRow key={index} className={invoice.errors.length > 0 ? 'bg-red-50 dark:bg-red-950/20' : ''}>
+                    <TableRow key={index} className={invoice.errors.length > 0 ? 'bg-destructive/10' : ''}>
                       <TableCell>
                         {invoice.errors.length > 0 ? (
-                          <XCircle className="h-5 w-5 text-red-600" />
+                          <XCircle className="h-5 w-5 text-destructive" />
                         ) : invoice.warnings.length > 0 ? (
-                          <AlertTriangle className="h-5 w-5 text-yellow-600" />
+                          <AlertTriangle className="h-5 w-5 text-amber-600" />
                         ) : (
                           <CheckCircle2 className="h-5 w-5 text-green-600" />
                         )}
@@ -444,12 +444,12 @@ export function InvoiceImportDialog({ open, onOpenChange }: InvoiceImportDialogP
                       </TableCell>
                       <TableCell className="max-w-[200px]">
                         {invoice.errors.length > 0 && (
-                          <div className="text-xs text-red-600">
+                          <div className="text-xs text-destructive">
                             {invoice.errors.join(', ')}
                           </div>
                         )}
                         {invoice.errors.length === 0 && invoice.warnings.length > 0 && (
-                          <div className="text-xs text-yellow-600">
+                          <div className="text-xs text-amber-600 dark:text-amber-400">
                             {invoice.warnings.join(', ')}
                           </div>
                         )}

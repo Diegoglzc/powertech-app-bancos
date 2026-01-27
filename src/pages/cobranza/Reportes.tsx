@@ -18,9 +18,10 @@ import {
   Calendar,
   BarChart3,
   FileDown,
-  Mail
 } from "lucide-react";
 import { useReportFilters } from "@/hooks/useReportFilters";
+import { ReportHistorySection, ReportHistoryItem } from "@/components/cobranza/ReportHistorySection";
+import { toast } from "sonner";
 
 // KPI Card Component
 interface KPICardProps {
@@ -74,17 +75,53 @@ const KPICard = ({ title, value, subtitle, icon, trend, variant = 'default' }: K
 
 // Seller Report Section
 const SellerReportSection = () => {
-  const { data: filterData, isLoading } = useReportFilters();
-  const [selectedBranch, setSelectedBranch] = useState<string>('all');
-  const [selectedSeller, setSelectedSeller] = useState<string>('all');
+  const { data: filterData } = useReportFilters();
+  const [selectedBranch, setSelectedBranch] = useState<string>('');
+  const [selectedSeller, setSelectedSeller] = useState<string>('');
+  const [reportHistory, setReportHistory] = useState<ReportHistoryItem[]>([]);
 
   const branches = filterData?.branches || [];
   const sellers = filterData?.sellers || [];
 
   // Filter sellers by selected branch
-  const filteredSellers = selectedBranch === 'all' 
-    ? sellers 
-    : sellers.filter(s => s.branch_id === selectedBranch);
+  const filteredSellers = selectedBranch 
+    ? sellers.filter(s => s.branch_id === selectedBranch)
+    : sellers;
+
+  const canGeneratePDF = selectedBranch && selectedSeller;
+
+  const selectedBranchName = branches.find(b => b.id === selectedBranch)?.name;
+  const selectedSellerName = sellers.find(s => s.id === selectedSeller)?.name;
+
+  const handleGeneratePDF = () => {
+    if (!canGeneratePDF) return;
+    
+    const newReport: ReportHistoryItem = {
+      id: crypto.randomUUID(),
+      name: `Reporte Vendedor - ${selectedSellerName}`,
+      type: 'seller',
+      generatedAt: new Date(),
+      filters: {
+        branch: selectedBranchName,
+        seller: selectedSellerName,
+      }
+    };
+    setReportHistory(prev => [newReport, ...prev]);
+    toast.success("Reporte generado exitosamente");
+  };
+
+  const handleViewReport = (report: ReportHistoryItem) => {
+    toast.info(`Abriendo reporte: ${report.name}`);
+  };
+
+  const handleDeleteReport = (reportId: string) => {
+    setReportHistory(prev => prev.filter(r => r.id !== reportId));
+    toast.success("Reporte eliminado");
+  };
+
+  const handleSendEmail = (reportIds: string[]) => {
+    toast.success(`Enviando ${reportIds.length} reporte(s) por email`);
+  };
 
   return (
     <div className="space-y-6">
@@ -92,24 +129,26 @@ const SellerReportSection = () => {
       <div className="flex flex-wrap gap-4">
         <Select value={selectedBranch} onValueChange={(value) => {
           setSelectedBranch(value);
-          setSelectedSeller('all'); // Reset seller when branch changes
+          setSelectedSeller('');
         }}>
           <SelectTrigger className="w-[200px]">
-            <SelectValue placeholder="Sucursal" />
+            <SelectValue placeholder="Seleccionar sucursal" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">Todas las sucursales</SelectItem>
             {branches.map((b) => (
               <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
             ))}
           </SelectContent>
         </Select>
-        <Select value={selectedSeller} onValueChange={setSelectedSeller}>
+        <Select 
+          value={selectedSeller} 
+          onValueChange={setSelectedSeller}
+          disabled={!selectedBranch}
+        >
           <SelectTrigger className="w-[250px]">
             <SelectValue placeholder="Seleccionar vendedor" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">Todos los vendedores</SelectItem>
             {filteredSellers.map((s) => (
               <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
             ))}
@@ -126,16 +165,14 @@ const SellerReportSection = () => {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="flex flex-wrap gap-3">
-            <Button className="gap-2">
-              <FileDown className="h-4 w-4" />
-              Generar PDF
-            </Button>
-            <Button variant="outline" className="gap-2">
-              <Mail className="h-4 w-4" />
-              Enviar por Email
-            </Button>
-          </div>
+          <Button 
+            className="gap-2" 
+            disabled={!canGeneratePDF}
+            onClick={handleGeneratePDF}
+          >
+            <FileDown className="h-4 w-4" />
+            Generar PDF
+          </Button>
         </CardContent>
       </Card>
 
@@ -193,48 +230,121 @@ const SellerReportSection = () => {
           icon={<Calendar className="h-5 w-5" />}
         />
       </div>
+
+      {/* Report History */}
+      <ReportHistorySection 
+        reports={reportHistory}
+        onView={handleViewReport}
+        onDelete={handleDeleteReport}
+        onSendEmail={handleSendEmail}
+      />
     </div>
   );
 };
 
 // Client Report Section
 const ClientReportSection = () => {
-  const { data: filterData, isLoading } = useReportFilters();
-  const [selectedSeller, setSelectedSeller] = useState<string>('all');
-  const [selectedClient, setSelectedClient] = useState<string>('all');
+  const { data: filterData } = useReportFilters();
+  const [selectedBranch, setSelectedBranch] = useState<string>('');
+  const [selectedSeller, setSelectedSeller] = useState<string>('');
+  const [selectedClient, setSelectedClient] = useState<string>('');
+  const [reportHistory, setReportHistory] = useState<ReportHistoryItem[]>([]);
 
+  const branches = filterData?.branches || [];
   const sellers = filterData?.sellers || [];
   const clients = filterData?.clients || [];
 
+  // Filter sellers by selected branch
+  const filteredSellers = selectedBranch 
+    ? sellers.filter(s => s.branch_id === selectedBranch)
+    : sellers;
+
   // Filter clients by selected seller
-  const filteredClients = selectedSeller === 'all' 
-    ? clients 
-    : clients.filter(c => c.seller_id === selectedSeller);
+  const filteredClients = selectedSeller 
+    ? clients.filter(c => c.seller_id === selectedSeller)
+    : clients;
+
+  const canGeneratePDF = selectedBranch && selectedSeller && selectedClient;
+
+  const selectedBranchName = branches.find(b => b.id === selectedBranch)?.name;
+  const selectedSellerName = sellers.find(s => s.id === selectedSeller)?.name;
+  const selectedClientName = clients.find(c => c.id === selectedClient)?.name;
+
+  const handleGeneratePDF = () => {
+    if (!canGeneratePDF) return;
+    
+    const newReport: ReportHistoryItem = {
+      id: crypto.randomUUID(),
+      name: `Estado de Cuenta - ${selectedClientName}`,
+      type: 'client',
+      generatedAt: new Date(),
+      filters: {
+        branch: selectedBranchName,
+        seller: selectedSellerName,
+        client: selectedClientName,
+      }
+    };
+    setReportHistory(prev => [newReport, ...prev]);
+    toast.success("Estado de cuenta generado exitosamente");
+  };
+
+  const handleViewReport = (report: ReportHistoryItem) => {
+    toast.info(`Abriendo reporte: ${report.name}`);
+  };
+
+  const handleDeleteReport = (reportId: string) => {
+    setReportHistory(prev => prev.filter(r => r.id !== reportId));
+    toast.success("Reporte eliminado");
+  };
+
+  const handleSendEmail = (reportIds: string[]) => {
+    toast.success(`Enviando ${reportIds.length} estado(s) de cuenta por email`);
+  };
 
   return (
     <div className="space-y-6">
       {/* Filters */}
       <div className="flex flex-wrap gap-4">
-        <Select value={selectedSeller} onValueChange={(value) => {
-          setSelectedSeller(value);
-          setSelectedClient('all'); // Reset client when seller changes
+        <Select value={selectedBranch} onValueChange={(value) => {
+          setSelectedBranch(value);
+          setSelectedSeller('');
+          setSelectedClient('');
         }}>
+          <SelectTrigger className="w-[200px]">
+            <SelectValue placeholder="Seleccionar sucursal" />
+          </SelectTrigger>
+          <SelectContent>
+            {branches.map((b) => (
+              <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select 
+          value={selectedSeller} 
+          onValueChange={(value) => {
+            setSelectedSeller(value);
+            setSelectedClient('');
+          }}
+          disabled={!selectedBranch}
+        >
           <SelectTrigger className="w-[250px]">
             <SelectValue placeholder="Seleccionar vendedor" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">Todos los vendedores</SelectItem>
-            {sellers.map((s) => (
+            {filteredSellers.map((s) => (
               <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
             ))}
           </SelectContent>
         </Select>
-        <Select value={selectedClient} onValueChange={setSelectedClient}>
+        <Select 
+          value={selectedClient} 
+          onValueChange={setSelectedClient}
+          disabled={!selectedSeller}
+        >
           <SelectTrigger className="w-[250px]">
             <SelectValue placeholder="Seleccionar cliente" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">Todos los clientes</SelectItem>
             {filteredClients.map((c) => (
               <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
             ))}
@@ -251,16 +361,14 @@ const ClientReportSection = () => {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="flex flex-wrap gap-3">
-            <Button className="gap-2">
-              <FileDown className="h-4 w-4" />
-              Generar PDF
-            </Button>
-            <Button variant="outline" className="gap-2">
-              <Mail className="h-4 w-4" />
-              Enviar al Cliente
-            </Button>
-          </div>
+          <Button 
+            className="gap-2" 
+            disabled={!canGeneratePDF}
+            onClick={handleGeneratePDF}
+          >
+            <FileDown className="h-4 w-4" />
+            Generar PDF
+          </Button>
         </CardContent>
       </Card>
 
@@ -317,17 +425,73 @@ const ClientReportSection = () => {
           variant="warning"
         />
       </div>
+
+      {/* Report History */}
+      <ReportHistorySection 
+        reports={reportHistory}
+        onView={handleViewReport}
+        onDelete={handleDeleteReport}
+        onSendEmail={handleSendEmail}
+      />
     </div>
   );
 };
 
 // Collection Manager Report Section
 const ManagerReportSection = () => {
-  const { data: filterData, isLoading } = useReportFilters();
-  const [selectedBranch, setSelectedBranch] = useState<string>('all');
-  const [selectedPeriod, setSelectedPeriod] = useState<string>('month');
+  const { data: filterData } = useReportFilters();
+  const [selectedBranch, setSelectedBranch] = useState<string>('');
+  const [selectedPeriod, setSelectedPeriod] = useState<string>('');
+  const [reportHistory, setReportHistory] = useState<ReportHistoryItem[]>([]);
 
   const branches = filterData?.branches || [];
+
+  const periodLabels: Record<string, string> = {
+    week: 'Esta semana',
+    month: 'Este mes',
+    quarter: 'Este trimestre',
+    year: 'Este año',
+  };
+
+  const canGeneratePDF = selectedBranch && selectedPeriod;
+
+  const selectedBranchName = branches.find(b => b.id === selectedBranch)?.name;
+
+  const handleGeneratePDF = (reportType: 'general' | 'seller' | 'branch') => {
+    if (!canGeneratePDF) return;
+    
+    const reportNames: Record<string, string> = {
+      general: 'Reporte General',
+      seller: 'Reporte por Vendedor',
+      branch: 'Reporte por Sucursal',
+    };
+
+    const newReport: ReportHistoryItem = {
+      id: crypto.randomUUID(),
+      name: `${reportNames[reportType]} - ${selectedBranchName}`,
+      type: 'manager',
+      generatedAt: new Date(),
+      filters: {
+        branch: selectedBranchName,
+        period: periodLabels[selectedPeriod],
+      }
+    };
+    setReportHistory(prev => [newReport, ...prev]);
+    toast.success("Reporte ejecutivo generado exitosamente");
+  };
+
+  const handleViewReport = (report: ReportHistoryItem) => {
+    toast.info(`Abriendo reporte: ${report.name}`);
+  };
+
+  const handleDeleteReport = (reportId: string) => {
+    setReportHistory(prev => prev.filter(r => r.id !== reportId));
+    toast.success("Reporte eliminado");
+  };
+
+  const handleSendEmail = (reportIds: string[]) => {
+    toast.success(`Enviando ${reportIds.length} reporte(s) ejecutivo(s) por email`);
+  };
 
   return (
     <div className="space-y-6">
@@ -335,10 +499,9 @@ const ManagerReportSection = () => {
       <div className="flex flex-wrap gap-4">
         <Select value={selectedBranch} onValueChange={setSelectedBranch}>
           <SelectTrigger className="w-[200px]">
-            <SelectValue placeholder="Sucursal" />
+            <SelectValue placeholder="Seleccionar sucursal" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">Todas las sucursales</SelectItem>
             {branches.map((b) => (
               <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
             ))}
@@ -346,7 +509,7 @@ const ManagerReportSection = () => {
         </Select>
         <Select value={selectedPeriod} onValueChange={setSelectedPeriod}>
           <SelectTrigger className="w-[180px]">
-            <SelectValue placeholder="Período" />
+            <SelectValue placeholder="Seleccionar período" />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="week">Esta semana</SelectItem>
@@ -367,21 +530,31 @@ const ManagerReportSection = () => {
         </CardHeader>
         <CardContent>
           <div className="flex flex-wrap gap-3">
-            <Button className="gap-2">
+            <Button 
+              className="gap-2" 
+              disabled={!canGeneratePDF}
+              onClick={() => handleGeneratePDF('general')}
+            >
               <FileDown className="h-4 w-4" />
               Reporte General PDF
             </Button>
-            <Button variant="outline" className="gap-2">
+            <Button 
+              variant="outline" 
+              className="gap-2"
+              disabled={!canGeneratePDF}
+              onClick={() => handleGeneratePDF('seller')}
+            >
               <BarChart3 className="h-4 w-4" />
               Reporte por Vendedor PDF
             </Button>
-            <Button variant="outline" className="gap-2">
+            <Button 
+              variant="outline" 
+              className="gap-2"
+              disabled={!canGeneratePDF}
+              onClick={() => handleGeneratePDF('branch')}
+            >
               <Building2 className="h-4 w-4" />
               Reporte por Sucursal PDF
-            </Button>
-            <Button variant="secondary" className="gap-2">
-              <Mail className="h-4 w-4" />
-              Enviar Resumen Semanal
             </Button>
           </div>
         </CardContent>
@@ -469,6 +642,14 @@ const ManagerReportSection = () => {
           icon={<Building2 className="h-5 w-5" />}
         />
       </div>
+
+      {/* Report History */}
+      <ReportHistorySection 
+        reports={reportHistory}
+        onView={handleViewReport}
+        onDelete={handleDeleteReport}
+        onSendEmail={handleSendEmail}
+      />
     </div>
   );
 };

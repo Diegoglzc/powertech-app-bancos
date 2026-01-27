@@ -312,21 +312,27 @@ const CatalogosClientes = () => {
       );
     } else {
       createClient.mutate(formData, {
-        onSuccess: (newClient) => {
-          // Create contacts for the new client
+        onSuccess: async (newClient) => {
+          // Create contacts for the new client - await to ensure they save
           const validContacts = contacts.filter(c => c.name.trim() && !c.isDeleted);
           if (validContacts.length > 0) {
-            createClientContacts.mutate(
-              validContacts.map(c => ({
-                client_id: newClient.id,
-                name: c.name,
-                position: c.position || null,
-                email: c.email || null,
-                phone: c.phone || null,
-                department: c.department || null,
-                plant: c.plant || null,
-              }))
-            );
+            try {
+              await createClientContacts.mutateAsync(
+                validContacts.map(c => ({
+                  client_id: newClient.id,
+                  name: c.name,
+                  position: c.position || null,
+                  email: c.email || null,
+                  phone: c.phone || null,
+                  department: c.department || null,
+                  plant: c.plant || null,
+                }))
+              );
+              toast.success(`${validContacts.length} contacto(s) guardado(s)`);
+            } catch (error) {
+              console.error('Error saving contacts:', error);
+              toast.error('Error al guardar los contactos del cliente');
+            }
           }
           setIsDialogOpen(false);
           resetForm();

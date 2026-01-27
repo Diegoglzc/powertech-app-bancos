@@ -22,13 +22,15 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Upload, FileSpreadsheet, AlertTriangle, CheckCircle2, XCircle, Loader2, Download } from 'lucide-react';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { Upload, FileSpreadsheet, AlertTriangle, CheckCircle2, XCircle, Loader2, Download, Info } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useClients } from '@/hooks/useClients';
 import { useBranches } from '@/hooks/useBranches';
 import { useVendedores } from '@/hooks/useVendedores';
 import { useQueryClient } from '@tanstack/react-query';
+import { findMatchingBranch, findMatchingSeller, findMatchingClient } from '@/utils/importMatching';
 
 interface ImportedInvoice {
   invoice_number: string;
@@ -45,6 +47,14 @@ interface ImportedInvoice {
   client_id?: string;
   branch_id?: string;
   seller_id?: string;
+  // Matched names from DB (for display)
+  matched_client_name?: string;
+  matched_branch_name?: string;
+  matched_seller_name?: string;
+  // Match types
+  client_match_type?: 'exact' | 'fuzzy';
+  branch_match_type?: 'exact' | 'fuzzy' | 'variation';
+  seller_match_type?: 'exact' | 'fuzzy';
   errors: string[];
   warnings: string[];
 }
@@ -178,9 +188,9 @@ export function InvoiceImportDialog({ open, onOpenChange }: InvoiceImportDialogP
 
         const invoiceNumber = String(row['Número de Factura'] || '').trim().toUpperCase();
         const clientName = String(row['Cliente'] || '').trim().toUpperCase();
-        const branchName = String(row['Sucursal'] || '').trim().toUpperCase();
-        const sellerName = String(row['Vendedor'] || '').trim().toUpperCase();
-        const amount = Number(row['Monto']) || 0;
+        const branchName = String(row['Sucursal'] || '').trim();
+        const sellerName = String(row['Vendedor'] || '').trim();
+        const amount = Number(String(row['Monto'] || '0').replace(/,/g, '')) || 0;
         const currencyRaw = String(row['Moneda'] || 'MXN').trim().toUpperCase();
         const currency = currencyRaw === 'USD' ? 'USD' : 'MXN';
         const issueDate = parseExcelDate(row['Fecha Emisión']);
@@ -197,33 +207,42 @@ export function InvoiceImportDialog({ open, onOpenChange }: InvoiceImportDialogP
         if (!issueDate) errors.push('Fecha de emisión inválida');
         if (!dueDate) errors.push('Fecha de vencimiento inválida');
 
-        // Find matching client
-        const matchedClient = clients.find(
-          c => c.name.toUpperCase() === clientName
-        );
-        if (!matchedClient && clientName) {
-          errors.push(`Cliente "${clientName}" no encontrado`);
+        // Find matching client using flexible matching
+        let matchedClient: { id: string; name: string; matchType: 'exact' | 'fuzzy' } | null = null;
+        if (clientName) {
+          matchedClient = findMatchingClient(clientName, clients);
+          if (!matchedClient) {
+            errors.push(`Cliente "${clientName}" no encontrado`);
+          } else if (matchedClient.matchType === 'fuzzy') {
+            warnings.push(`Cliente mapeado a "${matchedClient.name}"`);
+          }
         }
 
-        // Find matching branch
-        const matchedBranch = branches.find(
-          b => b.name.toUpperCase() === branchName
-        );
-        if (!matchedBranch && branchName) {
-          errors.push(`Sucursal "${branchName}" no encontrada`);
+        // Find matching branch using flexible matching (handles ERP format)
+        let matchedBranch: { id: string; name: string; matchType: 'exact' | 'fuzzy' | 'variation' } | null = null;
+        if (branchName) {
+          matchedBranch = findMatchingBranch(branchName, branches);
+          if (!matchedBranch) {
+            errors.push(`Sucursal "${branchName}" no encontrada`);
+          } else if (matchedBranch.matchType !== 'exact') {
+            warnings.push(`Sucursal mapeada a "${matchedBranch.name}"`);
+          }
         }
 
-        // Find matching seller
-        const matchedSeller = vendedores.find(
-          v => v.name.toUpperCase() === sellerName
-        );
-        if (!matchedSeller && sellerName) {
-          errors.push(`Vendedor "${sellerName}" no encontrado`);
+        // Find matching seller using flexible multi-part matching
+        let matchedSeller: { id: string; name: string; matchType: 'exact' | 'fuzzy' } | null = null;
+        if (sellerName) {
+          matchedSeller = findMatchingSeller(sellerName, vendedores);
+          if (!matchedSeller) {
+            errors.push(`Vendedor "${sellerName}" no encontrado`);
+          } else if (matchedSeller.matchType === 'fuzzy') {
+            warnings.push(`Vendedor mapeado a "${matchedSeller.name}"`);
+          }
         }
 
         // Warnings
         if (!uuidSat) warnings.push('UUID SAT vacío');
-        if (purchaseOrder === 'NA') warnings.push('Sin orden de compra');
+        if (purchaseOrder === 'NA' || !purchaseOrder) warnings.push('Sin orden de compra');
 
         return {
           invoice_number: invoiceNumber,
@@ -239,6 +258,12 @@ export function InvoiceImportDialog({ open, onOpenChange }: InvoiceImportDialogP
           client_id: matchedClient?.id,
           branch_id: matchedBranch?.id,
           seller_id: matchedSeller?.id,
+          matched_client_name: matchedClient?.name,
+          matched_branch_name: matchedBranch?.name,
+          matched_seller_name: matchedSeller?.name,
+          client_match_type: matchedClient?.matchType,
+          branch_match_type: matchedBranch?.matchType,
+          seller_match_type: matchedSeller?.matchType,
           errors,
           warnings,
         };
@@ -394,7 +419,7 @@ export function InvoiceImportDialog({ open, onOpenChange }: InvoiceImportDialogP
           <div className="space-y-4">
             <div className="flex gap-4 flex-wrap">
               <div className="flex items-center gap-2">
-                <CheckCircle2 className="h-5 w-5 text-green-600" />
+                <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-500" />
                 <span className="font-medium">{validInvoices.length} para importar</span>
               </div>
               {invalidInvoices.length > 0 && (
@@ -403,61 +428,128 @@ export function InvoiceImportDialog({ open, onOpenChange }: InvoiceImportDialogP
                   <span className="font-medium">{invalidInvoices.length} con errores</span>
                 </div>
               )}
+              {validInvoices.filter(inv => inv.warnings.length > 0).length > 0 && (
+                <div className="flex items-center gap-2">
+                  <Info className="h-5 w-5 text-amber-600 dark:text-amber-500" />
+                  <span className="text-sm text-muted-foreground">
+                    {validInvoices.filter(inv => inv.warnings.length > 0).length} con mapeos automáticos
+                  </span>
+                </div>
+              )}
             </div>
 
             <ScrollArea className="h-[400px] border rounded-md">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="sticky top-0 bg-background">Estado</TableHead>
-                    <TableHead className="sticky top-0 bg-background">Factura</TableHead>
-                    <TableHead className="sticky top-0 bg-background">Cliente</TableHead>
-                    <TableHead className="sticky top-0 bg-background">Sucursal</TableHead>
-                    <TableHead className="sticky top-0 bg-background">Vendedor</TableHead>
-                    <TableHead className="sticky top-0 bg-background text-right">Monto</TableHead>
-                    <TableHead className="sticky top-0 bg-background">Vencimiento</TableHead>
-                    <TableHead className="sticky top-0 bg-background">Notas</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {importedData.map((invoice, index) => (
-                    <TableRow key={index} className={invoice.errors.length > 0 ? 'bg-destructive/10' : ''}>
-                      <TableCell>
-                        {invoice.errors.length > 0 ? (
-                          <XCircle className="h-5 w-5 text-destructive" />
-                        ) : invoice.warnings.length > 0 ? (
-                          <AlertTriangle className="h-5 w-5 text-amber-600" />
-                        ) : (
-                          <CheckCircle2 className="h-5 w-5 text-green-600" />
-                        )}
-                      </TableCell>
-                      <TableCell className="font-medium">{invoice.invoice_number}</TableCell>
-                      <TableCell className="max-w-[150px] truncate">{invoice.client_name}</TableCell>
-                      <TableCell>{invoice.branch_name}</TableCell>
-                      <TableCell>{invoice.seller_name}</TableCell>
-                      <TableCell className="text-right">
-                        ${invoice.amount.toLocaleString('es-MX', { minimumFractionDigits: 2 })}
-                        <span className="text-xs text-muted-foreground ml-1">{invoice.currency}</span>
-                      </TableCell>
-                      <TableCell>
-                        {invoice.due_date ? format(new Date(invoice.due_date + 'T00:00:00'), 'dd/MM/yyyy') : '-'}
-                      </TableCell>
-                      <TableCell className="max-w-[200px]">
-                        {invoice.errors.length > 0 && (
-                          <div className="text-xs text-destructive">
-                            {invoice.errors.join(', ')}
-                          </div>
-                        )}
-                        {invoice.errors.length === 0 && invoice.warnings.length > 0 && (
-                          <div className="text-xs text-amber-600 dark:text-amber-400">
-                            {invoice.warnings.join(', ')}
-                          </div>
-                        )}
-                      </TableCell>
+              <TooltipProvider>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="sticky top-0 bg-background">Estado</TableHead>
+                      <TableHead className="sticky top-0 bg-background">Factura</TableHead>
+                      <TableHead className="sticky top-0 bg-background">Cliente</TableHead>
+                      <TableHead className="sticky top-0 bg-background">Sucursal</TableHead>
+                      <TableHead className="sticky top-0 bg-background">Vendedor</TableHead>
+                      <TableHead className="sticky top-0 bg-background text-right">Monto</TableHead>
+                      <TableHead className="sticky top-0 bg-background">Vencimiento</TableHead>
+                      <TableHead className="sticky top-0 bg-background">Notas</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {importedData.map((invoice, index) => (
+                      <TableRow 
+                        key={index} 
+                        className={
+                          invoice.errors.length > 0 
+                            ? 'bg-destructive/10' 
+                            : invoice.warnings.length > 0 
+                              ? 'bg-amber-50 dark:bg-amber-900/20' 
+                              : ''
+                        }
+                      >
+                        <TableCell>
+                          {invoice.errors.length > 0 ? (
+                            <XCircle className="h-5 w-5 text-destructive" />
+                          ) : invoice.warnings.length > 0 ? (
+                            <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-500" />
+                          ) : (
+                            <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-500" />
+                          )}
+                        </TableCell>
+                        <TableCell className="font-medium">{invoice.invoice_number}</TableCell>
+                        <TableCell className="max-w-[150px]">
+                          {invoice.client_match_type === 'fuzzy' && invoice.matched_client_name ? (
+                            <Tooltip>
+                              <TooltipTrigger className="text-left">
+                                <span className="truncate block text-amber-700 dark:text-amber-400">
+                                  {invoice.matched_client_name}
+                                </span>
+                              </TooltipTrigger>
+                              <TooltipContent>
+                                <p>Original: {invoice.client_name}</p>
+                                <p className="text-xs text-muted-foreground">Mapeado automáticamente</p>
+                              </TooltipContent>
+                            </Tooltip>
+                          ) : (
+                            <span className="truncate block">{invoice.matched_client_name || invoice.client_name}</span>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          {invoice.branch_match_type && invoice.branch_match_type !== 'exact' && invoice.matched_branch_name ? (
+                            <Tooltip>
+                              <TooltipTrigger className="text-left">
+                                <span className="text-amber-700 dark:text-amber-400">
+                                  {invoice.matched_branch_name}
+                                </span>
+                              </TooltipTrigger>
+                              <TooltipContent>
+                                <p>Original: {invoice.branch_name}</p>
+                                <p className="text-xs text-muted-foreground">Mapeado automáticamente</p>
+                              </TooltipContent>
+                            </Tooltip>
+                          ) : (
+                            invoice.matched_branch_name || invoice.branch_name
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          {invoice.seller_match_type === 'fuzzy' && invoice.matched_seller_name ? (
+                            <Tooltip>
+                              <TooltipTrigger className="text-left">
+                                <span className="text-amber-700 dark:text-amber-400">
+                                  {invoice.matched_seller_name}
+                                </span>
+                              </TooltipTrigger>
+                              <TooltipContent>
+                                <p>Original: {invoice.seller_name}</p>
+                                <p className="text-xs text-muted-foreground">Mapeado automáticamente</p>
+                              </TooltipContent>
+                            </Tooltip>
+                          ) : (
+                            invoice.matched_seller_name || invoice.seller_name
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          ${invoice.amount.toLocaleString('es-MX', { minimumFractionDigits: 2 })}
+                          <span className="text-xs text-muted-foreground ml-1">{invoice.currency}</span>
+                        </TableCell>
+                        <TableCell>
+                          {invoice.due_date ? format(new Date(invoice.due_date + 'T00:00:00'), 'dd/MM/yyyy') : '-'}
+                        </TableCell>
+                        <TableCell className="max-w-[200px]">
+                          {invoice.errors.length > 0 && (
+                            <div className="text-xs text-destructive">
+                              {invoice.errors.join(', ')}
+                            </div>
+                          )}
+                          {invoice.errors.length === 0 && invoice.warnings.length > 0 && (
+                            <div className="text-xs text-amber-600 dark:text-amber-400">
+                              {invoice.warnings.filter(w => !w.includes('mapeado')).join(', ') || 'Mapeo automático'}
+                            </div>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TooltipProvider>
             </ScrollArea>
 
             {invalidInvoices.length > 0 && (

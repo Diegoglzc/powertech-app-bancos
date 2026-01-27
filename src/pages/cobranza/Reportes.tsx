@@ -3,11 +3,9 @@ import { CobranzaLayout } from "@/components/layout/CobranzaLayout";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { 
   FileText, 
-  Send, 
   Users, 
   Building2, 
   UserCheck,
@@ -22,8 +20,7 @@ import {
   FileDown,
   Mail
 } from "lucide-react";
-import { useBranches } from "@/hooks/useBranches";
-import { useVendedores } from "@/hooks/useVendedores";
+import { useReportFilters } from "@/hooks/useReportFilters";
 
 // KPI Card Component
 interface KPICardProps {
@@ -77,15 +74,17 @@ const KPICard = ({ title, value, subtitle, icon, trend, variant = 'default' }: K
 
 // Seller Report Section
 const SellerReportSection = () => {
-  const { data: branches = [], isLoading: loadingBranches } = useBranches();
-  const { vendedores, isLoading: loadingVendedores } = useVendedores();
+  const { data: filterData, isLoading } = useReportFilters();
   const [selectedBranch, setSelectedBranch] = useState<string>('all');
   const [selectedSeller, setSelectedSeller] = useState<string>('all');
 
+  const branches = filterData?.branches || [];
+  const sellers = filterData?.sellers || [];
+
   // Filter sellers by selected branch
-  const filteredVendedores = selectedBranch === 'all' 
-    ? vendedores 
-    : vendedores.filter(v => v.branch_id === selectedBranch);
+  const filteredSellers = selectedBranch === 'all' 
+    ? sellers 
+    : sellers.filter(s => s.branch_id === selectedBranch);
 
   return (
     <div className="space-y-6">
@@ -111,8 +110,8 @@ const SellerReportSection = () => {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Todos los vendedores</SelectItem>
-            {filteredVendedores.map((v) => (
-              <SelectItem key={v.id} value={v.id}>{v.name}</SelectItem>
+            {filteredSellers.map((s) => (
+              <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
             ))}
           </SelectContent>
         </Select>
@@ -200,9 +199,17 @@ const SellerReportSection = () => {
 
 // Client Report Section
 const ClientReportSection = () => {
-  const { vendedores, isLoading: loadingVendedores } = useVendedores();
+  const { data: filterData, isLoading } = useReportFilters();
   const [selectedSeller, setSelectedSeller] = useState<string>('all');
   const [selectedClient, setSelectedClient] = useState<string>('all');
+
+  const sellers = filterData?.sellers || [];
+  const clients = filterData?.clients || [];
+
+  // Filter clients by selected seller
+  const filteredClients = selectedSeller === 'all' 
+    ? clients 
+    : clients.filter(c => c.seller_id === selectedSeller);
 
   return (
     <div className="space-y-6">
@@ -217,8 +224,8 @@ const ClientReportSection = () => {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Todos los vendedores</SelectItem>
-            {vendedores.map((v) => (
-              <SelectItem key={v.id} value={v.id}>{v.name}</SelectItem>
+            {sellers.map((s) => (
+              <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
             ))}
           </SelectContent>
         </Select>
@@ -228,7 +235,9 @@ const ClientReportSection = () => {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Todos los clientes</SelectItem>
-            {/* Aquí irían los clientes filtrados por vendedor */}
+            {filteredClients.map((c) => (
+              <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+            ))}
           </SelectContent>
         </Select>
       </div>
@@ -314,9 +323,11 @@ const ClientReportSection = () => {
 
 // Collection Manager Report Section
 const ManagerReportSection = () => {
-  const { data: branches = [], isLoading: loadingBranches } = useBranches();
+  const { data: filterData, isLoading } = useReportFilters();
   const [selectedBranch, setSelectedBranch] = useState<string>('all');
   const [selectedPeriod, setSelectedPeriod] = useState<string>('month');
+
+  const branches = filterData?.branches || [];
 
   return (
     <div className="space-y-6">

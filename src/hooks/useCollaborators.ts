@@ -33,6 +33,10 @@ export interface CreateCollaboratorData {
   manages_petty_cash: boolean;
   uses_travel_expenses: boolean;
   is_seller: boolean;
+  email?: string;
+  phone?: string;
+  position?: string;
+  department?: string;
 }
 
 export interface UpdateCollaboratorData extends CreateCollaboratorData {
@@ -103,6 +107,10 @@ export function useCreateCollaborator() {
           manages_petty_cash: data.manages_petty_cash,
           uses_travel_expenses: data.uses_travel_expenses,
           is_seller: data.is_seller,
+          email: data.email?.trim() || null,
+          phone: data.phone?.trim() || null,
+          position: data.position?.trim() || null,
+          department: data.department?.trim() || null,
         } as any)
         .select('*, branches(id, name)')
         .single();
@@ -146,6 +154,10 @@ export function useUpdateCollaborator() {
           manages_petty_cash: data.manages_petty_cash,
           uses_travel_expenses: data.uses_travel_expenses,
           is_seller: data.is_seller,
+          email: data.email?.trim() || null,
+          phone: data.phone?.trim() || null,
+          position: data.position?.trim() || null,
+          department: data.department?.trim() || null,
         } as any)
         .eq('id', data.id)
         .select('*, branches(id, name)')

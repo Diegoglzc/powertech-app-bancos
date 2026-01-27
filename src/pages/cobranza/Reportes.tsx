@@ -4,6 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { 
   FileText, 
   Users, 
@@ -22,6 +23,7 @@ import {
 } from "lucide-react";
 import { useReportFilters } from "@/hooks/useReportFilters";
 import { useReportHistory, ReportHistoryRecord } from "@/hooks/useReportHistory";
+import { useSellerKPIs, useClientKPIs, useManagerKPIs, formatCurrencyKPI, formatFullCurrency } from "@/hooks/useReportKPIs";
 import { ReportHistorySection, ReportHistoryItem } from "@/components/cobranza/ReportHistorySection";
 import { EmailValidationDialog } from "@/components/cobranza/EmailValidationDialog";
 import { ResendConfirmationDialog } from "@/components/cobranza/ResendConfirmationDialog";
@@ -97,6 +99,12 @@ const SellerReportSection = () => {
   const { reports: dbReports, createReport, deleteReport, markAsSent } = useReportHistory('seller');
   const [selectedBranch, setSelectedBranch] = useState<string>('');
   const [selectedSeller, setSelectedSeller] = useState<string>('');
+  
+  // KPIs with real data
+  const { data: kpis, isLoading: kpisLoading } = useSellerKPIs(
+    selectedBranch || undefined, 
+    selectedSeller || undefined
+  );
   
   // Email validation dialog state
   const [emailDialogOpen, setEmailDialogOpen] = useState(false);
@@ -284,60 +292,69 @@ const SellerReportSection = () => {
         </CardContent>
       </Card>
 
-      {/* KPIs */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <KPICard
-          title="Facturas Asignadas"
-          value="24"
-          subtitle="Este mes"
-          icon={<FileText className="h-5 w-5" />}
-        />
-        <KPICard
-          title="Monto por Cobrar"
-          value="$485,230"
-          subtitle="Total pendiente"
-          icon={<DollarSign className="h-5 w-5" />}
-          variant="warning"
-        />
-        <KPICard
-          title="Tasa de Cobranza"
-          value="78%"
-          trend={{ value: 5, isPositive: true }}
-          icon={<TrendingUp className="h-5 w-5" />}
-          variant="success"
-        />
-        <KPICard
-          title="Días Promedio Cobro"
-          value="32"
-          subtitle="Objetivo: 30 días"
-          icon={<Clock className="h-5 w-5" />}
-          variant="warning"
-        />
-      </div>
+      {/* KPIs - Real Data */}
+      {kpisLoading ? (
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+          {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-24" />)}
+        </div>
+      ) : kpis && (
+        <>
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+            <KPICard
+              title="Facturas Asignadas"
+              value={kpis.totalInvoices.toString()}
+              subtitle={`${kpis.totalPending} pendientes`}
+              icon={<FileText className="h-5 w-5" />}
+            />
+            <KPICard
+              title="Monto por Cobrar"
+              value={formatCurrencyKPI(kpis.totalPendingAmount)}
+              subtitle={kpis.totalPendingAmountUSD > 0 ? `+ ${formatCurrencyKPI(kpis.totalPendingAmountUSD, 'USD')}` : undefined}
+              icon={<DollarSign className="h-5 w-5" />}
+              variant="warning"
+            />
+            <KPICard
+              title="Tasa de Cobranza"
+              value={`${kpis.collectionRate}%`}
+              trend={kpis.collectionRateTrend !== null ? { value: kpis.collectionRateTrend, isPositive: kpis.collectionRateTrend >= 0 } : undefined}
+              icon={<TrendingUp className="h-5 w-5" />}
+              variant={kpis.collectionRate >= 70 ? 'success' : kpis.collectionRate >= 50 ? 'warning' : 'danger'}
+            />
+            <KPICard
+              title="Días Promedio Cobro"
+              value={kpis.avgCollectionDays.toString()}
+              subtitle="días promedio"
+              icon={<Clock className="h-5 w-5" />}
+              variant={kpis.avgCollectionDays <= 30 ? 'success' : 'warning'}
+            />
+          </div>
 
-      {/* Additional KPIs */}
-      <div className="grid gap-4 md:grid-cols-3">
-        <KPICard
-          title="Facturas Vencidas"
-          value="5"
-          subtitle="Requieren atención"
-          icon={<AlertTriangle className="h-5 w-5" />}
-          variant="danger"
-        />
-        <KPICard
-          title="Facturas Cobradas"
-          value="18"
-          subtitle="Este mes"
-          icon={<CheckCircle2 className="h-5 w-5" />}
-          variant="success"
-        />
-        <KPICard
-          title="Próximas a Vencer"
-          value="7"
-          subtitle="En los próximos 7 días"
-          icon={<Calendar className="h-5 w-5" />}
-        />
-      </div>
+          {/* Additional KPIs */}
+          <div className="grid gap-4 md:grid-cols-3">
+            <KPICard
+              title="Facturas Vencidas"
+              value={kpis.overdueCount.toString()}
+              subtitle="Requieren atención"
+              icon={<AlertTriangle className="h-5 w-5" />}
+              variant={kpis.overdueCount > 0 ? 'danger' : 'success'}
+            />
+            <KPICard
+              title="Cobrado Este Mes"
+              value={formatCurrencyKPI(kpis.collectedThisMonth)}
+              subtitle={kpis.collectedThisMonthUSD > 0 ? `+ ${formatCurrencyKPI(kpis.collectedThisMonthUSD, 'USD')}` : `${kpis.paidThisMonth} facturas`}
+              icon={<CheckCircle2 className="h-5 w-5" />}
+              variant="success"
+            />
+            <KPICard
+              title="Próximas a Vencer"
+              value={kpis.dueSoon.toString()}
+              subtitle="En los próximos 7 días"
+              icon={<Calendar className="h-5 w-5" />}
+              variant={kpis.dueSoon > 0 ? 'warning' : 'default'}
+            />
+          </div>
+        </>
+      )}
 
       {/* Report History */}
       <ReportHistorySection 
@@ -375,6 +392,13 @@ const ClientReportSection = () => {
   const [selectedBranch, setSelectedBranch] = useState<string>('');
   const [selectedSeller, setSelectedSeller] = useState<string>('');
   const [selectedClient, setSelectedClient] = useState<string>('');
+  
+  // KPIs with real data
+  const { data: kpis, isLoading: kpisLoading } = useClientKPIs(
+    selectedBranch || undefined,
+    selectedSeller || undefined,
+    selectedClient || undefined
+  );
   
   // Email validation dialog state
   const [emailDialogOpen, setEmailDialogOpen] = useState(false);
@@ -589,59 +613,69 @@ const ClientReportSection = () => {
         </CardContent>
       </Card>
 
-      {/* KPIs */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <KPICard
-          title="Total Clientes Activos"
-          value="156"
-          subtitle="Con facturas pendientes"
-          icon={<Building2 className="h-5 w-5" />}
-        />
-        <KPICard
-          title="Saldo Total Pendiente"
-          value="$2,845,670"
-          icon={<DollarSign className="h-5 w-5" />}
-          variant="warning"
-        />
-        <KPICard
-          title="Clientes al Corriente"
-          value="128"
-          subtitle="82% del total"
-          icon={<CheckCircle2 className="h-5 w-5" />}
-          variant="success"
-        />
-        <KPICard
-          title="Clientes con Atraso"
-          value="28"
-          subtitle="18% del total"
-          icon={<AlertTriangle className="h-5 w-5" />}
-          variant="danger"
-        />
-      </div>
+      {/* KPIs - Real Data */}
+      {kpisLoading ? (
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+          {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-24" />)}
+        </div>
+      ) : kpis && (
+        <>
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+            <KPICard
+              title="Clientes Activos"
+              value={kpis.totalActiveClients.toString()}
+              subtitle="Con facturas pendientes"
+              icon={<Building2 className="h-5 w-5" />}
+            />
+            <KPICard
+              title="Saldo Total Pendiente"
+              value={formatCurrencyKPI(kpis.totalPendingBalance)}
+              subtitle={kpis.totalPendingBalanceUSD > 0 ? `+ ${formatCurrencyKPI(kpis.totalPendingBalanceUSD, 'USD')}` : undefined}
+              icon={<DollarSign className="h-5 w-5" />}
+              variant="warning"
+            />
+            <KPICard
+              title="Clientes al Corriente"
+              value={kpis.clientsOnTime.toString()}
+              subtitle={`${kpis.clientsOnTimePercent}% del total`}
+              icon={<CheckCircle2 className="h-5 w-5" />}
+              variant="success"
+            />
+            <KPICard
+              title="Clientes con Atraso"
+              value={kpis.clientsOverdue.toString()}
+              subtitle={`${kpis.clientsOverduePercent}% del total`}
+              icon={<AlertTriangle className="h-5 w-5" />}
+              variant={kpis.clientsOverdue > 0 ? 'danger' : 'success'}
+            />
+          </div>
 
-      {/* Additional KPIs */}
-      <div className="grid gap-4 md:grid-cols-3">
-        <KPICard
-          title="Promedio de Días de Pago"
-          value="28 días"
-          trend={{ value: 3, isPositive: false }}
-          icon={<Clock className="h-5 w-5" />}
-        />
-        <KPICard
-          title="Monto Vencido"
-          value="$485,230"
-          subtitle="Mayor a 30 días"
-          icon={<TrendingDown className="h-5 w-5" />}
-          variant="danger"
-        />
-        <KPICard
-          title="Por Vencer (7 días)"
-          value="$320,450"
-          subtitle="12 facturas"
-          icon={<Calendar className="h-5 w-5" />}
-          variant="warning"
-        />
-      </div>
+          {/* Additional KPIs */}
+          <div className="grid gap-4 md:grid-cols-3">
+            <KPICard
+              title="Promedio de Días de Pago"
+              value={`${kpis.avgPaymentDays} días`}
+              trend={kpis.avgPaymentDaysTrend !== null ? { value: kpis.avgPaymentDaysTrend, isPositive: kpis.avgPaymentDaysTrend < 0 } : undefined}
+              icon={<Clock className="h-5 w-5" />}
+              variant={kpis.avgPaymentDays <= 30 ? 'success' : 'warning'}
+            />
+            <KPICard
+              title="Monto Vencido"
+              value={formatCurrencyKPI(kpis.overdueAmount)}
+              subtitle={kpis.overdueAmountUSD > 0 ? `+ ${formatCurrencyKPI(kpis.overdueAmountUSD, 'USD')}` : 'Total vencido'}
+              icon={<TrendingDown className="h-5 w-5" />}
+              variant={kpis.overdueAmount > 0 ? 'danger' : 'success'}
+            />
+            <KPICard
+              title="Por Vencer (7 días)"
+              value={formatCurrencyKPI(kpis.dueSoonAmount)}
+              subtitle={`${kpis.dueSoonCount} facturas`}
+              icon={<Calendar className="h-5 w-5" />}
+              variant={kpis.dueSoonCount > 0 ? 'warning' : 'default'}
+            />
+          </div>
+        </>
+      )}
 
       {/* Report History */}
       <ReportHistorySection 
@@ -678,6 +712,12 @@ const ManagerReportSection = () => {
   const { reports: dbReports, createReport, deleteReport, markAsSent } = useReportHistory('manager');
   const [selectedBranch, setSelectedBranch] = useState<string>('');
   const [selectedPeriod, setSelectedPeriod] = useState<string>('');
+
+  // KPIs with real data
+  const { data: kpis, isLoading: kpisLoading } = useManagerKPIs(
+    selectedBranch || undefined,
+    selectedPeriod || 'month'
+  );
 
   const branches = filterData?.branches || [];
 
@@ -808,88 +848,100 @@ const ManagerReportSection = () => {
         </CardContent>
       </Card>
 
-      {/* Executive KPIs */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <KPICard
-          title="Cobranza del Período"
-          value="$1,245,890"
-          trend={{ value: 12, isPositive: true }}
-          icon={<DollarSign className="h-5 w-5" />}
-          variant="success"
-        />
-        <KPICard
-          title="Meta de Cobranza"
-          value="85%"
-          subtitle="Objetivo: $1,500,000"
-          icon={<BarChart3 className="h-5 w-5" />}
-        />
-        <KPICard
-          title="Cartera Total"
-          value="$4,320,560"
-          subtitle="Total por cobrar"
-          icon={<DollarSign className="h-5 w-5" />}
-        />
-        <KPICard
-          title="Eficiencia de Cobranza"
-          value="92%"
-          trend={{ value: 8, isPositive: true }}
-          icon={<TrendingUp className="h-5 w-5" />}
-          variant="success"
-        />
-      </div>
+      {/* Executive KPIs - Real Data */}
+      {kpisLoading ? (
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+          {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-24" />)}
+        </div>
+      ) : kpis && (
+        <>
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+            <KPICard
+              title="Cobranza del Período"
+              value={formatCurrencyKPI(kpis.collectedThisPeriod)}
+              subtitle={kpis.collectedThisPeriodUSD > 0 ? `+ ${formatCurrencyKPI(kpis.collectedThisPeriodUSD, 'USD')}` : undefined}
+              trend={kpis.collectionTrend !== null ? { value: kpis.collectionTrend, isPositive: kpis.collectionTrend >= 0 } : undefined}
+              icon={<DollarSign className="h-5 w-5" />}
+              variant="success"
+            />
+            <KPICard
+              title="Facturas Cobradas"
+              value={`${kpis.invoicesPaidPercent}%`}
+              subtitle={`${kpis.invoicesPaid} de ${kpis.invoicesPaid + kpis.invoicesOverdue} facturas`}
+              icon={<BarChart3 className="h-5 w-5" />}
+              variant={kpis.invoicesPaidPercent >= 70 ? 'success' : 'warning'}
+            />
+            <KPICard
+              title="Cartera Total"
+              value={formatCurrencyKPI(kpis.totalPortfolio)}
+              subtitle={kpis.totalPortfolioUSD > 0 ? `+ ${formatCurrencyKPI(kpis.totalPortfolioUSD, 'USD')}` : 'Total por cobrar'}
+              icon={<DollarSign className="h-5 w-5" />}
+            />
+            <KPICard
+              title="Eficiencia de Cobranza"
+              value={`${kpis.collectionEfficiency}%`}
+              subtitle="Pagos a tiempo"
+              trend={kpis.efficiencyTrend !== null ? { value: kpis.efficiencyTrend, isPositive: kpis.efficiencyTrend >= 0 } : undefined}
+              icon={<TrendingUp className="h-5 w-5" />}
+              variant={kpis.collectionEfficiency >= 80 ? 'success' : kpis.collectionEfficiency >= 60 ? 'warning' : 'danger'}
+            />
+          </div>
 
-      {/* Detailed KPIs */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <KPICard
-          title="Facturas Emitidas"
-          value="145"
-          subtitle="Este período"
-          icon={<FileText className="h-5 w-5" />}
-        />
-        <KPICard
-          title="Facturas Cobradas"
-          value="98"
-          subtitle="68% del total"
-          icon={<CheckCircle2 className="h-5 w-5" />}
-          variant="success"
-        />
-        <KPICard
-          title="Facturas Vencidas"
-          value="23"
-          subtitle="$485,230 total"
-          icon={<AlertTriangle className="h-5 w-5" />}
-          variant="danger"
-        />
-        <KPICard
-          title="Tiempo Promedio Cobro"
-          value="28 días"
-          subtitle="Objetivo: 25 días"
-          icon={<Clock className="h-5 w-5" />}
-          variant="warning"
-        />
-      </div>
+          {/* Detailed KPIs */}
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+            <KPICard
+              title="Facturas Emitidas"
+              value={kpis.invoicesIssued.toString()}
+              subtitle="Este período"
+              icon={<FileText className="h-5 w-5" />}
+            />
+            <KPICard
+              title="Facturas Cobradas"
+              value={kpis.invoicesPaid.toString()}
+              subtitle={`${kpis.invoicesPaidPercent}% del total`}
+              icon={<CheckCircle2 className="h-5 w-5" />}
+              variant="success"
+            />
+            <KPICard
+              title="Facturas Vencidas"
+              value={kpis.invoicesOverdue.toString()}
+              subtitle={formatCurrencyKPI(kpis.overdueAmount)}
+              icon={<AlertTriangle className="h-5 w-5" />}
+              variant={kpis.invoicesOverdue > 0 ? 'danger' : 'success'}
+            />
+            <KPICard
+              title="Tiempo Promedio Cobro"
+              value={`${kpis.avgCollectionDays} días`}
+              subtitle="Promedio general"
+              icon={<Clock className="h-5 w-5" />}
+              variant={kpis.avgCollectionDays <= 30 ? 'success' : 'warning'}
+            />
+          </div>
 
-      {/* Team Performance */}
-      <div className="grid gap-4 md:grid-cols-3">
-        <KPICard
-          title="Mejor Vendedor"
-          value="Juan Pérez"
-          subtitle="$320,450 cobrados"
-          icon={<UserCheck className="h-5 w-5" />}
-          variant="success"
-        />
-        <KPICard
-          title="Vendedores Activos"
-          value="8"
-          subtitle="Con facturas asignadas"
-          icon={<Users className="h-5 w-5" />}
-        />
-        <KPICard
-          title="Sucursales Activas"
-          value="3"
-          icon={<Building2 className="h-5 w-5" />}
-        />
-      </div>
+          {/* Team Performance */}
+          <div className="grid gap-4 md:grid-cols-3">
+            <KPICard
+              title="Mejor Vendedor"
+              value={kpis.topSeller?.name || 'Sin datos'}
+              subtitle={kpis.topSeller ? formatFullCurrency(kpis.topSeller.amount) + ' cobrados' : undefined}
+              icon={<UserCheck className="h-5 w-5" />}
+              variant={kpis.topSeller ? 'success' : 'default'}
+            />
+            <KPICard
+              title="Vendedores Activos"
+              value={kpis.activeSellers.toString()}
+              subtitle="Con facturas asignadas"
+              icon={<Users className="h-5 w-5" />}
+            />
+            <KPICard
+              title="Sucursales Activas"
+              value={kpis.activeBranches.toString()}
+              subtitle="Con cartera"
+              icon={<Building2 className="h-5 w-5" />}
+            />
+          </div>
+        </>
+      )}
 
       {/* Report History */}
       <ReportHistorySection 

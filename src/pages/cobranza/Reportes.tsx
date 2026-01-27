@@ -1,0 +1,464 @@
+import { useState } from "react";
+import { CobranzaLayout } from "@/components/layout/CobranzaLayout";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { 
+  FileText, 
+  Send, 
+  Users, 
+  Building2, 
+  UserCheck,
+  TrendingUp,
+  TrendingDown,
+  Clock,
+  DollarSign,
+  AlertTriangle,
+  CheckCircle2,
+  Calendar,
+  BarChart3,
+  FileDown,
+  Mail
+} from "lucide-react";
+import { useBranches } from "@/hooks/useBranches";
+import { useVendedores } from "@/hooks/useVendedores";
+
+// KPI Card Component
+interface KPICardProps {
+  title: string;
+  value: string;
+  subtitle?: string;
+  icon: React.ReactNode;
+  trend?: { value: number; isPositive: boolean };
+  variant?: 'default' | 'success' | 'warning' | 'danger';
+}
+
+const KPICard = ({ title, value, subtitle, icon, trend, variant = 'default' }: KPICardProps) => {
+  const variantStyles = {
+    default: 'bg-card border-border',
+    success: 'bg-success/5 border-success/20',
+    warning: 'bg-warning/5 border-warning/20',
+    danger: 'bg-destructive/5 border-destructive/20',
+  };
+
+  const iconStyles = {
+    default: 'bg-muted text-muted-foreground',
+    success: 'bg-success/10 text-success',
+    warning: 'bg-warning/10 text-warning',
+    danger: 'bg-destructive/10 text-destructive',
+  };
+
+  return (
+    <div className={`rounded-lg border p-4 ${variantStyles[variant]}`}>
+      <div className="flex items-start justify-between">
+        <div className="flex-1">
+          <p className="text-sm font-medium text-muted-foreground">{title}</p>
+          <p className="mt-1 text-2xl font-bold text-foreground">{value}</p>
+          {subtitle && (
+            <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p>
+          )}
+          {trend && (
+            <div className={`mt-1 flex items-center gap-1 text-xs font-medium ${trend.isPositive ? 'text-success' : 'text-destructive'}`}>
+              {trend.isPositive ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
+              <span>{trend.isPositive ? '+' : ''}{trend.value}%</span>
+              <span className="text-muted-foreground font-normal">vs mes anterior</span>
+            </div>
+          )}
+        </div>
+        <div className={`flex h-10 w-10 items-center justify-center rounded-lg ${iconStyles[variant]}`}>
+          {icon}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// Seller Report Section
+const SellerReportSection = () => {
+  const { vendedores, isLoading: loadingVendedores } = useVendedores();
+  const [selectedSeller, setSelectedSeller] = useState<string>('all');
+
+  return (
+    <div className="space-y-6">
+      {/* Filters */}
+      <div className="flex flex-wrap gap-4">
+        <Select value={selectedSeller} onValueChange={setSelectedSeller}>
+          <SelectTrigger className="w-[250px]">
+            <SelectValue placeholder="Seleccionar vendedor" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Todos los vendedores</SelectItem>
+            {vendedores.map((v) => (
+              <SelectItem key={v.id} value={v.id}>{v.name}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      {/* KPIs */}
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <KPICard
+          title="Facturas Asignadas"
+          value="24"
+          subtitle="Este mes"
+          icon={<FileText className="h-5 w-5" />}
+        />
+        <KPICard
+          title="Monto por Cobrar"
+          value="$485,230"
+          subtitle="Total pendiente"
+          icon={<DollarSign className="h-5 w-5" />}
+          variant="warning"
+        />
+        <KPICard
+          title="Tasa de Cobranza"
+          value="78%"
+          trend={{ value: 5, isPositive: true }}
+          icon={<TrendingUp className="h-5 w-5" />}
+          variant="success"
+        />
+        <KPICard
+          title="Días Promedio Cobro"
+          value="32"
+          subtitle="Objetivo: 30 días"
+          icon={<Clock className="h-5 w-5" />}
+          variant="warning"
+        />
+      </div>
+
+      {/* Additional KPIs */}
+      <div className="grid gap-4 md:grid-cols-3">
+        <KPICard
+          title="Facturas Vencidas"
+          value="5"
+          subtitle="Requieren atención"
+          icon={<AlertTriangle className="h-5 w-5" />}
+          variant="danger"
+        />
+        <KPICard
+          title="Facturas Cobradas"
+          value="18"
+          subtitle="Este mes"
+          icon={<CheckCircle2 className="h-5 w-5" />}
+          variant="success"
+        />
+        <KPICard
+          title="Próximas a Vencer"
+          value="7"
+          subtitle="En los próximos 7 días"
+          icon={<Calendar className="h-5 w-5" />}
+        />
+      </div>
+
+      {/* Report Actions */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg">Generar Reporte de Vendedor</CardTitle>
+          <CardDescription>
+            Genera un reporte detallado del desempeño de cobranza por vendedor
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="flex flex-wrap gap-3">
+            <Button className="gap-2">
+              <FileDown className="h-4 w-4" />
+              Generar PDF
+            </Button>
+            <Button variant="outline" className="gap-2">
+              <Mail className="h-4 w-4" />
+              Enviar por Email
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+};
+
+// Client Report Section
+const ClientReportSection = () => {
+  const [selectedClient, setSelectedClient] = useState<string>('all');
+
+  return (
+    <div className="space-y-6">
+      {/* Filters */}
+      <div className="flex flex-wrap gap-4">
+        <Select value={selectedClient} onValueChange={setSelectedClient}>
+          <SelectTrigger className="w-[250px]">
+            <SelectValue placeholder="Seleccionar cliente" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Todos los clientes</SelectItem>
+            {/* Aquí irían los clientes */}
+          </SelectContent>
+        </Select>
+      </div>
+
+      {/* KPIs */}
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <KPICard
+          title="Total Clientes Activos"
+          value="156"
+          subtitle="Con facturas pendientes"
+          icon={<Building2 className="h-5 w-5" />}
+        />
+        <KPICard
+          title="Saldo Total Pendiente"
+          value="$2,845,670"
+          icon={<DollarSign className="h-5 w-5" />}
+          variant="warning"
+        />
+        <KPICard
+          title="Clientes al Corriente"
+          value="128"
+          subtitle="82% del total"
+          icon={<CheckCircle2 className="h-5 w-5" />}
+          variant="success"
+        />
+        <KPICard
+          title="Clientes con Atraso"
+          value="28"
+          subtitle="18% del total"
+          icon={<AlertTriangle className="h-5 w-5" />}
+          variant="danger"
+        />
+      </div>
+
+      {/* Additional KPIs */}
+      <div className="grid gap-4 md:grid-cols-3">
+        <KPICard
+          title="Promedio de Días de Pago"
+          value="28 días"
+          trend={{ value: 3, isPositive: false }}
+          icon={<Clock className="h-5 w-5" />}
+        />
+        <KPICard
+          title="Monto Vencido"
+          value="$485,230"
+          subtitle="Mayor a 30 días"
+          icon={<TrendingDown className="h-5 w-5" />}
+          variant="danger"
+        />
+        <KPICard
+          title="Por Vencer (7 días)"
+          value="$320,450"
+          subtitle="12 facturas"
+          icon={<Calendar className="h-5 w-5" />}
+          variant="warning"
+        />
+      </div>
+
+      {/* Report Actions */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg">Generar Estado de Cuenta</CardTitle>
+          <CardDescription>
+            Genera un estado de cuenta detallado para enviar al cliente
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="flex flex-wrap gap-3">
+            <Button className="gap-2">
+              <FileDown className="h-4 w-4" />
+              Generar PDF
+            </Button>
+            <Button variant="outline" className="gap-2">
+              <Mail className="h-4 w-4" />
+              Enviar al Cliente
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+};
+
+// Collection Manager Report Section
+const ManagerReportSection = () => {
+  const { data: branches = [], isLoading: loadingBranches } = useBranches();
+  const [selectedBranch, setSelectedBranch] = useState<string>('all');
+  const [selectedPeriod, setSelectedPeriod] = useState<string>('month');
+
+  return (
+    <div className="space-y-6">
+      {/* Filters */}
+      <div className="flex flex-wrap gap-4">
+        <Select value={selectedBranch} onValueChange={setSelectedBranch}>
+          <SelectTrigger className="w-[200px]">
+            <SelectValue placeholder="Sucursal" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Todas las sucursales</SelectItem>
+            {branches.map((b) => (
+              <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={selectedPeriod} onValueChange={setSelectedPeriod}>
+          <SelectTrigger className="w-[180px]">
+            <SelectValue placeholder="Período" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="week">Esta semana</SelectItem>
+            <SelectItem value="month">Este mes</SelectItem>
+            <SelectItem value="quarter">Este trimestre</SelectItem>
+            <SelectItem value="year">Este año</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      {/* Executive KPIs */}
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <KPICard
+          title="Cobranza del Período"
+          value="$1,245,890"
+          trend={{ value: 12, isPositive: true }}
+          icon={<DollarSign className="h-5 w-5" />}
+          variant="success"
+        />
+        <KPICard
+          title="Meta de Cobranza"
+          value="85%"
+          subtitle="Objetivo: $1,500,000"
+          icon={<BarChart3 className="h-5 w-5" />}
+        />
+        <KPICard
+          title="Cartera Total"
+          value="$4,320,560"
+          subtitle="Total por cobrar"
+          icon={<DollarSign className="h-5 w-5" />}
+        />
+        <KPICard
+          title="Eficiencia de Cobranza"
+          value="92%"
+          trend={{ value: 8, isPositive: true }}
+          icon={<TrendingUp className="h-5 w-5" />}
+          variant="success"
+        />
+      </div>
+
+      {/* Detailed KPIs */}
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <KPICard
+          title="Facturas Emitidas"
+          value="145"
+          subtitle="Este período"
+          icon={<FileText className="h-5 w-5" />}
+        />
+        <KPICard
+          title="Facturas Cobradas"
+          value="98"
+          subtitle="68% del total"
+          icon={<CheckCircle2 className="h-5 w-5" />}
+          variant="success"
+        />
+        <KPICard
+          title="Facturas Vencidas"
+          value="23"
+          subtitle="$485,230 total"
+          icon={<AlertTriangle className="h-5 w-5" />}
+          variant="danger"
+        />
+        <KPICard
+          title="Tiempo Promedio Cobro"
+          value="28 días"
+          subtitle="Objetivo: 25 días"
+          icon={<Clock className="h-5 w-5" />}
+          variant="warning"
+        />
+      </div>
+
+      {/* Team Performance */}
+      <div className="grid gap-4 md:grid-cols-3">
+        <KPICard
+          title="Mejor Vendedor"
+          value="Juan Pérez"
+          subtitle="$320,450 cobrados"
+          icon={<UserCheck className="h-5 w-5" />}
+          variant="success"
+        />
+        <KPICard
+          title="Vendedores Activos"
+          value="8"
+          subtitle="Con facturas asignadas"
+          icon={<Users className="h-5 w-5" />}
+        />
+        <KPICard
+          title="Sucursales Activas"
+          value="3"
+          icon={<Building2 className="h-5 w-5" />}
+        />
+      </div>
+
+      {/* Report Actions */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg">Reportes Ejecutivos</CardTitle>
+          <CardDescription>
+            Genera reportes consolidados para el análisis gerencial de cobranza
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="flex flex-wrap gap-3">
+            <Button className="gap-2">
+              <FileDown className="h-4 w-4" />
+              Reporte General PDF
+            </Button>
+            <Button variant="outline" className="gap-2">
+              <BarChart3 className="h-4 w-4" />
+              Reporte por Vendedor PDF
+            </Button>
+            <Button variant="outline" className="gap-2">
+              <Building2 className="h-4 w-4" />
+              Reporte por Sucursal PDF
+            </Button>
+            <Button variant="secondary" className="gap-2">
+              <Mail className="h-4 w-4" />
+              Enviar Resumen Semanal
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+};
+
+export default function Reportes() {
+  return (
+    <CobranzaLayout 
+      title="Reportes de Cobranza" 
+      subtitle="Genera y envía reportes a vendedores, clientes y responsables"
+    >
+      <Tabs defaultValue="vendedores" className="space-y-6">
+        <TabsList className="grid w-full grid-cols-3 lg:w-auto lg:inline-flex">
+          <TabsTrigger value="vendedores" className="gap-2">
+            <Users className="h-4 w-4" />
+            <span className="hidden sm:inline">Vendedores</span>
+          </TabsTrigger>
+          <TabsTrigger value="clientes" className="gap-2">
+            <Building2 className="h-4 w-4" />
+            <span className="hidden sm:inline">Clientes</span>
+          </TabsTrigger>
+          <TabsTrigger value="responsable" className="gap-2">
+            <UserCheck className="h-4 w-4" />
+            <span className="hidden sm:inline">Responsable</span>
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="vendedores">
+          <SellerReportSection />
+        </TabsContent>
+
+        <TabsContent value="clientes">
+          <ClientReportSection />
+        </TabsContent>
+
+        <TabsContent value="responsable">
+          <ManagerReportSection />
+        </TabsContent>
+      </Tabs>
+    </CobranzaLayout>
+  );
+}

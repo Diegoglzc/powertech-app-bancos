@@ -17,7 +17,7 @@ export function useReportFilters() {
       // Get all invoices that are not paid
       const { data: pendingInvoices, error: invoicesError } = await supabase
         .from('invoices')
-        .select('branch_id, seller_id, client_id')
+        .select('branch_id, seller_id, collaborator_id, client_id')
         .neq('payment_status', 'paid');
 
       if (invoicesError) throw invoicesError;
@@ -30,12 +30,14 @@ export function useReportFilters() {
 
       (pendingInvoices || []).forEach((inv: any) => {
         if (inv.branch_id) uniqueBranchIds.add(inv.branch_id);
-        if (inv.seller_id) uniqueSellerIds.add(inv.seller_id);
+        // Check both seller_id and collaborator_id (seller_id is the preferred field, collaborator_id is legacy)
+        const sellerId = inv.seller_id || inv.collaborator_id;
+        if (sellerId) uniqueSellerIds.add(sellerId);
         if (inv.client_id) {
           uniqueClientIds.add(inv.client_id);
           // Track which seller has invoices with this client
-          if (inv.seller_id) {
-            clientToSeller[inv.client_id] = inv.seller_id;
+          if (sellerId) {
+            clientToSeller[inv.client_id] = sellerId;
           }
         }
       });

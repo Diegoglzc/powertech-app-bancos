@@ -20,6 +20,7 @@ import {
   BarChart3,
   FileDown,
   RotateCcw,
+  Loader2,
 } from "lucide-react";
 import { useReportFilters } from "@/hooks/useReportFilters";
 import { useReportHistory, ReportHistoryRecord } from "@/hooks/useReportHistory";
@@ -29,6 +30,8 @@ import { EmailValidationDialog } from "@/components/cobranza/EmailValidationDial
 import { ResendConfirmationDialog } from "@/components/cobranza/ResendConfirmationDialog";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { generateSellerCollectionReport } from "@/utils/generateSellerCollectionReport";
+import { useCompanySettings } from "@/hooks/useCompanySettings";
 
 // KPI Card Component
 interface KPICardProps {
@@ -135,19 +138,56 @@ const SellerReportSection = () => {
     setSelectedSeller('');
   };
 
+  // Company settings for logo
+  const { settings: companySettings } = useCompanySettings();
+  const [isGenerating, setIsGenerating] = useState(false);
+
   const handleGeneratePDF = async () => {
-    if (!canGeneratePDF) return;
+    if (!canGeneratePDF || !selectedSellerName) return;
     
-    await createReport.mutateAsync({
-      name: `Reporte Vendedor - ${selectedSellerName}`,
-      type: 'seller',
-      filters: {
-        branch: selectedBranchName,
-        seller: selectedSellerName,
-      },
-      seller_id: selectedSeller,
-    });
-    toast.success("Reporte generado exitosamente");
+    setIsGenerating(true);
+    try {
+      // Get logo as base64 if available
+      let logoBase64: string | undefined;
+      if (companySettings?.logo_url) {
+        try {
+          const response = await fetch(companySettings.logo_url);
+          const blob = await response.blob();
+          logoBase64 = await new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(reader.result as string);
+            reader.readAsDataURL(blob);
+          });
+        } catch (e) {
+          console.warn('Could not load company logo:', e);
+        }
+      }
+
+      // Generate the PDF
+      const fileName = await generateSellerCollectionReport(
+        selectedSeller,
+        selectedSellerName,
+        logoBase64
+      );
+
+      // Save to report history
+      await createReport.mutateAsync({
+        name: `Reporte Vendedor - ${selectedSellerName}`,
+        type: 'seller',
+        filters: {
+          branch: selectedBranchName,
+          seller: selectedSellerName,
+        },
+        seller_id: selectedSeller,
+      });
+      
+      toast.success(`Reporte generado: ${fileName}`);
+    } catch (error) {
+      console.error('Error generating report:', error);
+      toast.error('Error al generar el reporte');
+    } finally {
+      setIsGenerating(false);
+    }
   };
 
   const handleViewReport = (report: ReportHistoryItem) => {
@@ -283,11 +323,15 @@ const SellerReportSection = () => {
         <CardContent>
           <Button 
             className="gap-2" 
-            disabled={!canGeneratePDF || createReport.isPending}
+            disabled={!canGeneratePDF || isGenerating}
             onClick={handleGeneratePDF}
           >
-            <FileDown className="h-4 w-4" />
-            Generar PDF
+            {isGenerating ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <FileDown className="h-4 w-4" />
+            )}
+            {isGenerating ? 'Generando...' : 'Generar PDF'}
           </Button>
         </CardContent>
       </Card>

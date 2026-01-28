@@ -181,20 +181,15 @@ export const generateClientAccountStatement = async (
     return 45; // Starting Y position after header
   };
 
-  // Add bank accounts footer
-  const addBankAccountsFooter = async (yPosition: number): Promise<number> => {
-    // Check if there's enough space for the bank accounts section (about 80px)
-    if (yPosition > pageHeight - 100) {
-      doc.addPage();
-      yPosition = 20;
-    }
-
+  // Add bank accounts footer - FIXED at bottom of page
+  const addBankAccountsFooter = () => {
+    const footerStartY = pageHeight - 42; // Position at bottom of page
+    
     // Title
     doc.setTextColor(...secondaryColor);
-    doc.setFontSize(11);
+    doc.setFontSize(9);
     doc.setFont('helvetica', 'bold');
-    doc.text('NUESTRAS CUENTAS BANCARIAS', pageWidth / 2, yPosition, { align: 'center' });
-    yPosition += 8;
+    doc.text('NUESTRAS CUENTAS BANCARIAS', pageWidth / 2, footerStartY, { align: 'center' });
 
     // Bank accounts table data
     const bankAccountsData = [
@@ -205,33 +200,32 @@ export const generateClientAccountStatement = async (
     ];
 
     autoTable(doc, {
-      startY: yPosition,
+      startY: footerStartY + 4,
       head: [['Moneda', 'Banco', 'Sucursal', 'Suc.', 'Cuenta', 'CLABE']],
       body: bankAccountsData,
-      margin: { left: margin + 10, right: margin + 10 },
+      margin: { left: margin + 15, right: margin + 15 },
       styles: {
-        fontSize: 9,
-        cellPadding: 3,
+        fontSize: 7,
+        cellPadding: 1.5,
         lineColor: [100, 100, 100],
-        lineWidth: 0.3,
+        lineWidth: 0.2,
         halign: 'center',
       },
       headStyles: {
         fillColor: [245, 245, 245],
         textColor: secondaryColor,
         fontStyle: 'bold',
+        cellPadding: 2,
       },
       columnStyles: {
-        0: { cellWidth: 18 },
-        1: { cellWidth: 28 },
-        2: { cellWidth: 28 },
-        3: { cellWidth: 15 },
-        4: { cellWidth: 25 },
-        5: { cellWidth: 48 },
+        0: { cellWidth: 14 },
+        1: { cellWidth: 22 },
+        2: { cellWidth: 22 },
+        3: { cellWidth: 12 },
+        4: { cellWidth: 22 },
+        5: { cellWidth: 42 },
       },
     });
-
-    return (doc as any).lastAutoTable.finalY;
   };
 
   // Start building PDF
@@ -240,10 +234,13 @@ export const generateClientAccountStatement = async (
   // MXN Invoices Table
   if (mxnInvoices.length > 0) {
     doc.setTextColor(...secondaryColor);
-    doc.setFontSize(12);
+    doc.setFontSize(11);
     doc.setFont('helvetica', 'bold');
     doc.text('Facturas en MXN', margin, yPosition);
-    yPosition += 6;
+    yPosition += 5;
+
+    // Calculate totals for summary rows
+    const mxnTotals = calculateTotals(mxnInvoices);
 
     const mxnRows = mxnInvoices.map(inv => [
       inv.invoice_number,
@@ -253,14 +250,20 @@ export const generateClientAccountStatement = async (
       formatMoney(inv.pendingAmount),
     ]);
 
+    // Add summary rows
+    mxnRows.push(
+      ['', '', '', 'Saldo total adeudado:', formatMoney(mxnTotals.totalOwed)],
+      ['', '', '', 'Saldo total vencido:', formatMoney(mxnTotals.totalOverdue)]
+    );
+
     autoTable(doc, {
       startY: yPosition,
-      head: [['Factura', 'Fecha Vencimiento', 'Días para Vencimiento', 'Status', 'Saldo de la Factura']],
+      head: [['Factura', 'Fecha Vencimiento', 'Días Venc.', 'Status', 'Saldo']],
       body: mxnRows,
       margin: { left: margin, right: margin },
       styles: {
-        fontSize: 9,
-        cellPadding: 3,
+        fontSize: 8,
+        cellPadding: 1.5,
         lineColor: [200, 200, 200],
         lineWidth: 0.1,
       },
@@ -269,44 +272,54 @@ export const generateClientAccountStatement = async (
         textColor: secondaryColor,
         fontStyle: 'bold',
         halign: 'center',
+        cellPadding: 2,
       },
       columnStyles: {
-        0: { cellWidth: 35 },
-        1: { cellWidth: 38, halign: 'center' },
-        2: { cellWidth: 42, halign: 'center' },
-        3: { cellWidth: 30, halign: 'center' },
-        4: { cellWidth: 35, halign: 'right' },
+        0: { cellWidth: 32, halign: 'center' },
+        1: { cellWidth: 32, halign: 'center' },
+        2: { cellWidth: 22, halign: 'center' },
+        3: { cellWidth: 24, halign: 'center' },
+        4: { cellWidth: 28, halign: 'center' },
       },
       didParseCell: (data) => {
         if (data.section === 'body') {
-          const status = mxnInvoices[data.row.index]?.status;
-          if (status) {
-            data.cell.styles.fillColor = getRowColor(status);
+          const rowIndex = data.row.index;
+          const totalRows = mxnRows.length;
+          
+          // Summary rows (last 2 rows)
+          if (rowIndex >= totalRows - 2) {
+            if (data.column.index === 3 || data.column.index === 4) {
+              data.cell.styles.fillColor = [240, 240, 240];
+              data.cell.styles.fontStyle = 'bold';
+              data.cell.styles.halign = data.column.index === 3 ? 'right' : 'center';
+            } else {
+              data.cell.styles.fillColor = [255, 255, 255];
+              data.cell.styles.lineWidth = 0;
+            }
+          } else {
+            // Regular invoice rows
+            const status = mxnInvoices[rowIndex]?.status;
+            if (status) {
+              data.cell.styles.fillColor = getRowColor(status);
+            }
           }
         }
       },
     });
 
-    yPosition = (doc as any).lastAutoTable.finalY + 5;
-
-    // MXN Totals
-    const mxnTotals = calculateTotals(mxnInvoices);
-    doc.setFontSize(10);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(...secondaryColor);
-    doc.text(`Saldo total adeudado: ${formatMoney(mxnTotals.totalOwed)}`, pageWidth - margin, yPosition, { align: 'right' });
-    yPosition += 6;
-    doc.text(`Saldo total vencido: ${formatMoney(mxnTotals.totalOverdue)}`, pageWidth - margin, yPosition, { align: 'right' });
-    yPosition += 15;
+    yPosition = (doc as any).lastAutoTable.finalY + 8;
   }
 
   // USD Invoices Table
   if (usdInvoices.length > 0) {
     doc.setTextColor(...secondaryColor);
-    doc.setFontSize(12);
+    doc.setFontSize(11);
     doc.setFont('helvetica', 'bold');
     doc.text('Facturas en USD', margin, yPosition);
-    yPosition += 6;
+    yPosition += 5;
+
+    // Calculate totals for summary rows
+    const usdTotals = calculateTotals(usdInvoices);
 
     const usdRows = usdInvoices.map(inv => [
       inv.invoice_number,
@@ -316,14 +329,20 @@ export const generateClientAccountStatement = async (
       formatMoney(inv.pendingAmount),
     ]);
 
+    // Add summary rows
+    usdRows.push(
+      ['', '', '', 'Saldo total adeudado:', formatMoney(usdTotals.totalOwed)],
+      ['', '', '', 'Saldo total vencido:', formatMoney(usdTotals.totalOverdue)]
+    );
+
     autoTable(doc, {
       startY: yPosition,
-      head: [['Factura', 'Fecha Vencimiento', 'Días para Vencimiento', 'Status', 'Saldo de la Factura']],
+      head: [['Factura', 'Fecha Vencimiento', 'Días Venc.', 'Status', 'Saldo']],
       body: usdRows,
       margin: { left: margin, right: margin },
       styles: {
-        fontSize: 9,
-        cellPadding: 3,
+        fontSize: 8,
+        cellPadding: 1.5,
         lineColor: [200, 200, 200],
         lineWidth: 0.1,
       },
@@ -332,69 +351,65 @@ export const generateClientAccountStatement = async (
         textColor: secondaryColor,
         fontStyle: 'bold',
         halign: 'center',
+        cellPadding: 2,
       },
       columnStyles: {
-        0: { cellWidth: 35 },
-        1: { cellWidth: 38, halign: 'center' },
-        2: { cellWidth: 42, halign: 'center' },
-        3: { cellWidth: 30, halign: 'center' },
-        4: { cellWidth: 35, halign: 'right' },
+        0: { cellWidth: 32, halign: 'center' },
+        1: { cellWidth: 32, halign: 'center' },
+        2: { cellWidth: 22, halign: 'center' },
+        3: { cellWidth: 24, halign: 'center' },
+        4: { cellWidth: 28, halign: 'center' },
       },
       didParseCell: (data) => {
         if (data.section === 'body') {
-          const status = usdInvoices[data.row.index]?.status;
-          if (status) {
-            data.cell.styles.fillColor = getRowColor(status);
+          const rowIndex = data.row.index;
+          const totalRows = usdRows.length;
+          
+          // Summary rows (last 2 rows)
+          if (rowIndex >= totalRows - 2) {
+            if (data.column.index === 3 || data.column.index === 4) {
+              data.cell.styles.fillColor = [240, 240, 240];
+              data.cell.styles.fontStyle = 'bold';
+              data.cell.styles.halign = data.column.index === 3 ? 'right' : 'center';
+            } else {
+              data.cell.styles.fillColor = [255, 255, 255];
+              data.cell.styles.lineWidth = 0;
+            }
+          } else {
+            // Regular invoice rows
+            const status = usdInvoices[rowIndex]?.status;
+            if (status) {
+              data.cell.styles.fillColor = getRowColor(status);
+            }
           }
         }
       },
     });
 
-    yPosition = (doc as any).lastAutoTable.finalY + 5;
+    yPosition = (doc as any).lastAutoTable.finalY + 3;
 
-    // USD Totals
-    const usdTotals = calculateTotals(usdInvoices);
-    doc.setFontSize(10);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(...secondaryColor);
-    doc.text(`Saldo total adeudado: ${formatMoney(usdTotals.totalOwed)}`, pageWidth - margin, yPosition, { align: 'right' });
-    yPosition += 6;
-    doc.text(`Saldo total vencido: ${formatMoney(usdTotals.totalOverdue)}`, pageWidth - margin, yPosition, { align: 'right' });
-    yPosition += 12;
-
-    // USD Exchange Rate Legend (only if there are USD invoices)
-    doc.setFillColor(255, 255, 235); // Very light yellow background
-    doc.rect(margin, yPosition - 2, pageWidth - 2 * margin, 22, 'F');
+    // USD Exchange Rate Legend - positioned right after the table
+    doc.setFillColor(255, 255, 235);
+    doc.rect(margin, yPosition, pageWidth - 2 * margin, 18, 'F');
     
-    doc.setFontSize(9);
+    doc.setFontSize(8);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(100, 80, 0);
-    doc.text('Información Importante para pagos de facturas en USD:', margin + 3, yPosition + 5);
+    doc.text('Información Importante para pagos de facturas en USD:', margin + 2, yPosition + 4);
     
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
+    doc.setFontSize(7);
     doc.setTextColor(80, 80, 80);
     const legendText = 'El tipo de cambio que Power Tech acepta para realizar pagos en moneda nacional de facturas denominadas en dólares será el publicado por el Banco de México en el Diario Oficial de la Federación del día hábil bancario inmediato anterior. Si se utilizara uno diferente a este, se le solicitará el pago complementario por la diferencia que esto pudiera causar.';
     
-    const splitLegend = doc.splitTextToSize(legendText, pageWidth - 2 * margin - 6);
-    doc.text(splitLegend, margin + 3, yPosition + 12);
-    yPosition += 28;
+    const splitLegend = doc.splitTextToSize(legendText, pageWidth - 2 * margin - 4);
+    doc.text(splitLegend, margin + 2, yPosition + 9);
   }
 
-  // Add bank accounts footer
-  yPosition += 10;
-  await addBankAccountsFooter(yPosition);
+  // Add bank accounts footer - fixed at bottom
+  addBankAccountsFooter();
 
-  // Add page numbers
-  const totalPages = doc.internal.pages.length - 1;
-  for (let i = 1; i <= totalPages; i++) {
-    doc.setPage(i);
-    doc.setFontSize(8);
-    doc.setTextColor(100, 100, 100);
-    doc.text(`Página ${i} de ${totalPages}`, pageWidth / 2, pageHeight - 10, { align: 'center' });
-  }
-
-  // Save PDF
+  // Save PDF (no page numbers - single page intent)
   const cleanClientName = clientName.replace(/\s+/g, '_').toUpperCase();
   const fileName = `EC_${cleanClientName}_${format(today, 'yyyy-MM-dd')}.pdf`;
   doc.save(fileName);

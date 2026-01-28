@@ -183,13 +183,15 @@ export const generateClientAccountStatement = async (
 
   // Add bank accounts footer - FIXED at bottom of first page only
   const addBankAccountsFooter = () => {
-    // Always add to page 1, at the bottom
-    const currentPage = doc.getNumberOfPages();
-    if (currentPage > 1) {
-      doc.setPage(1);
+    // Delete any extra pages first
+    while (doc.getNumberOfPages() > 1) {
+      doc.deletePage(2);
     }
     
-    const footerStartY = pageHeight - 38; // Position at bottom of page
+    // Make sure we're on page 1
+    doc.setPage(1);
+    
+    const footerStartY = pageHeight - 42; // Position at bottom of page
     
     // Title
     doc.setTextColor(...secondaryColor);
@@ -197,34 +199,53 @@ export const generateClientAccountStatement = async (
     doc.setFont('helvetica', 'bold');
     doc.text('NUESTRAS CUENTAS BANCARIAS', pageWidth / 2, footerStartY, { align: 'center' });
 
-    // Bank accounts table data
-    const bankAccountsData = [
+    // Bank accounts table data - draw directly without autoTable to avoid page breaks
+    const bankData = [
+      ['Moneda', 'Banco', 'Sucursal', 'Suc.', 'Cuenta', 'CLABE'],
       ['M.N.', 'BANAMEX', 'LEÓN', '7010', '3334002', '002 060 701 033 340 029'],
       ['', 'BANCOMER', 'TORREÓN', '', '0143498964', '012 060 001 434 989 643'],
       ['', 'BANAMEX', 'TORREÓN', '4147', '72 898', '002 060 414 700 728 986'],
       ['DLLS', 'BANAMEX', 'TORREÓN', '4147', '900 0504', '002 060 414 790 005 046'],
     ];
 
-    autoTable(doc, {
-      startY: footerStartY + 4,
-      head: [['Moneda', 'Banco', 'Sucursal', 'Suc.', 'Cuenta', 'CLABE']],
-      body: bankAccountsData,
-      margin: { left: margin, right: margin },
-      styles: {
-        fontSize: 7,
-        cellPadding: 1.5,
-        lineColor: [100, 100, 100],
-        lineWidth: 0.2,
-        halign: 'center',
-      },
-      headStyles: {
-        fillColor: [245, 245, 245],
-        textColor: secondaryColor,
-        fontStyle: 'bold',
-        cellPadding: 2,
-      },
-      showHead: 'firstPage',
-      pageBreak: 'avoid', // Prevent table from breaking across pages
+    const tableStartY = footerStartY + 4;
+    const rowHeight = 6;
+    const colWidths = [22, 28, 28, 18, 28, 56];
+    const tableWidth = colWidths.reduce((a, b) => a + b, 0);
+    const tableStartX = (pageWidth - tableWidth) / 2;
+
+    let currentY = tableStartY;
+
+    bankData.forEach((row, rowIndex) => {
+      let currentX = tableStartX;
+      const isHeader = rowIndex === 0;
+
+      row.forEach((cell, colIndex) => {
+        const cellWidth = colWidths[colIndex];
+        
+        // Draw cell background
+        if (isHeader) {
+          doc.setFillColor(245, 245, 245);
+        } else {
+          doc.setFillColor(255, 255, 255);
+        }
+        doc.rect(currentX, currentY, cellWidth, rowHeight, 'F');
+        
+        // Draw cell border
+        doc.setDrawColor(100, 100, 100);
+        doc.setLineWidth(0.2);
+        doc.rect(currentX, currentY, cellWidth, rowHeight, 'S');
+        
+        // Draw cell text
+        doc.setFontSize(7);
+        doc.setFont('helvetica', isHeader ? 'bold' : 'normal');
+        doc.setTextColor(...secondaryColor);
+        doc.text(cell, currentX + cellWidth / 2, currentY + rowHeight / 2 + 1.5, { align: 'center' });
+        
+        currentX += cellWidth;
+      });
+
+      currentY += rowHeight;
     });
   };
 

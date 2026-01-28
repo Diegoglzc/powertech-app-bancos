@@ -33,17 +33,22 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useClients, type Client } from "@/hooks/useClients";
-import { Plus, Search, Users, Pencil, Trash2, X } from "lucide-react";
+import { Plus, Search, Users, Pencil, Trash2, X, FileText, Loader2 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { toast } from "sonner";
+import { generateClientAccountStatement } from "@/utils/generateClientAccountStatement";
+import { useCompanySettings } from "@/hooks/useCompanySettings";
 
 const Clientes = () => {
   const { clients, isLoading, createClient, updateClient, deleteClient } = useClients();
+  const { settings: companySettings } = useCompanySettings();
   
   const [searchQuery, setSearchQuery] = useState("");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<Client | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [clientToDelete, setClientToDelete] = useState<string | null>(null);
+  const [generatingPdfFor, setGeneratingPdfFor] = useState<string | null>(null);
 
   const [formData, setFormData] = useState({
     name: "",
@@ -136,6 +141,35 @@ const Clientes = () => {
     }
   };
 
+  const handleGenerateAccountStatement = async (client: Client) => {
+    setGeneratingPdfFor(client.id);
+    try {
+      // Get logo
+      let logoBase64: string | undefined;
+      const logoUrl = companySettings?.logo_url || '/lovable-uploads/logo-power-tech.png';
+      
+      try {
+        const response = await fetch(logoUrl);
+        const blob = await response.blob();
+        logoBase64 = await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(reader.result as string);
+          reader.readAsDataURL(blob);
+        });
+      } catch (logoError) {
+        console.error('Error loading logo:', logoError);
+      }
+
+      const fileName = await generateClientAccountStatement(client.id, client.name, logoBase64);
+      toast.success(`Estado de cuenta generado: ${fileName}`);
+    } catch (error: any) {
+      console.error('Error generating account statement:', error);
+      toast.error('Error al generar estado de cuenta');
+    } finally {
+      setGeneratingPdfFor(null);
+    }
+  };
+
   if (isLoading) {
     return (
       <CobranzaLayout title="Clientes" subtitle="Catálogo de clientes de cobranza">
@@ -210,7 +244,7 @@ const Clientes = () => {
                     <TableHead>RFC</TableHead>
                     <TableHead>Email</TableHead>
                     <TableHead>Condiciones</TableHead>
-                    <TableHead className="w-[100px]">Acciones</TableHead>
+                    <TableHead className="w-[130px]">Acciones</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -237,7 +271,20 @@ const Clientes = () => {
                         </div>
                       </TableCell>
                       <TableCell>
-                        <div className="flex gap-2">
+                        <div className="flex gap-1">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Generar Estado de Cuenta"
+                            onClick={() => handleGenerateAccountStatement(client)}
+                            disabled={generatingPdfFor === client.id}
+                          >
+                            {generatingPdfFor === client.id ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <FileText className="h-4 w-4 text-primary" />
+                            )}
+                          </Button>
                           <Button
                             variant="ghost"
                             size="icon"

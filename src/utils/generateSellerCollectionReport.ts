@@ -184,11 +184,11 @@ export const generateSellerCollectionReport = async (
 
   // Header function (called on each page)
   const addHeader = () => {
-    // Logo - positioned on the left
+    // Logo - positioned on the left with correct aspect ratio
     const logoX = margin;
-    const logoY = 8;
-    const logoWidth = 40;
-    const logoHeight = 24;
+    const logoY = 6;
+    const logoWidth = 32;
+    const logoHeight = 28; // More square-like proportion for this logo
     
     if (logoBase64) {
       try {

@@ -159,9 +159,13 @@ export const generateSellerCollectionReport = async (
   const margin = 15;
 
   // Colors
-  const primaryColor: [number, number, number] = [191, 206, 77]; // #bfce4d
   const secondaryColor: [number, number, number] = [29, 54, 60]; // #1d363c
   const criticalColor: [number, number, number] = [220, 53, 69]; // Red
+  
+  // Column colors
+  const greenLight: [number, number, number] = [230, 255, 230]; // Light green for Vigente
+  const yellowLight: [number, number, number] = [255, 255, 230]; // Light yellow for 0-30
+  const redLight: [number, number, number] = [255, 235, 235]; // Light red for 31-60, 61-90, 90+
 
   const formattedDate = format(today, 'dd/MM/yyyy', { locale: es });
 
@@ -180,37 +184,46 @@ export const generateSellerCollectionReport = async (
 
   // Header function (called on each page)
   const addHeader = () => {
-    // Logo
+    // Logo - positioned on the left
+    const logoX = margin;
+    const logoY = 8;
+    const logoWidth = 40;
+    const logoHeight = 24;
+    
     if (logoBase64) {
       try {
-        doc.addImage(logoBase64, 'PNG', margin, 10, 35, 21);
+        doc.addImage(logoBase64, 'PNG', logoX, logoY, logoWidth, logoHeight);
       } catch {
         doc.setTextColor(...secondaryColor);
-        doc.setFontSize(16);
+        doc.setFontSize(14);
         doc.setFont('helvetica', 'bold');
-        doc.text('POWER TECH', margin, 22);
+        doc.text('POWER TECH', logoX, 22);
       }
     } else {
       doc.setTextColor(...secondaryColor);
-      doc.setFontSize(16);
+      doc.setFontSize(14);
       doc.setFont('helvetica', 'bold');
-      doc.text('POWER TECH', margin, 22);
+      doc.text('POWER TECH', logoX, 22);
     }
+
+    // Text content area starts after logo
+    const textStartX = logoX + logoWidth + 10;
+    const textCenterX = textStartX + (pageWidth - textStartX - margin) / 2;
 
     // Title
     doc.setTextColor(...secondaryColor);
-    doc.setFontSize(18);
+    doc.setFontSize(16);
     doc.setFont('helvetica', 'bold');
-    doc.text('Reporte de Cobranza por Vendedor', pageWidth / 2, 14, { align: 'center' });
+    doc.text('Reporte de Cobranza por Vendedor', textCenterX, 14, { align: 'center' });
 
     // Seller name
-    doc.setFontSize(14);
-    doc.text(sellerName.toUpperCase(), pageWidth / 2, 24, { align: 'center' });
+    doc.setFontSize(13);
+    doc.text(sellerName.toUpperCase(), textCenterX, 23, { align: 'center' });
 
     // Issue date
     doc.setFontSize(10);
     doc.setFont('helvetica', 'normal');
-    doc.text(`Fecha de emisión: ${formattedDate}`, pageWidth / 2, 32, { align: 'center' });
+    doc.text(`Fecha de emisión: ${formattedDate}`, textCenterX, 31, { align: 'center' });
 
     // Separator line
     doc.setDrawColor(200, 200, 200);
@@ -230,13 +243,26 @@ export const generateSellerCollectionReport = async (
   let currentPage = 1;
   let yPosition = addHeader();
 
+  // Calculate height needed for a client (all tables)
+  const estimateClientHeight = (tables: ClientAgingData[]): number => {
+    let height = 15; // Client header
+    tables.forEach(tableData => {
+      height += 10; // Currency label + spacing
+      if (tableData.isCritical) height += 8;
+      // Each row is approximately 8px, plus header and footer rows
+      height += (tableData.invoices.length + 3) * 8 + 15;
+    });
+    return height;
+  };
+
   // Process each client
   clientsArray.forEach((client, clientIndex) => {
-    // Check if we need a new page for this client
-    // Estimate height needed: client header (15) + tables (approx 50 per table min)
-    const estimatedHeight = 15 + client.tables.length * 80;
+    // Calculate total height needed for this client
+    const clientHeight = estimateClientHeight(client.tables);
     
-    if (yPosition + 80 > pageHeight - 30) {
+    // Check if we need a new page for this entire client
+    // If client won't fit entirely, start on new page
+    if (yPosition + clientHeight > pageHeight - 30) {
       doc.addPage();
       currentPage++;
       yPosition = addHeader();
@@ -251,20 +277,6 @@ export const generateSellerCollectionReport = async (
 
     // Process each currency table for this client
     client.tables.forEach((tableData, tableIndex) => {
-      // Check if we need a new page for this table
-      if (yPosition + 60 > pageHeight - 30) {
-        doc.addPage();
-        currentPage++;
-        yPosition = addHeader();
-        
-        // Repeat client header on new page
-        doc.setTextColor(...secondaryColor);
-        doc.setFontSize(11);
-        doc.setFont('helvetica', 'bold');
-        doc.text(`Cliente: ${client.clientName} (continuación)`, margin, yPosition);
-        yPosition += 8;
-      }
-
       // Currency label
       doc.setFontSize(10);
       doc.setFont('helvetica', 'normal');
@@ -338,11 +350,11 @@ export const generateSellerCollectionReport = async (
         columnStyles: {
           0: { cellWidth: 28 },
           1: { cellWidth: 28, halign: 'center' },
-          2: { cellWidth: 24, halign: 'right' },
-          3: { cellWidth: 24, halign: 'right', fillColor: [255, 255, 230] },
-          4: { cellWidth: 24, halign: 'right' },
-          5: { cellWidth: 24, halign: 'right' },
-          6: { cellWidth: 24, halign: 'right' },
+          2: { cellWidth: 24, halign: 'right', fillColor: greenLight }, // Vigente - green
+          3: { cellWidth: 24, halign: 'right', fillColor: yellowLight }, // 0-30 - yellow
+          4: { cellWidth: 24, halign: 'right', fillColor: redLight }, // 31-60 - red
+          5: { cellWidth: 24, halign: 'right', fillColor: redLight }, // 61-90 - red
+          6: { cellWidth: 24, halign: 'right', fillColor: redLight }, // 90+ - red
         },
         didParseCell: (data) => {
           // Style totals and percent rows
@@ -350,12 +362,27 @@ export const generateSellerCollectionReport = async (
           if (data.row.index === rowCount || data.row.index === rowCount + 1) {
             data.cell.styles.fontStyle = 'bold';
             if (data.row.index === rowCount) {
-              data.cell.styles.fillColor = [240, 240, 240];
+              // Keep the column colors for totals row but make background slightly darker
+              if (data.column.index === 2) {
+                data.cell.styles.fillColor = [210, 245, 210]; // Darker green for total
+              } else if (data.column.index === 3) {
+                data.cell.styles.fillColor = [245, 245, 200]; // Darker yellow for total
+              } else if (data.column.index >= 4) {
+                data.cell.styles.fillColor = [245, 215, 215]; // Darker red for total
+              } else {
+                data.cell.styles.fillColor = [240, 240, 240];
+              }
             }
           }
-          // Highlight 0-30 column header
-          if (data.section === 'head' && data.column.index === 3) {
-            data.cell.styles.fillColor = [255, 255, 200];
+          // Highlight headers with matching colors
+          if (data.section === 'head') {
+            if (data.column.index === 2) {
+              data.cell.styles.fillColor = [210, 245, 210]; // Green header
+            } else if (data.column.index === 3) {
+              data.cell.styles.fillColor = [255, 255, 200]; // Yellow header
+            } else if (data.column.index >= 4) {
+              data.cell.styles.fillColor = [255, 220, 220]; // Red header
+            }
           }
         },
       });

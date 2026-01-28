@@ -181,9 +181,15 @@ export const generateClientAccountStatement = async (
     return 45; // Starting Y position after header
   };
 
-  // Add bank accounts footer - FIXED at bottom of page
+  // Add bank accounts footer - FIXED at bottom of first page only
   const addBankAccountsFooter = () => {
-    const footerStartY = pageHeight - 42; // Position at bottom of page
+    // Always add to page 1, at the bottom
+    const currentPage = doc.getNumberOfPages();
+    if (currentPage > 1) {
+      doc.setPage(1);
+    }
+    
+    const footerStartY = pageHeight - 38; // Position at bottom of page
     
     // Title
     doc.setTextColor(...secondaryColor);
@@ -203,7 +209,7 @@ export const generateClientAccountStatement = async (
       startY: footerStartY + 4,
       head: [['Moneda', 'Banco', 'Sucursal', 'Suc.', 'Cuenta', 'CLABE']],
       body: bankAccountsData,
-      margin: { left: margin + 15, right: margin + 15 },
+      margin: { left: margin, right: margin },
       styles: {
         fontSize: 7,
         cellPadding: 1.5,
@@ -217,15 +223,12 @@ export const generateClientAccountStatement = async (
         fontStyle: 'bold',
         cellPadding: 2,
       },
-      columnStyles: {
-        0: { cellWidth: 14 },
-        1: { cellWidth: 22 },
-        2: { cellWidth: 22 },
-        3: { cellWidth: 12 },
-        4: { cellWidth: 22 },
-        5: { cellWidth: 42 },
-      },
     });
+    
+    // Remove any extra pages that were created
+    while (doc.getNumberOfPages() > 1) {
+      doc.deletePage(2);
+    }
   };
 
   // Start building PDF
@@ -242,7 +245,8 @@ export const generateClientAccountStatement = async (
     // Calculate totals for summary rows
     const mxnTotals = calculateTotals(mxnInvoices);
 
-    const mxnRows = mxnInvoices.map(inv => [
+    // Create invoice rows (without summary rows - we'll add them separately)
+    const mxnInvoiceRows = mxnInvoices.map(inv => [
       inv.invoice_number,
       format(new Date(inv.due_date + 'T12:00:00'), 'dd/MM/yyyy'),
       inv.daysToExpiry.toString(),
@@ -250,22 +254,25 @@ export const generateClientAccountStatement = async (
       formatMoney(inv.pendingAmount),
     ]);
 
-    // Add summary rows
-    mxnRows.push(
+    // Add summary rows with merged cells (empty cells for columns 0-2)
+    const mxnTableRows = [
+      ...mxnInvoiceRows,
       ['', '', '', 'Saldo total adeudado:', formatMoney(mxnTotals.totalOwed)],
       ['', '', '', 'Saldo total vencido:', formatMoney(mxnTotals.totalOverdue)]
-    );
+    ];
 
     autoTable(doc, {
       startY: yPosition,
       head: [['Factura', 'Fecha Vencimiento', 'Días Venc.', 'Status', 'Saldo']],
-      body: mxnRows,
+      body: mxnTableRows,
       margin: { left: margin, right: margin },
+      tableWidth: 'auto',
       styles: {
         fontSize: 8,
         cellPadding: 1.5,
         lineColor: [200, 200, 200],
         lineWidth: 0.1,
+        halign: 'center',
       },
       headStyles: {
         fillColor: [245, 245, 245],
@@ -274,20 +281,13 @@ export const generateClientAccountStatement = async (
         halign: 'center',
         cellPadding: 2,
       },
-      columnStyles: {
-        0: { cellWidth: 32, halign: 'center' },
-        1: { cellWidth: 32, halign: 'center' },
-        2: { cellWidth: 22, halign: 'center' },
-        3: { cellWidth: 24, halign: 'center' },
-        4: { cellWidth: 28, halign: 'center' },
-      },
       didParseCell: (data) => {
         if (data.section === 'body') {
           const rowIndex = data.row.index;
-          const totalRows = mxnRows.length;
+          const invoiceCount = mxnInvoices.length;
           
           // Summary rows (last 2 rows)
-          if (rowIndex >= totalRows - 2) {
+          if (rowIndex >= invoiceCount) {
             if (data.column.index === 3 || data.column.index === 4) {
               data.cell.styles.fillColor = [240, 240, 240];
               data.cell.styles.fontStyle = 'bold';
@@ -321,7 +321,8 @@ export const generateClientAccountStatement = async (
     // Calculate totals for summary rows
     const usdTotals = calculateTotals(usdInvoices);
 
-    const usdRows = usdInvoices.map(inv => [
+    // Create invoice rows (without summary rows)
+    const usdInvoiceRows = usdInvoices.map(inv => [
       inv.invoice_number,
       format(new Date(inv.due_date + 'T12:00:00'), 'dd/MM/yyyy'),
       inv.daysToExpiry.toString(),
@@ -329,22 +330,25 @@ export const generateClientAccountStatement = async (
       formatMoney(inv.pendingAmount),
     ]);
 
-    // Add summary rows
-    usdRows.push(
+    // Add summary rows with merged cells
+    const usdTableRows = [
+      ...usdInvoiceRows,
       ['', '', '', 'Saldo total adeudado:', formatMoney(usdTotals.totalOwed)],
       ['', '', '', 'Saldo total vencido:', formatMoney(usdTotals.totalOverdue)]
-    );
+    ];
 
     autoTable(doc, {
       startY: yPosition,
       head: [['Factura', 'Fecha Vencimiento', 'Días Venc.', 'Status', 'Saldo']],
-      body: usdRows,
+      body: usdTableRows,
       margin: { left: margin, right: margin },
+      tableWidth: 'auto',
       styles: {
         fontSize: 8,
         cellPadding: 1.5,
         lineColor: [200, 200, 200],
         lineWidth: 0.1,
+        halign: 'center',
       },
       headStyles: {
         fillColor: [245, 245, 245],
@@ -353,20 +357,13 @@ export const generateClientAccountStatement = async (
         halign: 'center',
         cellPadding: 2,
       },
-      columnStyles: {
-        0: { cellWidth: 32, halign: 'center' },
-        1: { cellWidth: 32, halign: 'center' },
-        2: { cellWidth: 22, halign: 'center' },
-        3: { cellWidth: 24, halign: 'center' },
-        4: { cellWidth: 28, halign: 'center' },
-      },
       didParseCell: (data) => {
         if (data.section === 'body') {
           const rowIndex = data.row.index;
-          const totalRows = usdRows.length;
+          const invoiceCount = usdInvoices.length;
           
           // Summary rows (last 2 rows)
-          if (rowIndex >= totalRows - 2) {
+          if (rowIndex >= invoiceCount) {
             if (data.column.index === 3 || data.column.index === 4) {
               data.cell.styles.fillColor = [240, 240, 240];
               data.cell.styles.fontStyle = 'bold';

@@ -223,12 +223,9 @@ export const generateClientAccountStatement = async (
         fontStyle: 'bold',
         cellPadding: 2,
       },
+      showHead: 'firstPage',
+      pageBreak: 'avoid', // Prevent table from breaking across pages
     });
-    
-    // Remove any extra pages that were created
-    while (doc.getNumberOfPages() > 1) {
-      doc.deletePage(2);
-    }
   };
 
   // Start building PDF
@@ -291,7 +288,7 @@ export const generateClientAccountStatement = async (
             if (data.column.index === 3 || data.column.index === 4) {
               data.cell.styles.fillColor = [240, 240, 240];
               data.cell.styles.fontStyle = 'bold';
-              data.cell.styles.halign = data.column.index === 3 ? 'right' : 'center';
+              data.cell.styles.halign = 'center'; // Center both label and value
             } else {
               data.cell.styles.fillColor = [255, 255, 255];
               data.cell.styles.lineWidth = 0;
@@ -367,7 +364,7 @@ export const generateClientAccountStatement = async (
             if (data.column.index === 3 || data.column.index === 4) {
               data.cell.styles.fillColor = [240, 240, 240];
               data.cell.styles.fontStyle = 'bold';
-              data.cell.styles.halign = data.column.index === 3 ? 'right' : 'center';
+              data.cell.styles.halign = 'center'; // Center both label and value
             } else {
               data.cell.styles.fillColor = [255, 255, 255];
               data.cell.styles.lineWidth = 0;
@@ -385,14 +382,14 @@ export const generateClientAccountStatement = async (
 
     yPosition = (doc as any).lastAutoTable.finalY + 3;
 
-    // USD Exchange Rate Legend - positioned right after the table
+    // USD Exchange Rate Legend - centered on the page
     doc.setFillColor(255, 255, 235);
     doc.rect(margin, yPosition, pageWidth - 2 * margin, 18, 'F');
     
     doc.setFontSize(8);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(100, 80, 0);
-    doc.text('Información Importante para pagos de facturas en USD:', margin + 2, yPosition + 4);
+    doc.text('Información Importante para pagos de facturas en USD:', pageWidth / 2, yPosition + 5, { align: 'center' });
     
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7);
@@ -400,7 +397,7 @@ export const generateClientAccountStatement = async (
     const legendText = 'El tipo de cambio que Power Tech acepta para realizar pagos en moneda nacional de facturas denominadas en dólares será el publicado por el Banco de México en el Diario Oficial de la Federación del día hábil bancario inmediato anterior. Si se utilizara uno diferente a este, se le solicitará el pago complementario por la diferencia que esto pudiera causar.';
     
     const splitLegend = doc.splitTextToSize(legendText, pageWidth - 2 * margin - 4);
-    doc.text(splitLegend, margin + 2, yPosition + 9);
+    doc.text(splitLegend, pageWidth / 2, yPosition + 10, { align: 'center' });
   }
 
   // Add bank accounts footer - fixed at bottom

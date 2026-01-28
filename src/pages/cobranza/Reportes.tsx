@@ -147,20 +147,20 @@ const SellerReportSection = () => {
     
     setIsGenerating(true);
     try {
-      // Get logo as base64 if available
+      // Get logo as base64 - use company settings or fallback to default Power Tech logo
       let logoBase64: string | undefined;
-      if (companySettings?.logo_url) {
-        try {
-          const response = await fetch(companySettings.logo_url);
-          const blob = await response.blob();
-          logoBase64 = await new Promise<string>((resolve) => {
-            const reader = new FileReader();
-            reader.onloadend = () => resolve(reader.result as string);
-            reader.readAsDataURL(blob);
-          });
-        } catch (e) {
-          console.warn('Could not load company logo:', e);
-        }
+      const logoUrl = companySettings?.logo_url || '/lovable-uploads/logo-power-tech.png';
+      
+      try {
+        const response = await fetch(logoUrl);
+        const blob = await response.blob();
+        logoBase64 = await new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(reader.result as string);
+          reader.readAsDataURL(blob);
+        });
+      } catch (e) {
+        console.warn('Could not load company logo:', e);
       }
 
       // Generate the PDF

@@ -32,7 +32,17 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { generateSellerCollectionReport } from "@/utils/generateSellerCollectionReport";
 import { generateClientAccountStatement } from "@/utils/generateClientAccountStatement";
+import { generateGeneralCollectionReport } from "@/utils/generateGeneralCollectionReport";
 import { useCompanySettings } from "@/hooks/useCompanySettings";
+import { useAuth } from "@/contexts/AuthContext";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 // KPI Card Component
 interface KPICardProps {
@@ -798,6 +808,16 @@ const ManagerReportSection = () => {
   const { reports: dbReports, createReport, deleteReport, markAsSent } = useReportHistory('manager');
   const [selectedBranch, setSelectedBranch] = useState<string>('');
   const [selectedPeriod, setSelectedPeriod] = useState<string>('');
+  const { isAdmin } = useAuth();
+  const { settings: companySettings } = useCompanySettings();
+  
+  // Branch selection dialog for "Reporte por Sucursal"
+  const [branchDialogOpen, setBranchDialogOpen] = useState(false);
+  const [branchForReport, setBranchForReport] = useState<string>('');
+  
+  // Loading states
+  const [isGeneratingGeneral, setIsGeneratingGeneral] = useState(false);
+  const [isGeneratingBranch, setIsGeneratingBranch] = useState(false);
 
   // KPIs with real data
   const { data: kpis, isLoading: kpisLoading } = useManagerKPIs(
@@ -814,8 +834,6 @@ const ManagerReportSection = () => {
     year: 'Este año',
   };
 
-  const canGeneratePDF = selectedBranch && selectedPeriod;
-
   const selectedBranchName = branches.find(b => b.id === selectedBranch)?.name;
 
   const reports = dbReports.map(dbToUiReport);
@@ -825,24 +843,82 @@ const ManagerReportSection = () => {
     setSelectedPeriod('');
   };
 
-  const handleGeneratePDF = async (reportType: 'general' | 'seller' | 'branch') => {
-    if (!canGeneratePDF) return;
-    
-    const reportNames: Record<string, string> = {
-      general: 'Reporte General',
-      seller: 'Reporte por Vendedor',
-      branch: 'Reporte por Sucursal',
-    };
+  // Get logo as base64
+  const getLogoBase64 = async (): Promise<string | undefined> => {
+    const logoUrl = companySettings?.logo_url || '/lovable-uploads/logo-power-tech.png';
+    try {
+      const response = await fetch(logoUrl);
+      const blob = await response.blob();
+      return new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(reader.result as string);
+        reader.readAsDataURL(blob);
+      });
+    } catch (e) {
+      console.warn('Could not load company logo:', e);
+      return undefined;
+    }
+  };
 
-    await createReport.mutateAsync({
-      name: `${reportNames[reportType]} - ${selectedBranchName}`,
-      type: 'manager',
-      filters: {
-        branch: selectedBranchName,
-        period: periodLabels[selectedPeriod],
-      },
-    });
-    toast.success("Reporte ejecutivo generado exitosamente");
+  // Generate General Report (all sellers from all branches)
+  const handleGenerateGeneralReport = async () => {
+    setIsGeneratingGeneral(true);
+    try {
+      const logoBase64 = await getLogoBase64();
+      const fileName = await generateGeneralCollectionReport(logoBase64);
+      
+      await createReport.mutateAsync({
+        name: 'Reporte General de Cobranza',
+        type: 'manager',
+        filters: {
+          reportType: 'general',
+        },
+      });
+      
+      toast.success(`Reporte generado: ${fileName}`);
+    } catch (error) {
+      console.error('Error generating general report:', error);
+      toast.error('Error al generar el reporte');
+    } finally {
+      setIsGeneratingGeneral(false);
+    }
+  };
+
+  // Open dialog to select branch for branch report
+  const handleOpenBranchDialog = () => {
+    setBranchForReport('');
+    setBranchDialogOpen(true);
+  };
+
+  // Generate Branch Report (sellers from selected branch only)
+  const handleGenerateBranchReport = async () => {
+    if (!branchForReport) return;
+    
+    setBranchDialogOpen(false);
+    setIsGeneratingBranch(true);
+    
+    try {
+      const logoBase64 = await getLogoBase64();
+      const branchName = branches.find(b => b.id === branchForReport)?.name || 'Sucursal';
+      const fileName = await generateGeneralCollectionReport(logoBase64, branchForReport);
+      
+      await createReport.mutateAsync({
+        name: `Reporte por Sucursal - ${branchName}`,
+        type: 'manager',
+        filters: {
+          reportType: 'branch',
+          branch: branchName,
+        },
+      });
+      
+      toast.success(`Reporte generado: ${fileName}`);
+    } catch (error) {
+      console.error('Error generating branch report:', error);
+      toast.error('Error al generar el reporte');
+    } finally {
+      setIsGeneratingBranch(false);
+      setBranchForReport('');
+    }
   };
 
   const handleViewReport = (report: ReportHistoryItem) => {
@@ -854,7 +930,6 @@ const ManagerReportSection = () => {
   };
 
   const handleSendEmail = async (reportIds: string[]) => {
-    // For manager reports, just mark as sent (email to current user)
     for (const reportId of reportIds) {
       await markAsSent.mutateAsync({ reportId, email: 'manager@company.com' });
     }
@@ -906,33 +981,77 @@ const ManagerReportSection = () => {
           <div className="flex flex-wrap gap-3">
             <Button 
               className="gap-2" 
-              disabled={!canGeneratePDF || createReport.isPending}
-              onClick={() => handleGeneratePDF('general')}
+              disabled={isGeneratingGeneral}
+              onClick={handleGenerateGeneralReport}
             >
-              <FileDown className="h-4 w-4" />
-              Reporte General PDF
+              {isGeneratingGeneral ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <FileDown className="h-4 w-4" />
+              )}
+              {isGeneratingGeneral ? 'Generando...' : 'Reporte General'}
             </Button>
             <Button 
               variant="outline" 
               className="gap-2"
-              disabled={!canGeneratePDF || createReport.isPending}
-              onClick={() => handleGeneratePDF('seller')}
+              disabled={isGeneratingBranch}
+              onClick={handleOpenBranchDialog}
             >
-              <BarChart3 className="h-4 w-4" />
-              Reporte por Vendedor PDF
+              {isGeneratingBranch ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Building2 className="h-4 w-4" />
+              )}
+              {isGeneratingBranch ? 'Generando...' : 'Reporte por Sucursal'}
             </Button>
-            <Button 
-              variant="outline" 
-              className="gap-2"
-              disabled={!canGeneratePDF || createReport.isPending}
-              onClick={() => handleGeneratePDF('branch')}
-            >
-              <Building2 className="h-4 w-4" />
-              Reporte por Sucursal PDF
-            </Button>
+            {isAdmin && (
+              <Button 
+                variant="outline" 
+                className="gap-2"
+                disabled
+              >
+                <BarChart3 className="h-4 w-4" />
+                Reporte KPIs Cobranza
+              </Button>
+            )}
           </div>
         </CardContent>
       </Card>
+
+      {/* Branch Selection Dialog */}
+      <Dialog open={branchDialogOpen} onOpenChange={setBranchDialogOpen}>
+        <DialogContent className="sm:max-w-[400px]">
+          <DialogHeader>
+            <DialogTitle>Seleccionar Sucursal</DialogTitle>
+            <DialogDescription>
+              Selecciona la sucursal para generar el reporte de cobranza
+            </DialogDescription>
+          </DialogHeader>
+          <div className="py-4">
+            <Select value={branchForReport} onValueChange={setBranchForReport}>
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder="Seleccionar sucursal" />
+              </SelectTrigger>
+              <SelectContent>
+                {branches.map((b) => (
+                  <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setBranchDialogOpen(false)}>
+              Cancelar
+            </Button>
+            <Button 
+              onClick={handleGenerateBranchReport}
+              disabled={!branchForReport}
+            >
+              Generar Reporte
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Executive KPIs - Real Data */}
       {kpisLoading ? (

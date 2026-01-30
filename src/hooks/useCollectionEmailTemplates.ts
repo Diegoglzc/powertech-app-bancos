@@ -15,7 +15,7 @@ export const TEMPLATE_LABELS: Record<string, { title: string; description: strin
   reminder: {
     title: 'Recordatorio de Pago Automático',
     description: 'Se envía a clientes como recordatorio antes del vencimiento',
-    placeholders: ['[Cliente]', '[Número]', '[Monto]', '[Fecha]', '[Empresa]'],
+    placeholders: ['[Cliente]', '[Número]', '[Monto]', '[Moneda]', '[Fecha]', '[DiasVencer]', '[Empresa]'],
   },
   account_statement: {
     title: 'Estado de Cuenta Cliente',

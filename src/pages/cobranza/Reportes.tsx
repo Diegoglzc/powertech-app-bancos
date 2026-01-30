@@ -33,6 +33,7 @@ import { toast } from "sonner";
 import { generateSellerCollectionReport } from "@/utils/generateSellerCollectionReport";
 import { generateClientAccountStatement } from "@/utils/generateClientAccountStatement";
 import { generateGeneralCollectionReport } from "@/utils/generateGeneralCollectionReport";
+import { generateKPIsCollectionReport } from "@/utils/generateKPIsCollectionReport";
 import { useCompanySettings } from "@/hooks/useCompanySettings";
 import { useAuth } from "@/contexts/AuthContext";
 import {
@@ -818,6 +819,7 @@ const ManagerReportSection = () => {
   // Loading states
   const [isGeneratingGeneral, setIsGeneratingGeneral] = useState(false);
   const [isGeneratingBranch, setIsGeneratingBranch] = useState(false);
+  const [isGeneratingKPIs, setIsGeneratingKPIs] = useState(false);
 
   // KPIs with real data
   const { data: kpis, isLoading: kpisLoading } = useManagerKPIs(
@@ -921,6 +923,30 @@ const ManagerReportSection = () => {
     }
   };
 
+  // Generate KPIs Report
+  const handleGenerateKPIsReport = async () => {
+    setIsGeneratingKPIs(true);
+    try {
+      const logoBase64 = await getLogoBase64();
+      const fileName = await generateKPIsCollectionReport(logoBase64);
+      
+      await createReport.mutateAsync({
+        name: 'Reporte KPIs de Cobranza',
+        type: 'manager',
+        filters: {
+          reportType: 'kpis',
+        },
+      });
+      
+      toast.success(`Reporte generado: ${fileName}`);
+    } catch (error) {
+      console.error('Error generating KPIs report:', error);
+      toast.error('Error al generar el reporte');
+    } finally {
+      setIsGeneratingKPIs(false);
+    }
+  };
+
   const handleViewReport = (report: ReportHistoryItem) => {
     toast.info(`Abriendo reporte: ${report.name}`);
   };
@@ -1008,10 +1034,15 @@ const ManagerReportSection = () => {
               <Button 
                 variant="outline" 
                 className="gap-2"
-                disabled
+                disabled={isGeneratingKPIs}
+                onClick={handleGenerateKPIsReport}
               >
-                <BarChart3 className="h-4 w-4" />
-                Reporte KPIs Cobranza
+                {isGeneratingKPIs ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <BarChart3 className="h-4 w-4" />
+                )}
+                {isGeneratingKPIs ? 'Generando...' : 'Reporte KPIs Cobranza'}
               </Button>
             )}
           </div>

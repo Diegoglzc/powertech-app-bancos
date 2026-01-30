@@ -2,12 +2,11 @@ import { NavLink, useNavigate } from "react-router-dom";
 import { 
   LayoutDashboard, 
   FileText, 
-  Users, 
-  Building2, 
   BarChart3,
   Settings,
   LogOut,
-  ArrowLeft
+  ArrowLeft,
+  Mail
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCompanySettings } from "@/hooks/useCompanySettings";
@@ -25,6 +24,7 @@ const navigation = [
 
 const adminNavigation = [
   { name: "Configuración", href: "/cobranza/configuracion", icon: Settings },
+  { name: "Plantillas de Correo", href: "/cobranza/plantillas-correo", icon: Mail },
 ];
 
 export const CobranzaSidebar = ({ isAdmin = false }: CobranzaSidebarProps) => {

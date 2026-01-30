@@ -30,6 +30,8 @@ const CobranzaDashboard = lazy(() => import("./pages/cobranza/CobranzaDashboard"
 const Facturas = lazy(() => import("./pages/cobranza/Facturas"));
 const CobranzaReportes = lazy(() => import("./pages/cobranza/Reportes"));
 const FacturaDetalle = lazy(() => import("./pages/cobranza/FacturaDetalle"));
+const CobranzaConfiguracion = lazy(() => import("./pages/cobranza/Configuracion"));
+const PlantillasCorreo = lazy(() => import("./pages/cobranza/PlantillasCorreo"));
 
 // Catálogos pages
 const CatalogosClientes = lazy(() => import("./pages/catalogos/Clientes"));
@@ -72,6 +74,8 @@ const App = () => (
               <Route path="/cobranza/facturas" element={<ProtectedRoute><Facturas /></ProtectedRoute>} />
               <Route path="/cobranza/reportes" element={<ProtectedRoute><CobranzaReportes /></ProtectedRoute>} />
               <Route path="/cobranza/facturas/:id" element={<ProtectedRoute><FacturaDetalle /></ProtectedRoute>} />
+              <Route path="/cobranza/configuracion" element={<ProtectedRoute requireAdmin><CobranzaConfiguracion /></ProtectedRoute>} />
+              <Route path="/cobranza/plantillas-correo" element={<ProtectedRoute requireAdmin><PlantillasCorreo /></ProtectedRoute>} />
               
               {/* Catálogos System Routes */}
               <Route path="/catalogos/clientes" element={<ProtectedRoute><CatalogosClientes /></ProtectedRoute>} />

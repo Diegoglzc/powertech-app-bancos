@@ -50,6 +50,36 @@ export type Database = {
           },
         ]
       }
+      adf_config: {
+        Row: {
+          created_at: string
+          distribution_method: string
+          id: string
+          month: number
+          total_adf_amount: number
+          updated_at: string
+          year: number
+        }
+        Insert: {
+          created_at?: string
+          distribution_method?: string
+          id?: string
+          month: number
+          total_adf_amount?: number
+          updated_at?: string
+          year: number
+        }
+        Update: {
+          created_at?: string
+          distribution_method?: string
+          id?: string
+          month?: number
+          total_adf_amount?: number
+          updated_at?: string
+          year?: number
+        }
+        Relationships: []
+      }
       bank_accounts: {
         Row: {
           account_alias: string
@@ -970,6 +1000,208 @@ export type Database = {
         }
         Relationships: []
       }
+      performance_costs: {
+        Row: {
+          amount: number
+          branch_id: string
+          category: string
+          created_at: string
+          id: string
+          period_id: string
+          subcategory: string | null
+        }
+        Insert: {
+          amount?: number
+          branch_id: string
+          category: string
+          created_at?: string
+          id?: string
+          period_id: string
+          subcategory?: string | null
+        }
+        Update: {
+          amount?: number
+          branch_id?: string
+          category?: string
+          created_at?: string
+          id?: string
+          period_id?: string
+          subcategory?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "performance_costs_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "performance_costs_period_id_fkey"
+            columns: ["period_id"]
+            isOneToOne: false
+            referencedRelation: "performance_periods"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      performance_expenses: {
+        Row: {
+          amount: number
+          branch_id: string
+          category: string
+          created_at: string
+          id: string
+          period_id: string
+          seller_id: string | null
+          subcategory: string | null
+        }
+        Insert: {
+          amount?: number
+          branch_id: string
+          category: string
+          created_at?: string
+          id?: string
+          period_id: string
+          seller_id?: string | null
+          subcategory?: string | null
+        }
+        Update: {
+          amount?: number
+          branch_id?: string
+          category?: string
+          created_at?: string
+          id?: string
+          period_id?: string
+          seller_id?: string | null
+          subcategory?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "performance_expenses_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "performance_expenses_period_id_fkey"
+            columns: ["period_id"]
+            isOneToOne: false
+            referencedRelation: "performance_periods"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "performance_expenses_seller_id_fkey"
+            columns: ["seller_id"]
+            isOneToOne: false
+            referencedRelation: "collaborators"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      performance_periods: {
+        Row: {
+          branch_id: string
+          created_at: string
+          id: string
+          month: number
+          status: string
+          updated_at: string
+          year: number
+        }
+        Insert: {
+          branch_id: string
+          created_at?: string
+          id?: string
+          month: number
+          status?: string
+          updated_at?: string
+          year: number
+        }
+        Update: {
+          branch_id?: string
+          created_at?: string
+          id?: string
+          month?: number
+          status?: string
+          updated_at?: string
+          year?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "performance_periods_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      performance_sales: {
+        Row: {
+          amount: number
+          branch_id: string
+          client_name: string
+          cost: number
+          created_at: string
+          currency: string
+          id: string
+          period_id: string
+          product_name: string | null
+          sale_type: string
+          seller_id: string | null
+        }
+        Insert: {
+          amount?: number
+          branch_id: string
+          client_name: string
+          cost?: number
+          created_at?: string
+          currency?: string
+          id?: string
+          period_id: string
+          product_name?: string | null
+          sale_type?: string
+          seller_id?: string | null
+        }
+        Update: {
+          amount?: number
+          branch_id?: string
+          client_name?: string
+          cost?: number
+          created_at?: string
+          currency?: string
+          id?: string
+          period_id?: string
+          product_name?: string | null
+          sale_type?: string
+          seller_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "performance_sales_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "performance_sales_period_id_fkey"
+            columns: ["period_id"]
+            isOneToOne: false
+            referencedRelation: "performance_periods"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "performance_sales_seller_id_fkey"
+            columns: ["seller_id"]
+            isOneToOne: false
+            referencedRelation: "collaborators"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           created_at: string
@@ -1186,6 +1418,61 @@ export type Database = {
           },
           {
             foreignKeyName: "report_history_seller_id_fkey"
+            columns: ["seller_id"]
+            isOneToOne: false
+            referencedRelation: "collaborators"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sales_budgets: {
+        Row: {
+          branch_id: string
+          budget_amount: number
+          created_at: string
+          id: string
+          line_type: string
+          period_id: string
+          seller_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          branch_id: string
+          budget_amount?: number
+          created_at?: string
+          id?: string
+          line_type?: string
+          period_id: string
+          seller_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          branch_id?: string
+          budget_amount?: number
+          created_at?: string
+          id?: string
+          line_type?: string
+          period_id?: string
+          seller_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sales_budgets_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sales_budgets_period_id_fkey"
+            columns: ["period_id"]
+            isOneToOne: false
+            referencedRelation: "performance_periods"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sales_budgets_seller_id_fkey"
             columns: ["seller_id"]
             isOneToOne: false
             referencedRelation: "collaborators"

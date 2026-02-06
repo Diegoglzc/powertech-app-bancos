@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import { Building2, Receipt, BookOpen } from "lucide-react";
+import { Building2, Receipt, BookOpen, TrendingUp } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useCompanySettings } from "@/hooks/useCompanySettings";
 
@@ -32,6 +32,14 @@ const AppSelector = () => {
       path: "/catalogos/clientes",
       gradient: "from-purple-500 to-purple-700",
     },
+    {
+      id: "desempeno",
+      title: "Desempeño",
+      description: "Reportes de utilidad, KPIs y análisis por sucursal",
+      icon: TrendingUp,
+      path: "/desempeno/dashboard",
+      gradient: "from-orange-500 to-orange-700",
+    },
   ];
 
   return (
@@ -51,7 +59,7 @@ const AppSelector = () => {
         <p className="text-muted-foreground">Selecciona la aplicación a la que deseas acceder</p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-3xl w-full">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl w-full">
         {apps.map((app) => (
           <Card 
             key={app.id}

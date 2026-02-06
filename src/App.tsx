@@ -39,6 +39,13 @@ const CatalogosProveedores = lazy(() => import("./pages/catalogos/Proveedores"))
 const CatalogosColaboradores = lazy(() => import("./pages/catalogos/Colaboradores"));
 const CatalogosSucursales = lazy(() => import("./pages/catalogos/Sucursales"));
 
+// Desempeño pages
+const DesempenoDashboard = lazy(() => import("./pages/desempeno/Dashboard"));
+const EstadoResultados = lazy(() => import("./pages/desempeno/EstadoResultados"));
+const VentasMetas = lazy(() => import("./pages/desempeno/VentasMetas"));
+const Gastos = lazy(() => import("./pages/desempeno/Gastos"));
+const ImportarDatos = lazy(() => import("./pages/desempeno/ImportarDatos"));
+
 const queryClient = new QueryClient();
 
 const App = () => (
@@ -82,6 +89,13 @@ const App = () => (
               <Route path="/catalogos/proveedores" element={<ProtectedRoute><CatalogosProveedores /></ProtectedRoute>} />
               <Route path="/catalogos/colaboradores" element={<ProtectedRoute><CatalogosColaboradores /></ProtectedRoute>} />
               <Route path="/catalogos/sucursales" element={<ProtectedRoute><CatalogosSucursales /></ProtectedRoute>} />
+              
+              {/* Desempeño System Routes */}
+              <Route path="/desempeno/dashboard" element={<ProtectedRoute><DesempenoDashboard /></ProtectedRoute>} />
+              <Route path="/desempeno/estado-resultados" element={<ProtectedRoute><EstadoResultados /></ProtectedRoute>} />
+              <Route path="/desempeno/ventas-metas" element={<ProtectedRoute><VentasMetas /></ProtectedRoute>} />
+              <Route path="/desempeno/gastos" element={<ProtectedRoute><Gastos /></ProtectedRoute>} />
+              <Route path="/desempeno/importar" element={<ProtectedRoute requireAdmin><ImportarDatos /></ProtectedRoute>} />
               
               {/* Legacy routes - redirect to new structure */}
               <Route path="/movimientos" element={<ProtectedRoute><Movements /></ProtectedRoute>} />

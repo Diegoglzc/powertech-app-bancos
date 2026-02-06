@@ -1,216 +1,182 @@
 
-# Plan: Integración con Odoo - Importación de Facturas
+# Plan: App de Desempeno - Reportes de Utilidad por Sucursal/Vendedor
 
-## Resumen Ejecutivo
+## Resumen
 
-Implementaremos una integración unidireccional (solo lectura) con Odoo para importar automáticamente las facturas emitidas. Esta fase inicial se enfoca exclusivamente en **traer datos de Odoo hacia la app** sin modificar nada en el ERP.
+Crear una nueva aplicacion dentro del sistema empresarial llamada **"Desempeno"** (o "Resultados"), accesible desde el selector principal. Esta app permitira cargar datos financieros via Excel y visualizar reportes de utilidad por sucursal y vendedor con dashboards interactivos, KPIs y graficos -- superando significativamente lo que actualmente se hace manualmente en Excel.
 
-## Arquitectura de la Integración
+## Lo que entendi de tu Excel
 
-```text
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                              FLUJO DE DATOS                                  │
-├─────────────────────────────────────────────────────────────────────────────┤
-│                                                                              │
-│   ┌──────────────┐         ┌────────────────────┐       ┌────────────────┐  │
-│   │              │ JSON-RPC│                    │ Insert│                │  │
-│   │    ODOO      │────────▶│   Edge Function    │──────▶│   Supabase     │  │
-│   │    ERP       │         │  (odoo-sync-       │       │   (invoices,   │  │
-│   │              │◀────────│   invoices)        │       │   clients)     │  │
-│   └──────────────┘  Read   └────────────────────┘       └────────────────┘  │
-│                     Only            │                           │           │
-│                                     ▼                           ▼           │
-│                           ┌─────────────────┐          ┌────────────────┐   │
-│                           │ Log de Sync     │          │   App React    │   │
-│                           │ (auditoría)     │          │   (Cobranza)   │   │
-│                           └─────────────────┘          └────────────────┘   │
-│                                                                              │
-└─────────────────────────────────────────────────────────────────────────────┘
-```
+Tu reporte actual de Torreon (Octubre 2025) contiene 7 pestanas con esta informacion:
 
-## Datos a Importar
+1. **Resumen**: Estado de resultados condensado - Venta presupuestada vs real, costos, gastos, gasto ADF proporcional, utilidad. Mensual y acumulado anual.
+2. **Comparativas Anual**: Historico mes a mes del estado de resultados con Compromiso vs Presupuesto vs Real por rubro (ventas por linea, costos desglosados, gastos desglosados).
+3. **Metas Vta Anual**: Ventas reales vs meta por vendedor, % cumplimiento, diferencia mensual y acumulada.
+4. **ER Mensual**: Estado de resultados detallado del mes con desglose de ingresos, costos (productos, servicios, importacion, fletes, etc.) y gastos (nomina, rentas, viaticos, etc.).
+5. **Venta x Cliente**: Ranking de clientes por venta mensual, con linea de 80% (Pareto), desglose por vendedor vs no-vendedores.
+6. **Ventas x Producto**: Ranking de productos vendidos con costo, tipo de venta (Producto/Servicio/Proyecto), analisis Pareto.
+7. **Gastos Mensual**: Desglose de gastos por vendedor y generales de la sucursal.
 
-Basándonos en la estructura actual de facturas (`invoices`), necesitamos obtener de Odoo:
+## Propuesta: Mucho mas que replicar el Excel
 
-| Campo App | Modelo Odoo | Campo Odoo | Notas |
-|-----------|-------------|------------|-------|
-| invoice_number | account.move | name | Serie + Folio |
-| uuid_sat | account.move | l10n_mx_edi_cfdi_uuid | UUID del timbrado |
-| amount | account.move | amount_total | Total de la factura |
-| currency | account.move | currency_id | MXN/USD |
-| issue_date | account.move | invoice_date | Fecha de emisión |
-| due_date | account.move | invoice_date_due | Fecha de vencimiento |
-| purchase_order | account.move | ref o campo personalizado | Orden de compra |
-| client_name | res.partner | name | Para mapeo con clients |
-| client_rfc | res.partner | vat | RFC del cliente |
-| seller_name | res.users | name | Vendedor asignado |
-| branch_name | Campo personalizado | - | Depende de tu config |
+En lugar de replicar las pestanas, propongo un sistema con **dashboards interactivos, KPIs dinamicos, y analisis avanzados**:
 
-## Fases de Implementación
+### Dashboard Principal (por Sucursal)
+- **Tarjetas KPI superiores**: Utilidad del mes, % margen, cumplimiento de presupuesto, variacion vs mes anterior
+- **Grafico de tendencia**: Utilidad mensual historica con linea de presupuesto
+- **Semaforo de salud**: Indicador visual rapido (verde/amarillo/rojo) basado en margen y cumplimiento
+- **Selector de periodo**: Mes/Trimestre/Anual, con comparativa periodo anterior
 
-### Fase 1: Configuración de Conexión
+### Seccion: Estado de Resultados
+- Vista interactiva del estado de resultados mensual
+- Drill-down: click en "Costos" para ver desglose, click en "Gastos" para ver categorias
+- Comparativa lateral: Mes actual vs Presupuesto vs Mes anterior
+- Vista acumulada anual con grafico de barras apiladas
 
-**Base de datos:**
-- Crear tabla `odoo_integration_config` para almacenar credenciales de conexión
-- Crear tabla `odoo_sync_log` para auditoría de sincronizaciones
+### Seccion: Ventas y Metas
+- **Tablero de vendedores**: Cumplimiento individual con barras de progreso, codigo de colores
+- **Ranking de vendedores**: Ordenados por desempeno con tendencia (mejorando/empeorando)
+- **Analisis Pareto de clientes**: Grafico 80/20 interactivo
+- **Top clientes y productos**: Con margen de ganancia por producto (no solo venta)
+- **Mix de ventas**: Producto vs Servicio vs Proyecto con margenes
 
-**UI (solo Admin):**
-- Agregar sección "Integración Odoo" en la página de Configuración
-- Formulario para ingresar: URL, Base de datos, Usuario, API Key/Password
-- Botón "Probar Conexión" para validar credenciales sin sincronizar
+### Seccion: Gastos
+- Desglose por vendedor y generales
+- Comparativa mes a mes de gastos por categoria
+- Alerta de gastos que exceden el presupuesto
 
-### Fase 2: Edge Function de Conexión
-
-**Nueva edge function: `odoo-test-connection`**
-- Autentica con Odoo usando JSON-RPC (`/jsonrpc`)
-- Endpoint: `xmlrpc/2/common` → `authenticate`
-- Solo valida que las credenciales funcionan
-- Retorna: éxito/error con detalles
-
-### Fase 3: Edge Function de Sincronización
-
-**Nueva edge function: `odoo-sync-invoices`**
-- Consulta facturas de Odoo usando JSON-RPC
-- Modelo: `account.move` con filtro `move_type = 'out_invoice'`
-- Campos a obtener: name, l10n_mx_edi_cfdi_uuid, amount_total, currency_id, invoice_date, invoice_date_due, partner_id, invoice_user_id, ref
-- Mapeo automático de clientes usando RFC y nombre (reutilizando `findMatchingClient`)
-- Mapeo de vendedores usando `findMatchingSeller`
-- Detección de duplicados por UUID SAT
-- Inserción de facturas nuevas
-
-### Fase 4: UI de Sincronización
-
-**Página de Configuración ampliada:**
-- Botón "Sincronizar Ahora" para ejecución manual
-- Vista previa de facturas encontradas antes de importar
-- Log de última sincronización con estadísticas
-- Filtro por rango de fechas para sincronización
-
-### Fase 5 (Futura): Sincronización Programada
-
-- Cron job opcional para sincronización automática (diaria/cada X horas)
-- Notificaciones de sincronización exitosa/fallida
+### KPIs Avanzados (que tu Excel no tiene)
+- **Margen bruto por vendedor** (no solo venta, sino rentabilidad)
+- **Costo de adquisicion por venta** (gastos del vendedor / ventas)
+- **Eficiencia de gasto** (gasto vs venta generada)
+- **Tendencia de utilidad** 3-6 meses con proyeccion
+- **Contribucion por vendedor a la utilidad** (ventas - gastos directos)
+- **Concentracion de riesgo**: % de venta en top 3 clientes (Pareto invertido)
 
 ---
 
-## Detalles Técnicos
+## Plan de Datos: Inmediato y Futuro
 
-### 1. Migración de Base de Datos
+### Fase 1 - Inmediata (para tu reporte actual)
+Los datos se cargan via **importacion de Excel**, similar a como ya funciona la importacion de facturas en Cobranza. Se crearan tablas para almacenar:
+
+- **Periodos de reporte** (mes/ano/sucursal)
+- **Presupuestos de venta** (meta mensual por sucursal y vendedor)
+- **Ventas por cliente/producto** (monto, costo, vendedor, tipo de venta)
+- **Costos** (desglose por categoria)
+- **Gastos** (desglose por categoria y por vendedor/generales)
+- **Gasto ADF proporcional** (configuracion del factor)
+
+### Fase 2 - Futuro (integracion automatica)
+Cuando la integracion con Odoo este activa:
+- Las ventas se sincronizaran automaticamente desde facturas
+- Los costos vendran del modulo de compras/inventario de Odoo
+- Los gastos se alimentaran del modulo contable
+- Solo quedara manual: presupuestos y metas
+
+---
+
+## Arquitectura Tecnica
+
+### Nuevas Tablas en Base de Datos
 
 ```sql
--- Configuración de conexión Odoo
-CREATE TABLE public.odoo_integration_config (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  odoo_url text NOT NULL,
-  odoo_database text NOT NULL,
-  odoo_username text NOT NULL,
-  odoo_api_key text NOT NULL, -- Encriptado o en secrets
-  is_active boolean DEFAULT true,
-  last_sync_at timestamptz,
-  created_at timestamptz DEFAULT now(),
-  updated_at timestamptz DEFAULT now()
-);
+-- Periodos de reporte
+performance_periods (id, year, month, branch_id, status, created_at)
 
--- Log de sincronizaciones
-CREATE TABLE public.odoo_sync_log (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  sync_type text NOT NULL, -- 'invoices', 'clients', 'products'
-  status text NOT NULL, -- 'success', 'partial', 'error'
-  records_found int DEFAULT 0,
-  records_created int DEFAULT 0,
-  records_updated int DEFAULT 0,
-  records_skipped int DEFAULT 0,
-  error_message text,
-  details jsonb,
-  started_at timestamptz NOT NULL,
-  completed_at timestamptz,
-  created_at timestamptz DEFAULT now()
-);
+-- Presupuestos mensuales por sucursal
+sales_budgets (id, period_id, branch_id, seller_id[nullable], 
+  budget_amount, line_type[clientes_actuales/nuevos/proyectos/mostrador/servicios])
+
+-- Ventas detalladas del periodo  
+performance_sales (id, period_id, branch_id, seller_id, client_name, 
+  product_name, amount, cost, currency, sale_type[producto/servicio/proyecto])
+
+-- Costos del periodo
+performance_costs (id, period_id, branch_id, category, subcategory, amount)
+
+-- Gastos del periodo (por vendedor o generales)
+performance_expenses (id, period_id, branch_id, seller_id[nullable], 
+  category, subcategory, amount)
+
+-- Configuracion ADF
+adf_config (id, year, month, total_adf_amount, distribution_method)
 ```
 
-### 2. Edge Function: Estructura JSON-RPC
+### Nuevos Archivos
 
-La comunicación con Odoo usa JSON-RPC 2.0:
+**Layout y navegacion:**
+- `src/components/layout/DesempenoLayout.tsx` - Layout con sidebar propio
+- `src/components/layout/DesempenoSidebar.tsx` - Sidebar de la app
 
-```text
-POST /jsonrpc HTTP/1.1
-Content-Type: application/json
+**Paginas principales:**
+- `src/pages/desempeno/Dashboard.tsx` - Dashboard principal con KPIs
+- `src/pages/desempeno/EstadoResultados.tsx` - Estado de resultados interactivo
+- `src/pages/desempeno/VentasMetas.tsx` - Ventas, metas y ranking de vendedores
+- `src/pages/desempeno/Gastos.tsx` - Control de gastos detallado
+- `src/pages/desempeno/ImportarDatos.tsx` - Importacion de Excel
 
-{
-  "jsonrpc": "2.0",
-  "method": "call",
-  "params": {
-    "service": "object",
-    "method": "execute_kw",
-    "args": [
-      "database_name",
-      user_id,
-      "api_key",
-      "account.move",
-      "search_read",
-      [[["move_type", "=", "out_invoice"]]],
-      {"fields": ["name", "amount_total", ...], "limit": 100}
-    ]
-  },
-  "id": 1
-}
-```
+**Componentes:**
+- `src/components/desempeno/KPICards.tsx` - Tarjetas de KPIs
+- `src/components/desempeno/ProfitTrendChart.tsx` - Grafico de tendencia de utilidad
+- `src/components/desempeno/SellerRankingTable.tsx` - Ranking de vendedores
+- `src/components/desempeno/ParetoChart.tsx` - Analisis Pareto (clientes/productos)
+- `src/components/desempeno/ExpenseBreakdown.tsx` - Desglose de gastos
+- `src/components/desempeno/IncomeStatementView.tsx` - Vista del ER interactivo
+- `src/components/desempeno/DataImportDialog.tsx` - Dialogo de importacion Excel
+- `src/components/desempeno/BranchSelector.tsx` - Selector de sucursal
 
-### 3. Flujo de Sincronización
+**Hooks:**
+- `src/hooks/usePerformanceData.ts` - Datos consolidados del periodo
+- `src/hooks/usePerformanceBudgets.ts` - Presupuestos
+- `src/hooks/usePerformanceImport.ts` - Logica de importacion
 
-1. **Autenticación**: Obtener `uid` de Odoo
-2. **Consulta**: Buscar facturas con filtros (fecha, estado)
-3. **Mapeo**: Para cada factura:
-   - Buscar cliente en DB por RFC o nombre
-   - Buscar vendedor en DB por nombre
-   - Buscar sucursal (si aplica)
-4. **Vista Previa**: Mostrar al usuario las facturas encontradas con mapeos
-5. **Confirmación**: Usuario aprueba la importación
-6. **Inserción**: Insertar solo las nuevas (evitar duplicados por UUID)
-7. **Registro**: Guardar log de sincronización
+**Rutas (App.tsx):**
+- `/desempeno/dashboard`
+- `/desempeno/estado-resultados`
+- `/desempeno/ventas-metas`
+- `/desempeno/gastos`
+- `/desempeno/importar`
 
-### 4. Archivos a Crear/Modificar
+**App Selector:**
+- Agregar cuarta opcion "Desempeno" con icono `TrendingUp` y gradiente naranja
 
-**Nuevos archivos:**
-- `supabase/functions/odoo-test-connection/index.ts`
-- `supabase/functions/odoo-sync-invoices/index.ts`
-- `src/hooks/useOdooIntegration.ts`
-- `src/components/cobranza/OdooSyncDialog.tsx`
-- `src/components/cobranza/OdooSyncPreview.tsx`
+### Flujo de Importacion de Excel
 
-**Archivos a modificar:**
-- `src/pages/cobranza/Configuracion.tsx` - Agregar sección de Odoo
-- `src/utils/importMatching.ts` - Agregar función para mapeo de RFC
+Para el reporte inmediato, el flujo seria:
 
----
+1. El usuario sube un archivo Excel con pestanas estructuradas
+2. El sistema detecta el formato (similar al que me compartiste)
+3. Parsea cada pestana y muestra una vista previa de los datos encontrados
+4. El usuario confirma la importacion
+5. Los datos se insertan en las tablas correspondientes
+6. El dashboard se actualiza automaticamente
 
-## Requisitos del Usuario
+Se soportaran multiples formatos de Excel, pero el formato principal sera uno simplificado con estas pestanas:
+- **Ventas**: Cliente, Producto, Vendedor, Monto, Costo, Tipo
+- **Costos**: Categoria, Subcategoria, Monto
+- **Gastos**: Categoria, Subcategoria, Vendedor (o "General"), Monto
+- **Presupuestos**: Vendedor, Meta Mensual
 
-Para configurar la integración necesitarás proporcionar:
+### Orden de Implementacion
 
-1. **URL de Odoo**: La dirección de tu instancia (ej: `https://miempresa.odoo.com`)
-2. **Nombre de Base de Datos**: El nombre de tu BD en Odoo
-3. **Usuario**: Tu usuario de Odoo
-4. **API Key**: Se genera en Odoo: Perfil → Preferencias → Seguridad → Claves API
-
----
-
-## Medidas de Seguridad
-
-1. **Solo Lectura**: Esta fase NO escribe en Odoo, solo consulta
-2. **Credenciales Seguras**: API Key almacenada en Supabase Secrets
-3. **Vista Previa Obligatoria**: Siempre se muestra preview antes de importar
-4. **Auditoría Completa**: Cada sincronización queda registrada
-5. **Duplicados Protegidos**: UUID SAT evita duplicar facturas
+1. Migracion de base de datos (crear las 6 tablas con RLS)
+2. Layout + Sidebar + Rutas + Entrada en AppSelector
+3. Pagina de importacion de datos (Excel)
+4. Dashboard con KPIs principales
+5. Estado de Resultados interactivo
+6. Ventas y Metas (Pareto, ranking vendedores)
+7. Control de Gastos
 
 ---
 
-## Siguiente Paso
+## Lo que necesito de ti para el primer reporte
 
-Al aprobar este plan, procederé a:
-1. Crear la migración de base de datos
-2. Implementar la edge function de prueba de conexión
-3. Agregar la sección de configuración en la UI
-4. Implementar la sincronización completa
+Para poder empezar a construir la importacion y generar tu primer reporte, necesito confirmar:
 
-La sincronización de pagos (escritura hacia Odoo) se implementará en una fase posterior, una vez que confirmemos que la importación funciona correctamente.
+1. **Sucursales**: Cuantas sucursales manejas? (veo Torreon en el Excel, pero necesito saber todas las que existen - probablemente ya estan en la tabla `branches`)
+2. **Formato de carga**: Prefieres que el sistema acepte tu Excel actual tal cual (7 pestanas como el que compartiste), o prefieres un formato simplificado que sea mas facil de llenar?
+3. **Gasto ADF**: Como se calcula el proporcional? Es en base al % de venta de la sucursal sobre el total empresa?
+4. **Costos de servicios**: En tu Excel mencionas que se aplica un 60% de costo a servicios y proyectos. Quieres mantener ese criterio fijo o que sea configurable?
+5. **Acceso**: Esta app debe ser solo para admins o tambien para usuarios regulares (quizas con vista limitada)?
+

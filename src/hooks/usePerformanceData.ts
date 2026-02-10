@@ -75,20 +75,23 @@ export function usePerformanceData() {
   }, []);
 
   const buildSummary = useCallback(
-    async (periodId: string, year: number, month: number, branchId: string, branchName: string): Promise<PeriodSummary> => {
+    async (periodIds: string[], year: number, month: number, branchId: string, branchName: string): Promise<PeriodSummary> => {
       const [salesRes, expensesRes, budgetsRes] = await Promise.all([
         supabase
           .from("performance_sales")
           .select("seller_id, amount, cost, sale_type")
-          .eq("period_id", periodId),
+          .in("period_id", periodIds)
+          .eq("branch_id", branchId),
         supabase
           .from("performance_expenses")
           .select("seller_id, category, subcategory, amount")
-          .eq("period_id", periodId),
+          .in("period_id", periodIds)
+          .eq("branch_id", branchId),
         supabase
           .from("sales_budgets")
           .select("seller_id, budget_amount")
-          .eq("period_id", periodId),
+          .in("period_id", periodIds)
+          .eq("branch_id", branchId),
       ]);
 
       const sales = salesRes.data || [];
@@ -187,7 +190,7 @@ export function usePerformanceData() {
       const totalBudget = budgets.reduce((s, b) => s + b.budget_amount, 0);
 
       return {
-        periodId,
+        periodId: periodIds[0] || "none",
         year,
         month,
         monthName: MONTHS[month - 1],
@@ -228,18 +231,34 @@ export function usePerformanceData() {
         return;
       }
 
+      const periodIds = periods.map((p) => p.id);
+
+      // Discover all branches that have data (sales, expenses, or budgets) for these periods
+      const [salesBranches, expensesBranches, budgetBranches] = await Promise.all([
+        supabase.from("performance_sales").select("branch_id").in("period_id", periodIds),
+        supabase.from("performance_expenses").select("branch_id").in("period_id", periodIds),
+        supabase.from("sales_budgets").select("branch_id").in("period_id", periodIds),
+      ]);
+
+      const branchIdSet = new Set<string>();
+      (salesBranches.data || []).forEach((r) => branchIdSet.add(r.branch_id));
+      (expensesBranches.data || []).forEach((r) => branchIdSet.add(r.branch_id));
+      (budgetBranches.data || []).forEach((r) => branchIdSet.add(r.branch_id));
+
       const summaries: PeriodSummary[] = [];
-      for (const p of periods) {
-        const branch = branches.find((b) => b.id === p.branch_id);
+      for (const branchId of branchIdSet) {
+        const branch = branches.find((b) => b.id === branchId);
         if (!branch) continue;
-        const s = await buildSummary(p.id, p.year, p.month, p.branch_id, branch.name);
-        summaries.push(s);
+        const s = await buildSummary(periodIds, selectedYear, selectedMonth, branchId, branch.name);
+        // Only include branches that actually have some data
+        if (s.totalSales > 0 || s.totalExpenses > 0 || s.totalBudget > 0) {
+          summaries.push(s);
+        }
       }
 
       setAllBranchSummaries(summaries);
 
       if (selectedBranchId === "all") {
-        // Merge all summaries
         if (summaries.length === 0) {
           setSummary(null);
         } else {

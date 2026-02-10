@@ -562,6 +562,10 @@ export const usePerformanceImport = () => {
     toast.success("Plantilla descargada");
   };
 
+  const reResolveMatches = async () => {
+    if (parsedData) await resolveMatches(parsedData);
+  };
+
   return {
     isLoading,
     parsedData,
@@ -575,5 +579,6 @@ export const usePerformanceImport = () => {
     generateTemplate,
     registerBranch,
     registerCollaborator,
+    reResolveMatches,
   };
 };

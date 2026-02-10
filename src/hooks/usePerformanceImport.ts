@@ -136,13 +136,14 @@ export const usePerformanceImport = () => {
               const row = salesSheet[i];
               const cliente = String(row["Cliente"] || row["cliente"] || "").trim();
               const vendedor = String(row["Vendedor"] || row["vendedor"] || "").trim();
-              const monto = Number(row["Monto"] || row["monto"] || 0);
-              const costo =
+              const monto = Number(String(row["Monto"] || row["monto"] || 0).replace(/,/g, ""));
+              const costoRaw =
                 row["Costo"] !== undefined && row["Costo"] !== "" && row["Costo"] !== null
-                  ? Number(row["Costo"])
+                  ? row["Costo"]
                   : row["costo"] !== undefined && row["costo"] !== "" && row["costo"] !== null
-                    ? Number(row["costo"])
+                    ? row["costo"]
                     : undefined;
+              const costo = costoRaw !== undefined ? Number(String(costoRaw).replace(/,/g, "")) : undefined;
               const tipoRaw = String(row["Tipo"] || row["tipo"] || "producto").toLowerCase().trim();
 
               if (!cliente) { errors.push(`Ventas fila ${i + 2}: Cliente es obligatorio`); continue; }
@@ -174,7 +175,7 @@ export const usePerformanceImport = () => {
               const categoria = String(
                 row["Categoria"] || row["Categoría"] || row["categoria"] || row["categoría"] || ""
               ).trim();
-              const monto = Number(row["Monto"] || row["monto"] || 0);
+              const monto = Number(String(row["Monto"] || row["monto"] || 0).replace(/,/g, ""));
 
               if (!categoria) { errors.push(`Gastos fila ${i + 2}: Categoría es obligatoria`); continue; }
               if (monto <= 0) { errors.push(`Gastos fila ${i + 2}: Monto debe ser mayor a 0`); continue; }
@@ -204,7 +205,8 @@ export const usePerformanceImport = () => {
             for (let i = 0; i < budgetsSheet.length; i++) {
               const row = budgetsSheet[i];
               const vendedor = String(row["Vendedor"] || row["vendedor"] || "").trim();
-              const meta = Number(row["Meta"] || row["meta"] || row["Meta Mensual"] || row["meta mensual"] || 0);
+              const metaRaw = row["Meta"] ?? row["meta"] ?? row["Meta Mensual"] ?? row["meta mensual"] ?? 0;
+              const meta = Number(String(metaRaw).replace(/,/g, ""));
 
               if (!vendedor) { errors.push(`Presupuestos fila ${i + 2}: Vendedor es obligatorio`); continue; }
               if (meta <= 0) { errors.push(`Presupuestos fila ${i + 2}: Meta debe ser mayor a 0`); continue; }

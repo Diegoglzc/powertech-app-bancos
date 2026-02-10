@@ -206,10 +206,11 @@ export const usePerformanceImport = () => {
               const row = budgetsSheet[i];
               const vendedor = String(row["Vendedor"] || row["vendedor"] || "").trim();
               const metaRaw = row["Meta"] ?? row["meta"] ?? row["Meta Mensual"] ?? row["meta mensual"] ?? 0;
+              console.log(`[DEBUG Presupuestos] Row ${i + 2}:`, { keys: Object.keys(row), vendedor, metaRaw, typeofMeta: typeof metaRaw, rawRow: JSON.stringify(row) });
               const meta = Number(String(metaRaw).replace(/,/g, ""));
 
               if (!vendedor) { errors.push(`Presupuestos fila ${i + 2}: Vendedor es obligatorio`); continue; }
-              if (meta <= 0) { errors.push(`Presupuestos fila ${i + 2}: Meta debe ser mayor a 0`); continue; }
+              if (isNaN(meta) || meta <= 0) { errors.push(`Presupuestos fila ${i + 2}: Meta debe ser mayor a 0 (raw: ${metaRaw})`); continue; }
 
               budgets.push({ vendedor, meta });
             }

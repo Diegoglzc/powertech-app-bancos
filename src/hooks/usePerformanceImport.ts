@@ -247,10 +247,9 @@ export const usePerformanceImport = () => {
       ? { id: infoBranchResult.id, name: infoBranchResult.name, matchType: infoBranchResult.matchType }
       : null;
 
-    // Match sales sellers (sellers only)
-    const sellerList = collabList.filter(c => c.is_seller);
+    // Match sales sellers (search all collaborators, not just sellers)
     const matchedSales: MatchedSale[] = data.sales.map(sale => {
-      const match = findMatchingSeller(sale.vendedor, sellerList);
+      const match = findMatchingSeller(sale.vendedor, collabList);
       return {
         ...sale,
         sellerMatch: match
@@ -291,9 +290,9 @@ export const usePerformanceImport = () => {
       return { ...exp, branchMatch, collaboratorMatch, usesDefaultBranch };
     });
 
-    // Match budgets (sellers only)
+    // Match budgets (search all collaborators)
     const matchedBudgets: MatchedBudget[] = data.budgets.map(b => {
-      const match = findMatchingSeller(b.vendedor, sellerList);
+      const match = findMatchingSeller(b.vendedor, collabList);
       return {
         ...b,
         sellerMatch: match

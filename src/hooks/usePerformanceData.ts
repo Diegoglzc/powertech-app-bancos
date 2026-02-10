@@ -1,0 +1,344 @@
+import { useState, useEffect, useCallback } from "react";
+import { supabase } from "@/integrations/supabase/client";
+
+const MONTHS = [
+  "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+  "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
+];
+
+export interface SellerSummary {
+  sellerId: string | null;
+  sellerName: string;
+  totalSales: number;
+  totalCost: number;
+  grossProfit: number;
+  margin: number;
+  budget: number;
+  budgetPct: number;
+  productSales: number;
+  serviceSales: number;
+  projectSales: number;
+}
+
+export interface ExpenseCategory {
+  category: string;
+  subcategory: string | null;
+  amount: number;
+  sellerId: string | null;
+  sellerName: string | null;
+}
+
+export interface PeriodSummary {
+  periodId: string;
+  year: number;
+  month: number;
+  monthName: string;
+  branchId: string;
+  branchName: string;
+  totalSales: number;
+  totalCost: number;
+  grossProfit: number;
+  grossMargin: number;
+  totalExpenses: number;
+  netProfit: number;
+  netMargin: number;
+  totalBudget: number;
+  budgetPct: number;
+  sellers: SellerSummary[];
+  expensesByCategory: ExpenseCategory[];
+  sellerExpenses: Record<string, number>;
+  generalExpenses: number;
+}
+
+export function usePerformanceData() {
+  const currentDate = new Date();
+  const [selectedYear, setSelectedYear] = useState(currentDate.getFullYear());
+  const [selectedMonth, setSelectedMonth] = useState(currentDate.getMonth() + 1);
+  const [selectedBranchId, setSelectedBranchId] = useState<string>("all");
+  const [branches, setBranches] = useState<Array<{ id: string; name: string }>>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [summary, setSummary] = useState<PeriodSummary | null>(null);
+  const [allBranchSummaries, setAllBranchSummaries] = useState<PeriodSummary[]>([]);
+
+  const years = Array.from({ length: 5 }, (_, i) => currentDate.getFullYear() - 2 + i);
+
+  useEffect(() => {
+    const fetchBranches = async () => {
+      const { data } = await supabase
+        .from("branches")
+        .select("id, name")
+        .eq("is_active", true)
+        .order("name");
+      setBranches(data || []);
+    };
+    fetchBranches();
+  }, []);
+
+  const buildSummary = useCallback(
+    async (periodId: string, year: number, month: number, branchId: string, branchName: string): Promise<PeriodSummary> => {
+      const [salesRes, expensesRes, budgetsRes] = await Promise.all([
+        supabase
+          .from("performance_sales")
+          .select("seller_id, amount, cost, sale_type")
+          .eq("period_id", periodId),
+        supabase
+          .from("performance_expenses")
+          .select("seller_id, category, subcategory, amount")
+          .eq("period_id", periodId),
+        supabase
+          .from("sales_budgets")
+          .select("seller_id, budget_amount")
+          .eq("period_id", periodId),
+      ]);
+
+      const sales = salesRes.data || [];
+      const expenses = expensesRes.data || [];
+      const budgets = budgetsRes.data || [];
+
+      // Fetch seller names
+      const sellerIds = new Set<string>();
+      sales.forEach((s) => s.seller_id && sellerIds.add(s.seller_id));
+      expenses.forEach((e) => e.seller_id && sellerIds.add(e.seller_id));
+      budgets.forEach((b) => b.seller_id && sellerIds.add(b.seller_id));
+
+      const sellerMap: Record<string, string> = {};
+      if (sellerIds.size > 0) {
+        const { data: collabs } = await supabase
+          .from("collaborators")
+          .select("id, name")
+          .in("id", [...sellerIds]);
+        (collabs || []).forEach((c) => {
+          sellerMap[c.id] = c.name;
+        });
+      }
+
+      // Aggregate per seller
+      const sellerAgg: Record<
+        string,
+        { sales: number; cost: number; product: number; service: number; project: number; budget: number }
+      > = {};
+
+      const ensureSeller = (id: string | null) => {
+        const key = id || "__unassigned__";
+        if (!sellerAgg[key]) {
+          sellerAgg[key] = { sales: 0, cost: 0, product: 0, service: 0, project: 0, budget: 0 };
+        }
+        return key;
+      };
+
+      sales.forEach((s) => {
+        const key = ensureSeller(s.seller_id);
+        sellerAgg[key].sales += s.amount;
+        sellerAgg[key].cost += s.cost;
+        if (s.sale_type === "producto") sellerAgg[key].product += s.amount;
+        else if (s.sale_type === "servicio") sellerAgg[key].service += s.amount;
+        else if (s.sale_type === "proyecto") sellerAgg[key].project += s.amount;
+      });
+
+      budgets.forEach((b) => {
+        const key = ensureSeller(b.seller_id);
+        sellerAgg[key].budget += b.budget_amount;
+      });
+
+      const sellers: SellerSummary[] = Object.entries(sellerAgg)
+        .map(([key, agg]) => {
+          const profit = agg.sales - agg.cost;
+          return {
+            sellerId: key === "__unassigned__" ? null : key,
+            sellerName: key === "__unassigned__" ? "Sin asignar" : sellerMap[key] || "Desconocido",
+            totalSales: agg.sales,
+            totalCost: agg.cost,
+            grossProfit: profit,
+            margin: agg.sales > 0 ? (profit / agg.sales) * 100 : 0,
+            budget: agg.budget,
+            budgetPct: agg.budget > 0 ? (agg.sales / agg.budget) * 100 : 0,
+            productSales: agg.product,
+            serviceSales: agg.service,
+            projectSales: agg.project,
+          };
+        })
+        .sort((a, b) => b.totalSales - a.totalSales);
+
+      // Expense aggregation
+      const expensesByCategory: ExpenseCategory[] = [];
+      const sellerExpenses: Record<string, number> = {};
+      let generalExpenses = 0;
+
+      expenses.forEach((e) => {
+        expensesByCategory.push({
+          category: e.category,
+          subcategory: e.subcategory,
+          amount: e.amount,
+          sellerId: e.seller_id,
+          sellerName: e.seller_id ? sellerMap[e.seller_id] || "Desconocido" : null,
+        });
+        if (e.seller_id) {
+          sellerExpenses[e.seller_id] = (sellerExpenses[e.seller_id] || 0) + e.amount;
+        } else {
+          generalExpenses += e.amount;
+        }
+      });
+
+      const totalSales = sellers.reduce((s, x) => s + x.totalSales, 0);
+      const totalCost = sellers.reduce((s, x) => s + x.totalCost, 0);
+      const grossProfit = totalSales - totalCost;
+      const totalExpenses = expenses.reduce((s, e) => s + e.amount, 0);
+      const netProfit = grossProfit - totalExpenses;
+      const totalBudget = budgets.reduce((s, b) => s + b.budget_amount, 0);
+
+      return {
+        periodId,
+        year,
+        month,
+        monthName: MONTHS[month - 1],
+        branchId,
+        branchName,
+        totalSales,
+        totalCost,
+        grossProfit,
+        grossMargin: totalSales > 0 ? (grossProfit / totalSales) * 100 : 0,
+        totalExpenses,
+        netProfit,
+        netMargin: totalSales > 0 ? (netProfit / totalSales) * 100 : 0,
+        totalBudget,
+        budgetPct: totalBudget > 0 ? (totalSales / totalBudget) * 100 : 0,
+        sellers,
+        expensesByCategory,
+        sellerExpenses,
+        generalExpenses,
+      };
+    },
+    []
+  );
+
+  const loadData = useCallback(async () => {
+    if (branches.length === 0) return;
+    setIsLoading(true);
+    try {
+      // Fetch all periods for this year/month
+      const { data: periods } = await supabase
+        .from("performance_periods")
+        .select("id, year, month, branch_id")
+        .eq("year", selectedYear)
+        .eq("month", selectedMonth);
+
+      if (!periods || periods.length === 0) {
+        setSummary(null);
+        setAllBranchSummaries([]);
+        return;
+      }
+
+      const summaries: PeriodSummary[] = [];
+      for (const p of periods) {
+        const branch = branches.find((b) => b.id === p.branch_id);
+        if (!branch) continue;
+        const s = await buildSummary(p.id, p.year, p.month, p.branch_id, branch.name);
+        summaries.push(s);
+      }
+
+      setAllBranchSummaries(summaries);
+
+      if (selectedBranchId === "all") {
+        // Merge all summaries
+        if (summaries.length === 0) {
+          setSummary(null);
+        } else {
+          const merged = mergeSummaries(summaries, selectedYear, selectedMonth);
+          setSummary(merged);
+        }
+      } else {
+        const branchSummary = summaries.find((s) => s.branchId === selectedBranchId);
+        setSummary(branchSummary || null);
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  }, [branches, selectedYear, selectedMonth, selectedBranchId, buildSummary]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  return {
+    selectedYear,
+    setSelectedYear,
+    selectedMonth,
+    setSelectedMonth,
+    selectedBranchId,
+    setSelectedBranchId,
+    branches,
+    years,
+    isLoading,
+    summary,
+    allBranchSummaries,
+    MONTHS,
+  };
+}
+
+function mergeSummaries(summaries: PeriodSummary[], year: number, month: number): PeriodSummary {
+  const sellerMap: Record<string, SellerSummary> = {};
+
+  summaries.forEach((s) => {
+    s.sellers.forEach((sel) => {
+      const key = sel.sellerId || "__unassigned__";
+      if (!sellerMap[key]) {
+        sellerMap[key] = { ...sel };
+      } else {
+        sellerMap[key].totalSales += sel.totalSales;
+        sellerMap[key].totalCost += sel.totalCost;
+        sellerMap[key].grossProfit += sel.grossProfit;
+        sellerMap[key].budget += sel.budget;
+        sellerMap[key].productSales += sel.productSales;
+        sellerMap[key].serviceSales += sel.serviceSales;
+        sellerMap[key].projectSales += sel.projectSales;
+      }
+    });
+  });
+
+  const sellers = Object.values(sellerMap)
+    .map((s) => ({
+      ...s,
+      margin: s.totalSales > 0 ? (s.grossProfit / s.totalSales) * 100 : 0,
+      budgetPct: s.budget > 0 ? (s.totalSales / s.budget) * 100 : 0,
+    }))
+    .sort((a, b) => b.totalSales - a.totalSales);
+
+  const allExpenses: ExpenseCategory[] = summaries.flatMap((s) => s.expensesByCategory);
+  const sellerExpenses: Record<string, number> = {};
+  let generalExpenses = 0;
+  summaries.forEach((s) => {
+    generalExpenses += s.generalExpenses;
+    Object.entries(s.sellerExpenses).forEach(([k, v]) => {
+      sellerExpenses[k] = (sellerExpenses[k] || 0) + v;
+    });
+  });
+
+  const totalSales = sellers.reduce((s, x) => s + x.totalSales, 0);
+  const totalCost = sellers.reduce((s, x) => s + x.totalCost, 0);
+  const grossProfit = totalSales - totalCost;
+  const totalExpenses = allExpenses.reduce((s, e) => s + e.amount, 0);
+  const netProfit = grossProfit - totalExpenses;
+  const totalBudget = sellers.reduce((s, x) => s + x.budget, 0);
+
+  return {
+    periodId: "merged",
+    year,
+    month,
+    monthName: MONTHS[month - 1],
+    branchId: "all",
+    branchName: "Todas las sucursales",
+    totalSales,
+    totalCost,
+    grossProfit,
+    grossMargin: totalSales > 0 ? (grossProfit / totalSales) * 100 : 0,
+    totalExpenses,
+    netProfit,
+    netMargin: totalSales > 0 ? (netProfit / totalSales) * 100 : 0,
+    totalBudget,
+    budgetPct: totalBudget > 0 ? (totalSales / totalBudget) * 100 : 0,
+    sellers,
+    expensesByCategory: allExpenses,
+    sellerExpenses,
+    generalExpenses,
+  };
+}

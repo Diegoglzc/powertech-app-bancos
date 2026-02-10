@@ -437,7 +437,10 @@ export const usePerformanceImport = () => {
         await supabase.from("performance_sales").delete().eq("period_id", existingPeriod.id);
         await supabase.from("performance_expenses").delete().eq("period_id", existingPeriod.id);
         await supabase.from("performance_costs").delete().eq("period_id", existingPeriod.id);
-        await supabase.from("sales_budgets").delete().eq("period_id", existingPeriod.id);
+        // Only delete budgets if the new import has budget data
+        if (matchResults.budgets.length > 0) {
+          await supabase.from("sales_budgets").delete().eq("period_id", existingPeriod.id);
+        }
         periodId = existingPeriod.id;
       } else {
         const { data: newPeriod, error } = await supabase

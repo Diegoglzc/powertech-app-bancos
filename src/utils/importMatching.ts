@@ -44,8 +44,8 @@ export function extractBranchName(erpBranchName: string): string {
     }
   }
   
-  // Extract name from [CODE] NAME format
-  const match = normalized.match(/^\[[\w]+\]\s*(.+)$/);
+  // Extract name from [CODE] NAME format (supports hyphens in code)
+  const match = normalized.match(/^\[[\w-]+\]\s*(.+)$/);
   if (match) {
     return match[1].trim();
   }
@@ -130,8 +130,11 @@ export function findMatchingBranch(
 export function extractSellerNameParts(erpSellerName: string): string[] {
   const normalized = normalizeText(erpSellerName);
   
+  // Remove [CODE] prefix (e.g., "[VHGS-TRC-DG] NAME")
+  const withoutPrefix = normalized.replace(/^\[[\w-]+\]\s*/, '');
+  
   // Remove common suffixes
-  const withoutSuffix = normalized
+  const withoutSuffix = withoutPrefix
     .replace(/\s*-\s*POWER\s*TECH\s*$/i, '')
     .replace(/\s*-\s*PT\s*$/i, '')
     .trim();

@@ -93,6 +93,14 @@ export const usePerformanceImport = () => {
   // PARSING
   // ==========================================
 
+  const normalizeRow = (row: Record<string, unknown>): Record<string, unknown> => {
+    const normalized: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(row)) {
+      normalized[key.trim().toLowerCase()] = val;
+    }
+    return normalized;
+  };
+
   const parseExcelFile = async (file: File): Promise<ParsedData> => {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -111,11 +119,11 @@ export const usePerformanceImport = () => {
           // --- Info sheet ---
           if (workbook.SheetNames.includes("Info")) {
             const infoSheet = XLSX.utils.sheet_to_json<Record<string, unknown>>(workbook.Sheets["Info"]);
-            if (infoSheet.length > 0) {
-              const row = infoSheet[0];
-              const year = Number(row["Año"] || row["Anio"] || row["año"] || row["anio"]);
-              const month = Number(row["Mes"] || row["mes"]);
-              const branchName = String(row["Sucursal"] || row["sucursal"] || "").trim().toUpperCase();
+             if (infoSheet.length > 0) {
+              const row = normalizeRow(infoSheet[0]);
+              const year = Number(row["año"] || row["anio"] || row["ano"]);
+              const month = Number(row["mes"]);
+              const branchName = String(row["sucursal"] || "").trim().toUpperCase();
 
               if (!year || !month || !branchName) {
                 errors.push("Pestaña Info: Faltan campos obligatorios (Año, Mes, Sucursal)");
@@ -133,18 +141,15 @@ export const usePerformanceImport = () => {
           if (workbook.SheetNames.includes("Ventas")) {
             const salesSheet = XLSX.utils.sheet_to_json<Record<string, unknown>>(workbook.Sheets["Ventas"]);
             for (let i = 0; i < salesSheet.length; i++) {
-              const row = salesSheet[i];
-              const cliente = String(row["Cliente"] || row["cliente"] || "").trim();
-              const vendedor = String(row["Vendedor"] || row["vendedor"] || "").trim();
-              const monto = Number(String(row["Monto"] || row["monto"] || 0).replace(/,/g, ""));
-              const costoRaw =
-                row["Costo"] !== undefined && row["Costo"] !== "" && row["Costo"] !== null
-                  ? row["Costo"]
-                  : row["costo"] !== undefined && row["costo"] !== "" && row["costo"] !== null
-                    ? row["costo"]
-                    : undefined;
-              const costo = costoRaw !== undefined ? Number(String(costoRaw).replace(/,/g, "")) : undefined;
-              const tipoRaw = String(row["Tipo"] || row["tipo"] || "producto").toLowerCase().trim();
+              const row = normalizeRow(salesSheet[i]);
+              const cliente = String(row["cliente"] || "").trim();
+              const vendedor = String(row["vendedor"] || "").trim();
+              const monto = Number(String(row["monto"] || 0).replace(/,/g, ""));
+              const costoRaw = row["costo"];
+              const costo = (costoRaw !== undefined && costoRaw !== "" && costoRaw !== null)
+                ? Number(String(costoRaw).replace(/,/g, ""))
+                : undefined;
+              const tipoRaw = String(row["tipo"] || "producto").toLowerCase().trim();
 
               if (!cliente) { errors.push(`Ventas fila ${i + 2}: Cliente es obligatorio`); continue; }
               if (!vendedor) { errors.push(`Ventas fila ${i + 2}: Vendedor es obligatorio`); continue; }
@@ -156,7 +161,7 @@ export const usePerformanceImport = () => {
 
               sales.push({
                 cliente,
-                producto: String(row["Producto"] || row["producto"] || "").trim() || undefined,
+                producto: String(row["producto"] || "").trim() || undefined,
                 vendedor,
                 monto,
                 costo,
@@ -171,25 +176,19 @@ export const usePerformanceImport = () => {
           if (workbook.SheetNames.includes("Gastos")) {
             const expensesSheet = XLSX.utils.sheet_to_json<Record<string, unknown>>(workbook.Sheets["Gastos"]);
             for (let i = 0; i < expensesSheet.length; i++) {
-              const row = expensesSheet[i];
-              const categoria = String(
-                row["Categoria"] || row["Categoría"] || row["categoria"] || row["categoría"] || ""
-              ).trim();
-              const monto = Number(String(row["Monto"] || row["monto"] || 0).replace(/,/g, ""));
+              const row = normalizeRow(expensesSheet[i]);
+              const categoria = String(row["categoria"] || row["categoría"] || "").trim();
+              const monto = Number(String(row["monto"] || 0).replace(/,/g, ""));
 
               if (!categoria) { errors.push(`Gastos fila ${i + 2}: Categoría es obligatoria`); continue; }
               if (monto <= 0) { errors.push(`Gastos fila ${i + 2}: Monto debe ser mayor a 0`); continue; }
 
-              const sucursal = String(row["Sucursal"] || row["sucursal"] || "").trim() || undefined;
-              const colaborador = String(
-                row["Colaborador"] || row["colaborador"] || row["Vendedor"] || row["vendedor"] || ""
-              ).trim() || undefined;
+              const sucursal = String(row["sucursal"] || "").trim() || undefined;
+              const colaborador = String(row["colaborador"] || row["vendedor"] || "").trim() || undefined;
 
               expenses.push({
                 categoria,
-                subcategoria: String(
-                  row["Subcategoria"] || row["Subcategoría"] || row["subcategoria"] || row["subcategoría"] || ""
-                ).trim() || undefined,
+                subcategoria: String(row["subcategoria"] || row["subcategoría"] || "").trim() || undefined,
                 sucursal,
                 colaborador,
                 monto,
@@ -203,14 +202,13 @@ export const usePerformanceImport = () => {
           if (workbook.SheetNames.includes("Presupuestos")) {
             const budgetsSheet = XLSX.utils.sheet_to_json<Record<string, unknown>>(workbook.Sheets["Presupuestos"]);
             for (let i = 0; i < budgetsSheet.length; i++) {
-              const row = budgetsSheet[i];
-              const vendedor = String(row["Vendedor"] || row["vendedor"] || "").trim();
-              const metaRaw = row["Meta"] ?? row["meta"] ?? row["Meta Mensual"] ?? row["meta mensual"] ?? 0;
-              console.log(`[DEBUG Presupuestos] Row ${i + 2}:`, { keys: Object.keys(row), vendedor, metaRaw, typeofMeta: typeof metaRaw, rawRow: JSON.stringify(row) });
+              const row = normalizeRow(budgetsSheet[i]);
+              const vendedor = String(row["vendedor"] || "").trim();
+              const metaRaw = row["meta"] ?? row["meta mensual"] ?? 0;
               const meta = Number(String(metaRaw).replace(/,/g, ""));
 
               if (!vendedor) { errors.push(`Presupuestos fila ${i + 2}: Vendedor es obligatorio`); continue; }
-              if (isNaN(meta) || meta <= 0) { errors.push(`Presupuestos fila ${i + 2}: Meta debe ser mayor a 0 (raw: ${metaRaw})`); continue; }
+              if (isNaN(meta) || meta <= 0) { errors.push(`Presupuestos fila ${i + 2}: Meta debe ser mayor a 0`); continue; }
 
               budgets.push({ vendedor, meta });
             }

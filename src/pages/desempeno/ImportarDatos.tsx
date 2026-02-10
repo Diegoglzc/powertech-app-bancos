@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Switch } from "@/components/ui/switch";
+import { CollaboratorFormDialog } from "@/components/collaborators/CollaboratorFormDialog";
 import {
   Select,
   SelectContent,
@@ -104,15 +104,20 @@ const ImportarDatos = () => {
     clearData,
     generateTemplate,
     registerBranch,
-    registerCollaborator,
+    reResolveMatches,
   } = usePerformanceImport();
 
   // Inline registration form state
   const [branchForms, setBranchForms] = useState<Record<string, string>>({});
-  const [collabForms, setCollabForms] = useState<
-    Record<string, { name: string; branchId: string; isSeller: boolean }>
-  >({});
   const [isRegistering, setIsRegistering] = useState(false);
+
+  // Collaborator dialog state
+  const [collabDialogOpen, setCollabDialogOpen] = useState(false);
+  const [collabDialogDefaults, setCollabDialogDefaults] = useState<{
+    name: string;
+    branchId: string;
+    isSeller: boolean;
+  }>({ name: "", branchId: "", isSeller: false });
 
   // Initialize form state when match results change
   useEffect(() => {
@@ -122,16 +127,6 @@ const ImportarDatos = () => {
         bForms[name] = extractBranchName(name);
       });
       setBranchForms(bForms);
-
-      const cForms: Record<string, { name: string; branchId: string; isSeller: boolean }> = {};
-      matchResults.unmatchedCollaborators.forEach((name) => {
-        cForms[name] = {
-          name: extractSellerNameParts(name).join(" ") || name,
-          branchId: dbBranches[0]?.id || "",
-          isSeller: false,
-        };
-      });
-      setCollabForms(cForms);
     }
   }, [matchResults, dbBranches]);
 
@@ -156,14 +151,18 @@ const ImportarDatos = () => {
     setIsRegistering(false);
   };
 
-  const handleRegisterCollaborator = async (originalName: string) => {
-    const form = collabForms[originalName];
-    if (!form?.branchId) {
-      return;
-    }
-    setIsRegistering(true);
-    await registerCollaborator(form.name, form.branchId, form.isSeller);
-    setIsRegistering(false);
+  const openCollabDialog = (originalName: string) => {
+    const cleanName = extractSellerNameParts(originalName).join(" ") || originalName;
+    setCollabDialogDefaults({
+      name: cleanName,
+      branchId: dbBranches[0]?.id || "",
+      isSeller: false,
+    });
+    setCollabDialogOpen(true);
+  };
+
+  const handleCollabDialogSuccess = () => {
+    reResolveMatches();
   };
 
   const formatCurrency = (value: number) =>
@@ -404,60 +403,17 @@ const ImportarDatos = () => {
                     </span>
                   </div>
                   {matchResults.unmatchedCollaborators.map((name) => {
-                    const form = collabForms[name];
+                    const cleanName = extractSellerNameParts(name).join(" ") || name;
                     return (
                       <div key={name} className="flex flex-wrap items-center gap-3 bg-background rounded-lg p-3 border">
                         <span className="text-sm font-mono text-muted-foreground shrink-0">"{name}"</span>
                         <span className="text-muted-foreground">→</span>
-                        <Input
-                          value={form?.name || ""}
-                          onChange={(e) =>
-                            setCollabForms((prev) => ({
-                              ...prev,
-                              [name]: { ...prev[name], name: e.target.value },
-                            }))
-                          }
-                          placeholder="Nombre"
-                          className="w-52"
-                        />
-                        <Select
-                          value={form?.branchId || ""}
-                          onValueChange={(v) =>
-                            setCollabForms((prev) => ({
-                              ...prev,
-                              [name]: { ...prev[name], branchId: v },
-                            }))
-                          }
-                        >
-                          <SelectTrigger className="w-40">
-                            <SelectValue placeholder="Sucursal" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {dbBranches.map((b) => (
-                              <SelectItem key={b.id} value={b.id}>
-                                {b.name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <div className="flex items-center gap-1.5">
-                          <Switch
-                            checked={form?.isSeller || false}
-                            onCheckedChange={(v) =>
-                              setCollabForms((prev) => ({
-                                ...prev,
-                                [name]: { ...prev[name], isSeller: v },
-                              }))
-                            }
-                          />
-                          <Label className="text-xs">Vendedor</Label>
-                        </div>
+                        <span className="text-sm font-medium">{cleanName}</span>
                         <Button
                           size="sm"
-                          onClick={() => handleRegisterCollaborator(name)}
-                          disabled={isRegistering || !form?.name?.trim() || !form?.branchId}
+                          onClick={() => openCollabDialog(name)}
                         >
-                          {isRegistering ? <Loader2 className="h-3 w-3 animate-spin" /> : <UserPlus className="h-3 w-3 mr-1" />}
+                          <UserPlus className="h-3 w-3 mr-1" />
                           Registrar
                         </Button>
                       </div>
@@ -631,6 +587,16 @@ const ImportarDatos = () => {
           </Card>
         )}
       </div>
+
+      {/* Collaborator Registration Dialog */}
+      <CollaboratorFormDialog
+        open={collabDialogOpen}
+        onOpenChange={setCollabDialogOpen}
+        defaultName={collabDialogDefaults.name}
+        defaultBranchId={collabDialogDefaults.branchId}
+        defaultIsSeller={collabDialogDefaults.isSeller}
+        onSuccess={handleCollabDialogSuccess}
+      />
     </DesempenoLayout>
   );
 };

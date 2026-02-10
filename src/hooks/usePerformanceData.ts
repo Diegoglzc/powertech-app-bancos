@@ -74,14 +74,30 @@ export function usePerformanceData() {
     fetchBranches();
   }, []);
 
+  // Cache collaborator-to-branch mapping
+  const [collabBranchMap, setCollabBranchMap] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    const fetchCollabBranches = async () => {
+      const { data } = await supabase
+        .from("collaborators")
+        .select("id, branch_id")
+        .eq("is_active", true);
+      const map: Record<string, string> = {};
+      (data || []).forEach((c) => { map[c.id] = c.branch_id; });
+      setCollabBranchMap(map);
+    };
+    fetchCollabBranches();
+  }, []);
+
   const buildSummary = useCallback(
     async (periodIds: string[], year: number, month: number, branchId: string, branchName: string): Promise<PeriodSummary> => {
+      // Fetch ALL data for the periods (no branch filter on sales/budgets since their branch_id may be the period's branch)
       const [salesRes, expensesRes, budgetsRes] = await Promise.all([
         supabase
           .from("performance_sales")
           .select("seller_id, amount, cost, sale_type")
-          .in("period_id", periodIds)
-          .eq("branch_id", branchId),
+          .in("period_id", periodIds),
         supabase
           .from("performance_expenses")
           .select("seller_id, category, subcategory, amount")
@@ -90,13 +106,27 @@ export function usePerformanceData() {
         supabase
           .from("sales_budgets")
           .select("seller_id, budget_amount")
-          .in("period_id", periodIds)
-          .eq("branch_id", branchId),
+          .in("period_id", periodIds),
       ]);
 
-      const sales = salesRes.data || [];
+      const allSales = salesRes.data || [];
       const expenses = expensesRes.data || [];
-      const budgets = budgetsRes.data || [];
+      const allBudgets = budgetsRes.data || [];
+
+      // Filter sales and budgets by seller's actual branch (from collaborators)
+      const sales = branchId === "all"
+        ? allSales
+        : allSales.filter((s) => {
+            if (!s.seller_id) return true; // unassigned stays in all branches
+            return collabBranchMap[s.seller_id] === branchId;
+          });
+
+      const budgets = branchId === "all"
+        ? allBudgets
+        : allBudgets.filter((b) => {
+            if (!b.seller_id) return true;
+            return collabBranchMap[b.seller_id] === branchId;
+          });
 
       // Fetch seller names
       const sellerIds = new Set<string>();
@@ -211,11 +241,11 @@ export function usePerformanceData() {
         generalExpenses,
       };
     },
-    []
+    [collabBranchMap]
   );
 
   const loadData = useCallback(async () => {
-    if (branches.length === 0) return;
+    if (branches.length === 0 || Object.keys(collabBranchMap).length === 0) return;
     setIsLoading(true);
     try {
       // Fetch all periods for this year/month
@@ -233,24 +263,33 @@ export function usePerformanceData() {
 
       const periodIds = periods.map((p) => p.id);
 
-      // Discover all branches that have data (sales, expenses, or budgets) for these periods
-      const [salesBranches, expensesBranches, budgetBranches] = await Promise.all([
-        supabase.from("performance_sales").select("branch_id").in("period_id", periodIds),
+      // Discover branches: from expenses (already correct branch_id) + from sellers in sales/budgets
+      const [salesSellers, expensesBranches, budgetSellers] = await Promise.all([
+        supabase.from("performance_sales").select("seller_id").in("period_id", periodIds),
         supabase.from("performance_expenses").select("branch_id").in("period_id", periodIds),
-        supabase.from("sales_budgets").select("branch_id").in("period_id", periodIds),
+        supabase.from("sales_budgets").select("seller_id").in("period_id", periodIds),
       ]);
 
       const branchIdSet = new Set<string>();
-      (salesBranches.data || []).forEach((r) => branchIdSet.add(r.branch_id));
+      // Add branches from expense records (already have correct branch_id)
       (expensesBranches.data || []).forEach((r) => branchIdSet.add(r.branch_id));
-      (budgetBranches.data || []).forEach((r) => branchIdSet.add(r.branch_id));
+      // Add branches from sellers (via collaborator mapping)
+      (salesSellers.data || []).forEach((r) => {
+        if (r.seller_id && collabBranchMap[r.seller_id]) {
+          branchIdSet.add(collabBranchMap[r.seller_id]);
+        }
+      });
+      (budgetSellers.data || []).forEach((r) => {
+        if (r.seller_id && collabBranchMap[r.seller_id]) {
+          branchIdSet.add(collabBranchMap[r.seller_id]);
+        }
+      });
 
       const summaries: PeriodSummary[] = [];
       for (const branchId of branchIdSet) {
         const branch = branches.find((b) => b.id === branchId);
         if (!branch) continue;
         const s = await buildSummary(periodIds, selectedYear, selectedMonth, branchId, branch.name);
-        // Only include branches that actually have some data
         if (s.totalSales > 0 || s.totalExpenses > 0 || s.totalBudget > 0) {
           summaries.push(s);
         }
@@ -272,7 +311,7 @@ export function usePerformanceData() {
     } finally {
       setIsLoading(false);
     }
-  }, [branches, selectedYear, selectedMonth, selectedBranchId, buildSummary]);
+  }, [branches, selectedYear, selectedMonth, selectedBranchId, buildSummary, collabBranchMap]);
 
   useEffect(() => {
     loadData();

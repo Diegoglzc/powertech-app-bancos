@@ -62,6 +62,8 @@ const Dashboard = () => {
     selectedYear, setSelectedYear,
     selectedMonth, setSelectedMonth,
     selectedBranchId, setSelectedBranchId,
+    selectedSellerId, setSelectedSellerId,
+    availableSellers,
     branches, years, isLoading, summary, MONTHS,
   } = usePerformanceData();
 
@@ -115,6 +117,8 @@ const Dashboard = () => {
           selectedYear={selectedYear} setSelectedYear={setSelectedYear}
           selectedMonth={selectedMonth} setSelectedMonth={setSelectedMonth}
           selectedBranchId={selectedBranchId} setSelectedBranchId={setSelectedBranchId}
+          selectedSellerId={selectedSellerId} setSelectedSellerId={setSelectedSellerId}
+          availableSellers={availableSellers}
           branches={branches} years={years} MONTHS={MONTHS}
         />
 

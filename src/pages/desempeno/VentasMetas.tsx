@@ -255,6 +255,8 @@ const VentasMetas = () => {
               selectedYear={perfData.selectedYear} setSelectedYear={perfData.setSelectedYear}
               selectedMonth={perfData.selectedMonth} setSelectedMonth={perfData.setSelectedMonth}
               selectedBranchId={perfData.selectedBranchId} setSelectedBranchId={perfData.setSelectedBranchId}
+              selectedSellerId={perfData.selectedSellerId} setSelectedSellerId={perfData.setSelectedSellerId}
+              availableSellers={perfData.availableSellers}
               branches={perfData.branches} years={perfData.years} MONTHS={perfData.MONTHS}
             />
 

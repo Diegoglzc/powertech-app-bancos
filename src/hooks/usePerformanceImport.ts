@@ -87,6 +87,7 @@ export const usePerformanceImport = () => {
   const [parsedData, setParsedData] = useState<ParsedData | null>(null);
   const [matchResults, setMatchResults] = useState<MatchResults | null>(null);
   const [serviceCostPercentage, setServiceCostPercentage] = useState(DEFAULT_SERVICE_COST_PERCENTAGE);
+  const [appendMode, setAppendMode] = useState(false);
   const [dbBranches, setDbBranches] = useState<Array<{ id: string; name: string }>>([]);
 
   // ==========================================
@@ -434,12 +435,14 @@ export const usePerformanceImport = () => {
       let periodId: string;
 
       if (existingPeriod) {
-        await supabase.from("performance_sales").delete().eq("period_id", existingPeriod.id);
-        await supabase.from("performance_expenses").delete().eq("period_id", existingPeriod.id);
-        await supabase.from("performance_costs").delete().eq("period_id", existingPeriod.id);
-        // Only delete budgets if the new import has budget data
-        if (matchResults.budgets.length > 0) {
-          await supabase.from("sales_budgets").delete().eq("period_id", existingPeriod.id);
+        if (!appendMode) {
+          await supabase.from("performance_sales").delete().eq("period_id", existingPeriod.id);
+          await supabase.from("performance_expenses").delete().eq("period_id", existingPeriod.id);
+          await supabase.from("performance_costs").delete().eq("period_id", existingPeriod.id);
+          // Only delete budgets if the new import has budget data
+          if (matchResults.budgets.length > 0) {
+            await supabase.from("sales_budgets").delete().eq("period_id", existingPeriod.id);
+          }
         }
         periodId = existingPeriod.id;
       } else {
@@ -506,7 +509,8 @@ export const usePerformanceImport = () => {
         if (error) throw error;
       }
 
-      let message = `Importados: ${salesInserts.length} ventas, ${expensesInserts.length} gastos, ${budgetInserts.length} presupuestos`;
+      const modeLabel = appendMode ? "Complementados" : "Importados";
+      let message = `${modeLabel}: ${salesInserts.length} ventas, ${expensesInserts.length} gastos, ${budgetInserts.length} presupuestos`;
       if (skippedExpenses.length > 0) {
         message += `. ${skippedExpenses.length} gastos omitidos (sucursal no resuelta)`;
       }
@@ -571,6 +575,8 @@ export const usePerformanceImport = () => {
     matchResults,
     serviceCostPercentage,
     setServiceCostPercentage,
+    appendMode,
+    setAppendMode,
     dbBranches,
     handleFileUpload,
     importData,

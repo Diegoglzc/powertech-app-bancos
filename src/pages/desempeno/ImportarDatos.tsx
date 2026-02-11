@@ -1,6 +1,7 @@
 import { useRef, useState, useEffect } from "react";
 import { DesempenoLayout } from "@/components/layout/DesempenoLayout";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -98,6 +99,8 @@ const ImportarDatos = () => {
     matchResults,
     serviceCostPercentage,
     setServiceCostPercentage,
+    appendMode,
+    setAppendMode,
     dbBranches,
     handleFileUpload,
     importData,
@@ -196,7 +199,7 @@ const ImportarDatos = () => {
             <CardTitle className="text-base">Configuración de Importación</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="flex items-center gap-4">
+            <div className="flex flex-col gap-4">
               <div className="flex-1 max-w-xs">
                 <Label htmlFor="serviceCost">Costo fijo para Servicios/Proyectos (%)</Label>
                 <div className="flex items-center gap-2 mt-1">
@@ -211,6 +214,19 @@ const ImportarDatos = () => {
                   />
                   <span className="text-sm text-muted-foreground">Se aplica cuando el costo viene vacío</span>
                 </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <Switch
+                  id="appendMode"
+                  checked={appendMode}
+                  onCheckedChange={setAppendMode}
+                />
+                <Label htmlFor="appendMode" className="cursor-pointer">
+                  <span className="font-medium">Modo complemento</span>
+                  <span className="block text-xs text-muted-foreground">
+                    Agrega datos sin borrar los existentes del periodo
+                  </span>
+                </Label>
               </div>
             </div>
           </CardContent>

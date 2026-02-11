@@ -14,10 +14,14 @@ interface PeriodSelectorProps {
   setSelectedMonth: (m: number) => void;
   selectedBranchId: string;
   setSelectedBranchId: (id: string) => void;
+  selectedSellerId?: string;
+  setSelectedSellerId?: (id: string) => void;
+  availableSellers?: Array<{ id: string; name: string }>;
   branches: Array<{ id: string; name: string }>;
   years: number[];
   MONTHS: string[];
   showAllBranches?: boolean;
+  showSellerFilter?: boolean;
 }
 
 export const PeriodSelector = ({
@@ -27,10 +31,14 @@ export const PeriodSelector = ({
   setSelectedMonth,
   selectedBranchId,
   setSelectedBranchId,
+  selectedSellerId,
+  setSelectedSellerId,
+  availableSellers = [],
   branches,
   years,
   MONTHS,
   showAllBranches = true,
+  showSellerFilter = true,
 }: PeriodSelectorProps) => {
   return (
     <div className="flex flex-wrap gap-4">
@@ -50,6 +58,24 @@ export const PeriodSelector = ({
           </SelectContent>
         </Select>
       </div>
+      {showSellerFilter && setSelectedSellerId && availableSellers.length > 0 && (
+        <div>
+          <Label className="text-xs text-muted-foreground">Vendedor</Label>
+          <Select value={selectedSellerId || "all"} onValueChange={setSelectedSellerId}>
+            <SelectTrigger className="w-52 mt-1">
+              <SelectValue placeholder="Todos" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos los vendedores</SelectItem>
+              {availableSellers.map((s) => (
+                <SelectItem key={s.id} value={s.id}>
+                  {s.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
       <div>
         <Label className="text-xs text-muted-foreground">Año</Label>
         <Select value={String(selectedYear)} onValueChange={(v) => setSelectedYear(Number(v))}>

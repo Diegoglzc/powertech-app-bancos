@@ -55,9 +55,11 @@ export function usePerformanceData() {
   const [selectedYear, setSelectedYear] = useState(currentDate.getFullYear());
   const [selectedMonth, setSelectedMonth] = useState(currentDate.getMonth() + 1);
   const [selectedBranchId, setSelectedBranchId] = useState<string>("all");
+  const [selectedSellerId, setSelectedSellerId] = useState<string>("all");
   const [branches, setBranches] = useState<Array<{ id: string; name: string }>>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [summary, setSummary] = useState<PeriodSummary | null>(null);
+  const [filteredSummary, setFilteredSummary] = useState<PeriodSummary | null>(null);
   const [allBranchSummaries, setAllBranchSummaries] = useState<PeriodSummary[]>([]);
 
   const years = Array.from({ length: 5 }, (_, i) => currentDate.getFullYear() - 2 + i);
@@ -317,6 +319,54 @@ export function usePerformanceData() {
     loadData();
   }, [loadData]);
 
+  // When seller filter changes, compute filtered summary
+  useEffect(() => {
+    if (!summary || selectedSellerId === "all") {
+      setFilteredSummary(summary);
+      return;
+    }
+    const seller = summary.sellers.find((s) => s.sellerId === selectedSellerId);
+    if (!seller) {
+      setFilteredSummary(null);
+      return;
+    }
+    const sellerExpenseAmount = summary.sellerExpenses[selectedSellerId] || 0;
+    const sellerExpenses = summary.expensesByCategory.filter(
+      (e) => e.sellerId === selectedSellerId
+    );
+    const netProfit = seller.grossProfit - sellerExpenseAmount;
+
+    setFilteredSummary({
+      ...summary,
+      totalSales: seller.totalSales,
+      totalCost: seller.totalCost,
+      grossProfit: seller.grossProfit,
+      grossMargin: seller.margin,
+      totalExpenses: sellerExpenseAmount,
+      netProfit,
+      netMargin: seller.totalSales > 0 ? (netProfit / seller.totalSales) * 100 : 0,
+      totalBudget: seller.budget,
+      budgetPct: seller.budgetPct,
+      sellers: [seller],
+      expensesByCategory: sellerExpenses,
+      sellerExpenses: sellerExpenseAmount > 0 ? { [selectedSellerId]: sellerExpenseAmount } : {},
+      generalExpenses: 0,
+      branchName: summary.branchName + ` — ${seller.sellerName}`,
+    });
+  }, [summary, selectedSellerId]);
+
+  // Reset seller filter when branch changes
+  useEffect(() => {
+    setSelectedSellerId("all");
+  }, [selectedBranchId]);
+
+  // Available sellers for the dropdown (from unfiltered summary)
+  const availableSellers = summary
+    ? summary.sellers
+        .filter((s) => s.sellerId !== null)
+        .map((s) => ({ id: s.sellerId!, name: s.sellerName }))
+    : [];
+
   return {
     selectedYear,
     setSelectedYear,
@@ -324,11 +374,16 @@ export function usePerformanceData() {
     setSelectedMonth,
     selectedBranchId,
     setSelectedBranchId,
+    selectedSellerId,
+    setSelectedSellerId,
     branches,
+    availableSellers,
     years,
     isLoading,
-    summary,
+    summary: filteredSummary,
+    unfilteredSummary: summary,
     allBranchSummaries,
+    refetch: loadData,
     MONTHS,
   };
 }

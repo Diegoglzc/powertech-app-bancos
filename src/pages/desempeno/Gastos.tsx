@@ -1,15 +1,19 @@
+import { useState } from "react";
 import { DesempenoLayout } from "@/components/layout/DesempenoLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Receipt,
   AlertTriangle,
   Loader2,
   Users,
   Building2,
+  Plus,
 } from "lucide-react";
 import { usePerformanceData } from "@/hooks/usePerformanceData";
 import { PeriodSelector } from "@/components/desempeno/PeriodSelector";
+import { ManualExpenseDialog } from "@/components/desempeno/ManualExpenseDialog";
 import {
   Table,
   TableBody,
@@ -43,11 +47,14 @@ const formatCompact = (value: number) => {
 };
 
 const Gastos = () => {
+  const [expenseDialogOpen, setExpenseDialogOpen] = useState(false);
   const {
     selectedYear, setSelectedYear,
     selectedMonth, setSelectedMonth,
     selectedBranchId, setSelectedBranchId,
-    branches, years, isLoading, summary, MONTHS,
+    selectedSellerId, setSelectedSellerId,
+    availableSellers,
+    branches, years, isLoading, summary, refetch, MONTHS,
   } = usePerformanceData();
 
   // Group expenses
@@ -90,11 +97,27 @@ const Gastos = () => {
       subtitle={summary ? `${summary.monthName} ${summary.year} — ${summary.branchName}` : "Desglose de gastos por categoría y vendedor"}
     >
       <div className="space-y-6">
-        <PeriodSelector
-          selectedYear={selectedYear} setSelectedYear={setSelectedYear}
-          selectedMonth={selectedMonth} setSelectedMonth={setSelectedMonth}
-          selectedBranchId={selectedBranchId} setSelectedBranchId={setSelectedBranchId}
-          branches={branches} years={years} MONTHS={MONTHS}
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <PeriodSelector
+            selectedYear={selectedYear} setSelectedYear={setSelectedYear}
+            selectedMonth={selectedMonth} setSelectedMonth={setSelectedMonth}
+            selectedBranchId={selectedBranchId} setSelectedBranchId={setSelectedBranchId}
+            selectedSellerId={selectedSellerId} setSelectedSellerId={setSelectedSellerId}
+            availableSellers={availableSellers}
+            branches={branches} years={years} MONTHS={MONTHS}
+          />
+          <Button onClick={() => setExpenseDialogOpen(true)}>
+            <Plus className="h-4 w-4 mr-2" />
+            Agregar Gasto
+          </Button>
+        </div>
+
+        <ManualExpenseDialog
+          open={expenseDialogOpen}
+          onOpenChange={setExpenseDialogOpen}
+          year={selectedYear}
+          month={selectedMonth}
+          onSuccess={() => refetch()}
         />
 
         {isLoading ? (

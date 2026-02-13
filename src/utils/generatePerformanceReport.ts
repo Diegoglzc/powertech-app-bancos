@@ -173,6 +173,7 @@ function drawPage1(doc: jsPDF, s: PeriodSummary, opts: ReportOptions) {
     theme: "grid",
     tableLineColor: [200, 200, 200],
     tableLineWidth: 0.2,
+    rowPageBreak: "avoid",
   });
 
   drawFooter(doc, 1, 3, secondary);
@@ -231,6 +232,7 @@ function drawPage2(doc: jsPDF, s: PeriodSummary, opts: ReportOptions) {
     theme: "grid",
     tableLineColor: [200, 200, 200],
     tableLineWidth: 0.2,
+    rowPageBreak: "avoid",
   });
 
   // Sales by type breakdown (visual bar)
@@ -351,16 +353,27 @@ function drawPage3(doc: jsPDF, s: PeriodSummary, opts: ReportOptions) {
     theme: "grid",
     tableLineColor: [200, 200, 200],
     tableLineWidth: 0.2,
+    rowPageBreak: "avoid",
   });
 
   // Seller expense breakdown
   const sellerExpEntries = Object.entries(s.sellerExpenses);
   if (sellerExpEntries.length > 0) {
     const afterY = (doc as any).lastAutoTable.finalY + 10;
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const estimatedTableHeight = (sellerExpEntries.length + 1) * 8 + 20; // rough estimate
+
+    // Check if the table + title fits; if not, jump to a new page section
+    let tableStartY = afterY;
+    if (afterY + estimatedTableHeight > pageHeight - 15) {
+      // Not enough space — let autoTable handle the page break by starting near the bottom
+      // autoTable will automatically add a new page
+    }
+
     doc.setFontSize(9);
     doc.setFont("helvetica", "bold");
     doc.setTextColor(...secondary);
-    doc.text("Gastos por Vendedor", margin, afterY);
+    doc.text("Gastos por Vendedor", margin, tableStartY);
 
     const sellerRows = sellerExpEntries
       .map(([sellerId, amount]) => {
@@ -375,7 +388,7 @@ function drawPage3(doc: jsPDF, s: PeriodSummary, opts: ReportOptions) {
       .sort((a, b) => b.amount - a.amount);
 
     autoTable(doc, {
-      startY: afterY + 4,
+      startY: tableStartY + 4,
       margin: { left: margin, right: margin },
       head: [["Vendedor", "Gastos", "Ventas", "% Gasto/Venta"]],
       body: sellerRows.map((r) => [
@@ -389,6 +402,7 @@ function drawPage3(doc: jsPDF, s: PeriodSummary, opts: ReportOptions) {
       theme: "grid",
       tableLineColor: [200, 200, 200],
       tableLineWidth: 0.2,
+      rowPageBreak: "avoid",
     });
   }
 

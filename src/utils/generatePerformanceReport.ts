@@ -175,22 +175,6 @@ function drawPage1(doc: jsPDF, s: PeriodSummary, opts: ReportOptions) {
     tableLineWidth: 0.2,
   });
 
-  // Budget comparison if available
-  if (s.totalBudget > 0) {
-    const tableEndY = (doc as any).lastAutoTable.finalY + 8;
-    doc.setFontSize(9);
-    doc.setFont("helvetica", "bold");
-    doc.setTextColor(...secondary);
-    doc.text("Cumplimiento de Meta", margin, tableEndY);
-    const pctColor = s.budgetPct >= 100 ? GREEN_TEXT : s.budgetPct >= 80 ? [200, 150, 0] as [number, number, number] : RED_TEXT;
-
-    drawKPICards(doc, tableEndY + 3, [
-      { label: "Meta", value: formatCurrency(s.totalBudget) },
-      { label: "Venta Real", value: formatCurrency(s.totalSales) },
-      { label: "Cumplimiento", value: `${s.budgetPct.toFixed(0)}%`, color: pctColor },
-    ], primary, secondary);
-  }
-
   drawFooter(doc, 1, 3, secondary);
 }
 

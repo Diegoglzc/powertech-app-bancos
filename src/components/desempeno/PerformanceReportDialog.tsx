@@ -26,6 +26,7 @@ interface PerformanceReportDialogProps {
   onOpenChange: (open: boolean) => void;
   summary: PeriodSummary | null;
   unfilteredSummary: PeriodSummary | null;
+  allBranchSummaries: PeriodSummary[];
   branches: Array<{ id: string; name: string }>;
   availableSellers: Array<{ id: string; name: string }>;
 }
@@ -35,6 +36,7 @@ export const PerformanceReportDialog = ({
   onOpenChange,
   summary,
   unfilteredSummary,
+  allBranchSummaries,
   branches,
   availableSellers,
 }: PerformanceReportDialogProps) => {
@@ -51,20 +53,16 @@ export const PerformanceReportDialog = ({
         toast.error("Selecciona una sucursal");
         return;
       }
-      // If "all", use the merged summary; otherwise we need the branch-specific one
       if (selectedBranch === "all") {
         targetSummary = unfilteredSummary;
       } else {
-        // Build a seller-filtered summary from the unfilteredSummary
-        // Actually we should use the summary that corresponds to the branch
-        // For simplicity, pass the current summary if it matches
-        if (unfilteredSummary && unfilteredSummary.branchId === selectedBranch) {
-          targetSummary = unfilteredSummary;
-        } else if (summary && summary.branchId === selectedBranch) {
-          targetSummary = summary;
+        // Find the branch-specific summary from allBranchSummaries
+        const branchSummary = allBranchSummaries.find((s) => s.branchId === selectedBranch);
+        if (branchSummary) {
+          targetSummary = branchSummary;
         } else {
-          // Use unfiltered and hope it matches
-          targetSummary = unfilteredSummary;
+          toast.error("No hay datos disponibles para esta sucursal");
+          return;
         }
       }
     } else {
@@ -72,18 +70,19 @@ export const PerformanceReportDialog = ({
         toast.error("Selecciona un vendedor");
         return;
       }
-      // Build seller-specific summary from the unfiltered one
-      if (!unfilteredSummary) {
+      // Build seller-specific summary from the merged unfiltered data or branch summaries
+      const mergedSummary = unfilteredSummary;
+      if (!mergedSummary) {
         toast.error("No hay datos disponibles");
         return;
       }
-      const seller = unfilteredSummary.sellers.find((s) => s.sellerId === selectedSeller);
+      const seller = mergedSummary.sellers.find((s) => s.sellerId === selectedSeller);
       if (!seller) {
         toast.error("Vendedor no encontrado en los datos del periodo");
         return;
       }
-      const sellerExpenseAmount = unfilteredSummary.sellerExpenses[selectedSeller] || 0;
-      const sellerExpenses = unfilteredSummary.expensesByCategory.filter(
+      const sellerExpenseAmount = mergedSummary.sellerExpenses[selectedSeller] || 0;
+      const sellerExpenses = mergedSummary.expensesByCategory.filter(
         (e) => e.sellerId === selectedSeller
       );
       const netProfit = seller.grossProfit - sellerExpenseAmount;

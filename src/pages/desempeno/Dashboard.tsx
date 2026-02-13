@@ -69,7 +69,7 @@ const Dashboard = () => {
     selectedBranchId, setSelectedBranchId,
     selectedSellerId, setSelectedSellerId,
     availableSellers,
-    branches, years, isLoading, summary, unfilteredSummary, MONTHS,
+    branches, years, isLoading, summary, unfilteredSummary, allBranchSummaries, MONTHS,
   } = usePerformanceData();
 
   const sellerChartData = summary
@@ -127,6 +127,7 @@ const Dashboard = () => {
         onOpenChange={setReportOpen}
         summary={summary}
         unfilteredSummary={unfilteredSummary}
+        allBranchSummaries={allBranchSummaries}
         branches={branches}
         availableSellers={availableSellers}
       />

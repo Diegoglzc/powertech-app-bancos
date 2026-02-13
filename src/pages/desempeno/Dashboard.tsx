@@ -1,6 +1,9 @@
+import { useState } from "react";
 import { DesempenoLayout } from "@/components/layout/DesempenoLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { PerformanceReportDialog } from "@/components/desempeno/PerformanceReportDialog";
 import {
   DollarSign,
   TrendingUp,
@@ -8,6 +11,7 @@ import {
   BarChart3,
   AlertTriangle,
   Loader2,
+  FileText,
 } from "lucide-react";
 import { usePerformanceData } from "@/hooks/usePerformanceData";
 import { PeriodSelector } from "@/components/desempeno/PeriodSelector";
@@ -58,13 +62,14 @@ const formatCompact = (value: number) => {
 };
 
 const Dashboard = () => {
+  const [reportOpen, setReportOpen] = useState(false);
   const {
     selectedYear, setSelectedYear,
     selectedMonth, setSelectedMonth,
     selectedBranchId, setSelectedBranchId,
     selectedSellerId, setSelectedSellerId,
     availableSellers,
-    branches, years, isLoading, summary, MONTHS,
+    branches, years, isLoading, summary, unfilteredSummary, MONTHS,
   } = usePerformanceData();
 
   const sellerChartData = summary
@@ -110,7 +115,21 @@ const Dashboard = () => {
     <DesempenoLayout
       title="Dashboard de Desempeño"
       subtitle={summary ? `${summary.monthName} ${summary.year} — ${summary.branchName}` : "Resumen de utilidad"}
+      actions={
+        <Button variant="outline" onClick={() => setReportOpen(true)} disabled={!unfilteredSummary}>
+          <FileText className="h-4 w-4 mr-2" />
+          Generar Reporte
+        </Button>
+      }
     >
+      <PerformanceReportDialog
+        open={reportOpen}
+        onOpenChange={setReportOpen}
+        summary={summary}
+        unfilteredSummary={unfilteredSummary}
+        branches={branches}
+        availableSellers={availableSellers}
+      />
       <div className="space-y-6">
         {/* Period Selector */}
         <PeriodSelector

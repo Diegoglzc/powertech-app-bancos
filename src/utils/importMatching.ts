@@ -139,8 +139,8 @@ export function extractSellerNameParts(erpSellerName: string): string[] {
     .replace(/\s*-\s*PT\s*$/i, '')
     .trim();
   
-  // Split into individual name parts
-  return withoutSuffix.split(/\s+/).filter(part => part.length > 1);
+  // Split into individual name parts (keep single chars as potential initials)
+  return withoutSuffix.split(/\s+/).filter(part => part.length >= 1);
 }
 
 /**
@@ -184,10 +184,10 @@ export function findMatchingSeller(
         matchedParts++;
         matchScore += 2; // Full match worth 2 points
       } 
-      // Check if ERP part is an abbreviation (e.g., "H." matches "HUGO", "C." matches "CARDENAS")
-      else if (erpPart.endsWith('.') && erpPart.length <= 3) {
-        const initial = erpPart.replace('.', '');
-        if (sellerNameParts.some(sellerPart => sellerPart.startsWith(initial) && sellerPart.length > 1)) {
+      // Check if ERP part is an abbreviation/initial (e.g., "H." or "H" matches "HUGO", "C." or "C" matches "CARDENAS")
+      else if (erpPart.length <= 3) {
+        const initial = erpPart.replace(/\./g, '');
+        if (initial.length >= 1 && sellerNameParts.some(sellerPart => sellerPart.startsWith(initial) && sellerPart.length > initial.length)) {
           matchedParts++;
           matchScore += 1; // Abbreviation match worth 1 point
         }

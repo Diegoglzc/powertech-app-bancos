@@ -168,28 +168,40 @@ export function findMatchingSeller(
     }
   }
   
-  // 2. Multi-part fuzzy matching
-  let bestMatch: { id: string; name: string; matchedParts: number } | null = null;
+  // 2. Multi-part fuzzy matching with abbreviation support
+  let bestMatch: { id: string; name: string; matchedParts: number; matchScore: number } | null = null;
   
   for (const seller of sellers) {
     const sellerNameParts = normalizeText(seller.name).split(/\s+/);
     
     // Count how many ERP parts are found in the seller's full name
     let matchedParts = 0;
+    let matchScore = 0; // Higher score = better quality match
+    
     for (const erpPart of erpParts) {
+      // Check for exact match first
       if (sellerNameParts.some(sellerPart => sellerPart === erpPart)) {
         matchedParts++;
+        matchScore += 2; // Full match worth 2 points
+      } 
+      // Check if ERP part is an abbreviation (e.g., "H." matches "HUGO", "C." matches "CARDENAS")
+      else if (erpPart.endsWith('.') && erpPart.length <= 3) {
+        const initial = erpPart.replace('.', '');
+        if (sellerNameParts.some(sellerPart => sellerPart.startsWith(initial) && sellerPart.length > 1)) {
+          matchedParts++;
+          matchScore += 1; // Abbreviation match worth 1 point
+        }
       }
     }
     
     // Require at least 2 parts to match to avoid false positives
-    // (e.g., just matching "OROZCO" could match multiple people)
     const minRequiredParts = Math.min(2, erpParts.length);
     
     if (matchedParts >= minRequiredParts) {
-      // Prefer matches with more parts matched
-      if (!bestMatch || matchedParts > bestMatch.matchedParts) {
-        bestMatch = { id: seller.id, name: seller.name, matchedParts };
+      // Prefer matches with more parts matched, then by match quality score
+      if (!bestMatch || matchedParts > bestMatch.matchedParts || 
+          (matchedParts === bestMatch.matchedParts && matchScore > bestMatch.matchScore)) {
+        bestMatch = { id: seller.id, name: seller.name, matchedParts, matchScore };
       }
     }
   }

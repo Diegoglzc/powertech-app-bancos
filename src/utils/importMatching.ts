@@ -159,11 +159,19 @@ export function findMatchingSeller(
   const erpParts = extractSellerNameParts(erpSellerName);
   
   if (erpParts.length === 0) return null;
+
+  // Debug: log for Victor cases
+  const isVictorCase = erpSellerName.toUpperCase().includes('VICTOR') && erpSellerName.toUpperCase().includes('GONZALEZ');
+  if (isVictorCase) {
+    console.log('[MATCH DEBUG] ERP input:', erpSellerName);
+    console.log('[MATCH DEBUG] Extracted parts:', erpParts);
+  }
   
   // 1. Try exact match first
   const normalizedErp = normalizeText(erpSellerName.replace(/\s*-\s*POWER\s*TECH\s*$/i, ''));
   for (const seller of sellers) {
     if (normalizeText(seller.name) === normalizedErp) {
+      if (isVictorCase) console.log('[MATCH DEBUG] EXACT match:', seller.name);
       return { id: seller.id, name: seller.name, matchType: 'exact', matchedParts: erpParts.length };
     }
   }
@@ -174,36 +182,39 @@ export function findMatchingSeller(
   for (const seller of sellers) {
     const sellerNameParts = normalizeText(seller.name).split(/\s+/);
     
-    // Count how many ERP parts are found in the seller's full name
     let matchedParts = 0;
-    let matchScore = 0; // Higher score = better quality match
+    let matchScore = 0;
     
     for (const erpPart of erpParts) {
-      // Check for exact match first
       if (sellerNameParts.some(sellerPart => sellerPart === erpPart)) {
         matchedParts++;
-        matchScore += 2; // Full match worth 2 points
+        matchScore += 2;
       } 
-      // Check if ERP part is an abbreviation/initial (e.g., "H." or "H" matches "HUGO", "C." or "C" matches "CARDENAS")
       else if (erpPart.length <= 3) {
         const initial = erpPart.replace(/\./g, '');
         if (initial.length >= 1 && sellerNameParts.some(sellerPart => sellerPart.startsWith(initial) && sellerPart.length > initial.length)) {
           matchedParts++;
-          matchScore += 1; // Abbreviation match worth 1 point
+          matchScore += 1;
         }
       }
     }
+
+    if (isVictorCase) {
+      console.log(`[MATCH DEBUG] vs "${seller.name}" → parts=${matchedParts}, score=${matchScore}, sellerParts=${JSON.stringify(sellerNameParts)}`);
+    }
     
-    // Require at least 2 parts to match to avoid false positives
     const minRequiredParts = Math.min(2, erpParts.length);
     
     if (matchedParts >= minRequiredParts) {
-      // Prefer matches with more parts matched, then by match quality score
       if (!bestMatch || matchedParts > bestMatch.matchedParts || 
           (matchedParts === bestMatch.matchedParts && matchScore > bestMatch.matchScore)) {
         bestMatch = { id: seller.id, name: seller.name, matchedParts, matchScore };
       }
     }
+  }
+
+  if (isVictorCase) {
+    console.log('[MATCH DEBUG] WINNER:', bestMatch?.name, 'parts:', bestMatch?.matchedParts, 'score:', bestMatch?.matchScore);
   }
   
   if (bestMatch) {

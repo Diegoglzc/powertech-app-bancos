@@ -1,6 +1,7 @@
 import { ReactNode } from "react";
 import { DesempenoSidebar } from "./DesempenoSidebar";
 import { useAuth } from "@/contexts/AuthContext";
+import { BackToAppSelectorButton } from "./BackToAppSelectorButton";
 
 interface DesempenoLayoutProps {
   children: ReactNode;
@@ -22,6 +23,7 @@ export const DesempenoLayout = ({ children, title, subtitle, actions }: Desempen
             {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
           </div>
           <div className="flex items-center gap-2">
+            <BackToAppSelectorButton />
             {actions}
           </div>
         </header>

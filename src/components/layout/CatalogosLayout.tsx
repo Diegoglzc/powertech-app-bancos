@@ -14,6 +14,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useCompanySettings } from "@/hooks/useCompanySettings";
 import { useCatalogIncompleteRecords } from "@/hooks/useCatalogIncompleteRecords";
 import { toast } from "sonner";
+import { BackToAppSelectorButton } from "./BackToAppSelectorButton";
 
 interface CatalogosLayoutProps {
   children: ReactNode;
@@ -143,11 +144,14 @@ export const CatalogosLayout = ({ children, title, subtitle }: CatalogosLayoutPr
       {/* Main content */}
       <div className="lg:pl-72">
         <main className="py-6 px-4 sm:px-6 lg:px-8">
-          <div className="mb-6">
-            <h1 className="text-2xl font-bold text-foreground">{title}</h1>
-            {subtitle && (
-              <p className="text-sm text-muted-foreground">{subtitle}</p>
-            )}
+          <div className="mb-6 flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <h1 className="text-2xl font-bold text-foreground">{title}</h1>
+              {subtitle && (
+                <p className="text-sm text-muted-foreground">{subtitle}</p>
+              )}
+            </div>
+            <BackToAppSelectorButton />
           </div>
           
           {/* Incomplete records warning banner */}

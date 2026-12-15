@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+import type { TablesUpdate } from '@/integrations/supabase/types';
 
 export const useUnidentifiedPayments = (categoryId: string | null) => {
   return useQuery({
@@ -62,7 +63,7 @@ export const useMarkAsIdentified = () => {
       description?: string;
       categoryId?: string;
     }) => {
-      const updateData: Record<string, unknown> = { is_identified: true };
+      const updateData: TablesUpdate<'bank_movements'> = { is_identified: true };
       if (contactId) updateData.contact_id = contactId;
       if (description) updateData.description = description;
       if (categoryId) updateData.category_id = categoryId;

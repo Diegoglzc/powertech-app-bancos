@@ -51,7 +51,7 @@ export function ContactDropdownWithFilter({
   const [open, setOpen] = useState(false);
   const [selectedRange, setSelectedRange] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const scrollIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const scrollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [canScrollUp, setCanScrollUp] = useState(false);
   const [canScrollDown, setCanScrollDown] = useState(false);
 

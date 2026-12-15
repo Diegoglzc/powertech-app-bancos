@@ -2,6 +2,7 @@ import { ReactNode } from "react";
 import { CobranzaSidebar } from "./CobranzaSidebar";
 import { useAuth } from "@/contexts/AuthContext";
 import { CollectionNotificationsDropdown } from "@/components/cobranza/CollectionNotificationsDropdown";
+import { BackToAppSelectorButton } from "./BackToAppSelectorButton";
 
 interface CobranzaLayoutProps {
   children: ReactNode;
@@ -23,6 +24,7 @@ export const CobranzaLayout = ({ children, title, subtitle, actions }: CobranzaL
             {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
           </div>
           <div className="flex items-center gap-2">
+            <BackToAppSelectorButton />
             <CollectionNotificationsDropdown />
             {actions}
           </div>

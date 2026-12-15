@@ -628,30 +628,6 @@ export default function Reports() {
           </Card>
         )}
 
-        {/* If not admin, show placeholder for layout */}
-        {!isAdmin && (
-          <Card className="card-hover opacity-50">
-            <CardHeader>
-              <div className="flex items-center gap-3">
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-muted">
-                  <TrendingUp className="h-6 w-6 text-muted-foreground" />
-                </div>
-                <div>
-                  <CardTitle className="text-muted-foreground">Reporte de Flujo de Efectivo</CardTitle>
-                  <CardDescription>
-                    Solo disponible para administradores
-                  </CardDescription>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <p className="text-sm text-muted-foreground">
-                Contacta a un administrador para solicitar este reporte.
-              </p>
-            </CardContent>
-          </Card>
-        )}
-
         {/* Recent Reports */}
         <Card className="md:col-span-2">
           <CardHeader>

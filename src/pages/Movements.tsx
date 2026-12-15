@@ -40,6 +40,7 @@ import {
   Calendar,
   AlertCircle,
   Trash2,
+  Pencil,
   X
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -50,7 +51,8 @@ import { useContacts, useCreateContact } from '@/hooks/useContacts';
 import { useClients } from '@/hooks/useClients';
 import { ClientFormDialog } from '@/components/clients/ClientFormDialog';
 import { useBankAccounts } from '@/hooks/useBankAccounts';
-import { useMovements, useCreateMovement, useCreateTransfer, useDeleteMovement } from '@/hooks/useMovements';
+import { useMovements, useCreateMovement, useCreateTransfer, useDeleteMovement, type MovementWithRelations } from '@/hooks/useMovements';
+import { EditMovementDialog } from '@/components/movements/EditMovementDialog';
 import { useCreatePayrollMovements } from '@/hooks/useCreatePayrollMovements';
 import { useCollaborators } from '@/hooks/useCollaborators';
 import { useAllAccountAllowedCategories } from '@/hooks/useAccountCategories';
@@ -104,6 +106,7 @@ export default function Movements() {
   const [filterContactId, setFilterContactId] = useState<string>('');
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [movementToDelete, setMovementToDelete] = useState<string | null>(null);
+  const [movementToEdit, setMovementToEdit] = useState<MovementWithRelations | null>(null);
   
   // Fetch real data from Supabase
   const { data: categories = [] } = useCategories();
@@ -1223,7 +1226,7 @@ export default function Movements() {
                 <TableHead>Descripción</TableHead>
                 <TableHead>Cliente/Proveedor</TableHead>
                 <TableHead className="text-right">Monto</TableHead>
-                <TableHead className="w-[60px]"></TableHead>
+                <TableHead className="w-[96px]"></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1272,14 +1275,28 @@ export default function Movements() {
                       </span>
                     </TableCell>
                     <TableCell>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                        onClick={() => handleDeleteClick(movement.id)}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                      <div className="flex justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                          aria-label="Editar movimiento"
+                          title="Editar movimiento"
+                          onClick={() => setMovementToEdit(movement)}
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                          aria-label="Eliminar movimiento"
+                          title="Eliminar movimiento"
+                          onClick={() => handleDeleteClick(movement.id)}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 );
@@ -1294,6 +1311,12 @@ export default function Movements() {
           </div>
         )}
       </div>
+
+      <EditMovementDialog
+        key={movementToEdit?.id ?? 'none'}
+        movement={movementToEdit}
+        onClose={() => setMovementToEdit(null)}
+      />
 
       {/* Delete Confirmation Dialog */}
       <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>

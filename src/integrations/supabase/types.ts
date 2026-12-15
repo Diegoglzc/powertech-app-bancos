@@ -1320,11 +1320,13 @@ export type Database = {
           category_id: string | null
           contact_id: string
           created_at: string
+          created_by: string | null
           currency: Database["public"]["Enums"]["currency_type"]
           description: string
           end_date: string | null
           id: string
           is_active: boolean
+          is_approved: boolean
           is_automatic: boolean
           payment_day: number
           periodicity: string
@@ -1338,11 +1340,13 @@ export type Database = {
           category_id?: string | null
           contact_id: string
           created_at?: string
+          created_by?: string | null
           currency?: Database["public"]["Enums"]["currency_type"]
           description: string
           end_date?: string | null
           id?: string
           is_active?: boolean
+          is_approved?: boolean
           is_automatic?: boolean
           payment_day: number
           periodicity: string
@@ -1355,11 +1359,13 @@ export type Database = {
           category_id?: string | null
           contact_id?: string
           created_at?: string
+          created_by?: string | null
           currency?: Database["public"]["Enums"]["currency_type"]
           description?: string
           end_date?: string | null
           id?: string
           is_active?: boolean
+          is_approved?: boolean
           is_automatic?: boolean
           payment_day?: number
           periodicity?: string
@@ -1541,6 +1547,7 @@ export type Database = {
         }
         Returns: boolean
       }
+      is_approved_user: { Args: { _user_id: string }; Returns: boolean }
     }
     Enums: {
       account_type: "checking" | "savings" | "credit" | "investment"

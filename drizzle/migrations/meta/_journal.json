@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797363289327,
+      "tag": "0000_regular_user_bank_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797363306869,
+      "tag": "0001_regular_user_recurring_payments",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797363349928,
+      "tag": "0002_merge_bank_write_policies",
+      "breakpoints": true
+    }
+  ]
+}

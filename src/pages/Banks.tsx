@@ -84,6 +84,7 @@ import {
 import { useCategories } from '@/hooks/useCategories';
 import { useAccountAllowedCategories, useUpdateAccountCategories, useAllAccountAllowedCategories } from '@/hooks/useAccountCategories';
 import type { Database } from '@/integrations/supabase/types';
+import { useAuth } from '@/contexts/AuthContext';
 
 type AccountType = Database['public']['Enums']['account_type'];
 type CurrencyType = Database['public']['Enums']['currency_type'];
@@ -96,6 +97,7 @@ const accountTypeIcons: Record<AccountType, typeof CreditCard> = {
 };
 
 export default function Banks() {
+  const { isAdmin } = useAuth();
   // Dialog states
   const [isBankDialogOpen, setIsBankDialogOpen] = useState(false);
   const [isAccountDialogOpen, setIsAccountDialogOpen] = useState(false);
@@ -990,14 +992,18 @@ export default function Banks() {
                                 </>
                               )}
                             </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem 
-                              className="text-destructive"
-                              onClick={() => setDeleteAccountId(account.id)}
-                            >
-                              <Trash2 className="h-4 w-4 mr-2" />
-                              Eliminar
-                            </DropdownMenuItem>
+                            {isAdmin && (
+                              <>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem 
+                                  className="text-destructive"
+                                  onClick={() => setDeleteAccountId(account.id)}
+                                >
+                                  <Trash2 className="h-4 w-4 mr-2" />
+                                  Eliminar
+                                </DropdownMenuItem>
+                              </>
+                            )}
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </div>
@@ -1123,7 +1129,7 @@ export default function Banks() {
                               <Edit className="h-4 w-4 mr-2" />
                               Editar
                             </DropdownMenuItem>
-                            {canDelete && (
+                            {isAdmin && canDelete && (
                               <>
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem 

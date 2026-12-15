@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import type { Database } from '@/integrations/supabase/types';
+import { balanceAfterMovementEdit } from '@/lib/movementBalance';
 
 type BankMovement = Database['public']['Tables']['bank_movements']['Row'];
 type BankMovementInsert = Database['public']['Tables']['bank_movements']['Insert'];
@@ -392,6 +393,98 @@ export const useDeleteMovement = () => {
     },
     onError: (error) => {
       toast.error('Error al eliminar el movimiento: ' + error.message);
+    },
+  });
+};
+
+export const useUpdateMovement = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({
+      id,
+      movement_date,
+      amount,
+      description,
+      reference,
+    }: {
+      id: string;
+      movement_date: string;
+      amount: number;
+      description: string | null;
+      reference: string | null;
+    }) => {
+      const { data: movement, error: getError } = await supabase
+        .from('bank_movements')
+        .select('id, account_id, type, amount, balance_after')
+        .eq('id', id)
+        .single();
+
+      if (getError) throw getError;
+
+      const { data: account, error: accountError } = await supabase
+        .from('bank_accounts')
+        .select('current_balance, account_alias, account_type, credit_limit')
+        .eq('id', movement.account_id)
+        .single();
+
+      if (accountError) throw accountError;
+
+      const result = balanceAfterMovementEdit({
+        currentBalance: Number(account.current_balance),
+        type: movement.type,
+        oldAmount: Number(movement.amount),
+        newAmount: amount,
+        accountType: account.account_type,
+        creditLimit: account.credit_limit,
+      });
+
+      if (result.ok === false) {
+        throw new Error(
+          result.reason === 'credit_limit'
+            ? `Excedería el límite de crédito de la cuenta "${account.account_alias}".`
+            : `La cuenta "${account.account_alias}" quedaría con saldo negativo.`,
+        );
+      }
+
+      const { data: updated, error: updateError } = await supabase
+        .from('bank_movements')
+        .update({
+          movement_date,
+          amount,
+          description,
+          reference,
+          balance_after: Math.round((Number(movement.balance_after) + result.delta) * 100) / 100,
+        })
+        .eq('id', id)
+        .select('id');
+
+      if (updateError) throw updateError;
+      if (!updated || updated.length === 0) {
+        throw new Error('No tienes permiso para editar este movimiento.');
+      }
+
+      if (result.delta !== 0) {
+        const { data: updatedAccount, error: balanceError } = await supabase
+          .from('bank_accounts')
+          .update({ current_balance: result.newBalance })
+          .eq('id', movement.account_id)
+          .select('id');
+
+        if (balanceError) throw balanceError;
+        if (!updatedAccount || updatedAccount.length === 0) {
+          throw new Error('No se pudo actualizar el saldo de la cuenta.');
+        }
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['bank-movements'] });
+      queryClient.invalidateQueries({ queryKey: ['recent-movements'] });
+      queryClient.invalidateQueries({ queryKey: ['bank-accounts'] });
+      toast.success('Movimiento actualizado correctamente');
+    },
+    onError: (error) => {
+      toast.error('Error al actualizar el movimiento: ' + error.message);
     },
   });
 };

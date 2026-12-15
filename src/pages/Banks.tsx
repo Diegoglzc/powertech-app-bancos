@@ -333,13 +333,13 @@ export default function Banks() {
   return (
     <MainLayout title="Bancos y Cuentas" subtitle="Administración de instituciones bancarias y cuentas">
       <Tabs defaultValue="accounts" className="space-y-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <TabsList>
             <TabsTrigger value="accounts">Cuentas Bancarias</TabsTrigger>
             <TabsTrigger value="banks">Bancos</TabsTrigger>
           </TabsList>
           
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {/* New Bank Dialog */}
             <Dialog open={isBankDialogOpen} onOpenChange={setIsBankDialogOpen}>
               <DialogTrigger asChild>
@@ -393,15 +393,15 @@ export default function Banks() {
                   Nueva Cuenta
                 </Button>
               </DialogTrigger>
-              <DialogContent className="sm:max-w-[500px]">
-                <DialogHeader>
+              <DialogContent className="sm:max-w-[500px] flex flex-col overflow-hidden">
+                <DialogHeader className="shrink-0 pr-6">
                   <DialogTitle>Registrar Nueva Cuenta</DialogTitle>
                   <DialogDescription>
                     Agregue una nueva cuenta bancaria
                   </DialogDescription>
                 </DialogHeader>
-                <form onSubmit={handleAccountSubmit}>
-                  <div className="space-y-4 py-4">
+                <form onSubmit={handleAccountSubmit} className="flex min-h-0 flex-1 flex-col">
+                  <div className="min-h-0 flex-1 space-y-4 overflow-y-auto py-4 pr-1">
                     <div className="space-y-2">
                       <Label>Banco *</Label>
                       <Select 
@@ -566,7 +566,7 @@ export default function Banks() {
                       </CollapsibleContent>
                     </Collapsible>
                   </div>
-                  <DialogFooter>
+                  <DialogFooter className="shrink-0 border-t border-border pt-4">
                     <Button type="button" variant="outline" onClick={() => setIsAccountDialogOpen(false)}>
                       Cancelar
                     </Button>
@@ -703,8 +703,8 @@ export default function Banks() {
             setEditSelectedExpenseCategories([]);
           }
         }}>
-          <DialogContent className="sm:max-w-[500px]">
-            <DialogHeader>
+          <DialogContent className="sm:max-w-[500px] flex flex-col overflow-hidden">
+            <DialogHeader className="shrink-0 pr-6">
               <DialogTitle className="flex items-center gap-2">
                 <Settings className="h-5 w-5" />
                 Configurar Categorías Permitidas
@@ -713,7 +713,7 @@ export default function Banks() {
                 Selecciona las categorías que pueden usarse en esta cuenta. Si no seleccionas ninguna, todas estarán disponibles.
               </DialogDescription>
             </DialogHeader>
-            <div className="space-y-4 py-4 max-h-[400px] overflow-y-auto">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto py-4 pr-1">
               {/* Income Categories */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
@@ -776,7 +776,7 @@ export default function Banks() {
                 </div>
               </div>
             </div>
-            <DialogFooter>
+            <DialogFooter className="shrink-0 border-t border-border pt-4">
               <Button type="button" variant="outline" onClick={() => setIsCategoriesDialogOpen(false)}>
                 Cancelar
               </Button>

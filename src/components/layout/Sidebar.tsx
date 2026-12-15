@@ -7,6 +7,8 @@ import { useCompanySettings } from '@/hooks/useCompanySettings';
 
 interface SidebarProps {
   isAdmin?: boolean;
+  mobile?: boolean;
+  onNavigate?: () => void;
 }
 
 const navigation = [
@@ -55,18 +57,20 @@ const adminNavigation = [
   }
 ];
 
-export function Sidebar({ isAdmin = false }: SidebarProps) {
+export function Sidebar({ isAdmin = false, mobile = false, onNavigate }: SidebarProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const { signOut } = useAuth();
   const { settings } = useCompanySettings();
 
   const handleSignOut = async () => {
+    onNavigate?.();
     await signOut();
     toast.success('Sesión cerrada correctamente');
   };
 
   const handleBackToSelector = () => {
+    onNavigate?.();
     navigate('/');
   };
 
@@ -75,7 +79,10 @@ export function Sidebar({ isAdmin = false }: SidebarProps) {
 
   return (
     <aside
-      className="fixed left-0 top-0 z-40 h-screen w-64 bg-sidebar"
+      className={cn(
+        'bg-sidebar',
+        mobile ? 'h-full w-full' : 'fixed left-0 top-0 z-40 h-screen w-64'
+      )}
       style={{ background: 'var(--gradient-sidebar)' }}
     >
       <div className="flex h-full flex-col">
@@ -97,6 +104,7 @@ export function Sidebar({ isAdmin = false }: SidebarProps) {
                 <NavLink
                   key={item.name}
                   to={item.href}
+                  onClick={onNavigate}
                   className={cn('sidebar-link', isActive && 'active')}
                 >
                   <item.icon className="h-5 w-5" />
@@ -119,6 +127,7 @@ export function Sidebar({ isAdmin = false }: SidebarProps) {
                     <NavLink
                       key={item.name}
                       to={item.href}
+                      onClick={onNavigate}
                       className={cn('sidebar-link', isActive && 'active')}
                     >
                       <item.icon className="h-5 w-5" />

@@ -226,7 +226,7 @@ const Facturas = () => {
       title="Gestión de Facturas" 
       subtitle="Administra todas las facturas de cobranza"
       actions={
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={downloadInvoiceTemplate}>
             <Download className="h-4 w-4 mr-1" />
             Plantilla

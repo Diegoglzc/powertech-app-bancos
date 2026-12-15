@@ -456,7 +456,7 @@ export default function CashFlow() {
 
       {/* Toolbar */}
       <div className="flex flex-col sm:flex-row gap-4 mb-6">
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
           <Tabs value={viewPeriod} onValueChange={(v) => setViewPeriod(v as 'week' | 'month' | 'quarter')}>
             <TabsList>
               <TabsTrigger value="week">Semanal</TabsTrigger>
@@ -489,7 +489,7 @@ export default function CashFlow() {
 
         <div className="flex-1" />
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Dialog open={exportDialogOpen} onOpenChange={setExportDialogOpen}>
             <DialogTrigger asChild>
               <Button variant="outline" disabled={isExporting}>

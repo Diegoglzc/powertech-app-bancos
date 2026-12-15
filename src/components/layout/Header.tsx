@@ -1,4 +1,4 @@
-import { Search, User, LogOut, Settings, Shield } from 'lucide-react';
+import { Search, User, LogOut, Settings, Shield, Menu } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -19,9 +19,10 @@ interface HeaderProps {
   title: string;
   subtitle?: string;
   hideSearch?: boolean;
+  onMenuClick?: () => void;
 }
 
-export function Header({ title, subtitle, hideSearch }: HeaderProps) {
+export function Header({ title, subtitle, hideSearch, onMenuClick }: HeaderProps) {
   const { user, signOut, isAdmin, userRole } = useAuth();
   const navigate = useNavigate();
 
@@ -31,15 +32,29 @@ export function Header({ title, subtitle, hideSearch }: HeaderProps) {
   };
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 px-6">
-      <div>
-        <h1 className="text-xl font-semibold text-foreground">{title}</h1>
-        {subtitle && (
-          <p className="text-sm text-muted-foreground">{subtitle}</p>
+    <header className="sticky top-0 z-30 flex min-h-16 items-center justify-between gap-3 border-b border-border bg-background/95 px-4 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/60 sm:px-6">
+      <div className="flex min-w-0 items-center gap-2">
+        {onMenuClick && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="-ml-2 shrink-0 lg:hidden"
+            onClick={onMenuClick}
+            aria-label="Abrir menú"
+          >
+            <Menu className="h-5 w-5" />
+          </Button>
         )}
+        <div className="min-w-0">
+          <h1 className="truncate text-lg font-semibold text-foreground sm:text-xl">{title}</h1>
+          {subtitle && (
+            <p className="truncate text-xs text-muted-foreground sm:text-sm">{subtitle}</p>
+          )}
+        </div>
       </div>
 
-      <div className="flex items-center gap-4">
+      <div className="flex shrink-0 items-center gap-2 sm:gap-4">
         {/* Search */}
         {!hideSearch && (
           <div className="relative hidden md:block">

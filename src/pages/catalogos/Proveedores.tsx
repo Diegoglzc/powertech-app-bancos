@@ -286,7 +286,7 @@ const CatalogosProveedores = () => {
             <Truck className="h-5 w-5" />
             Proveedores ({filteredSuppliers.length})
           </CardTitle>
-          <div className="flex items-center gap-2">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <Button variant="outline" size="sm" onClick={downloadTemplate}>
               <Download className="h-4 w-4 mr-1" />
               Plantilla
@@ -408,7 +408,7 @@ const CatalogosProveedores = () => {
 
       {/* Form Dialog */}
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-        <DialogContent className="max-w-2xl max-h-[90vh] flex flex-col">
+        <DialogContent className="max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
           <DialogHeader>
             <DialogTitle>
               {editingSupplier ? "Editar Proveedor" : "Nuevo Proveedor"}

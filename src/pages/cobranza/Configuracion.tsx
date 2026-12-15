@@ -145,7 +145,7 @@ export default function CobranzaConfiguracion() {
               {profiles.map((profile) => {
                 const enabled = isUserEnabledForType(profile.id, 'alert_upcoming');
                 return (
-                  <div key={profile.id} className="flex items-center space-x-3">
+                  <div key={profile.id} className="flex items-start space-x-3">
                     <Checkbox
                       id={`upcoming-${profile.id}`}
                       checked={enabled}
@@ -153,10 +153,10 @@ export default function CobranzaConfiguracion() {
                     />
                     <Label 
                       htmlFor={`upcoming-${profile.id}`} 
-                      className="flex items-center gap-2 cursor-pointer"
+                      className="flex min-w-0 flex-1 items-start gap-2 cursor-pointer"
                     >
                       <span className="font-medium">{profile.full_name || 'Sin nombre'}</span>
-                      <span className="text-sm text-muted-foreground">({profile.email})</span>
+                      <span className="break-all text-sm text-muted-foreground">({profile.email})</span>
                     </Label>
                   </div>
                 );
@@ -191,7 +191,7 @@ export default function CobranzaConfiguracion() {
               {profiles.map((profile) => {
                 const enabled = isUserEnabledForType(profile.id, 'alert_overdue');
                 return (
-                  <div key={profile.id} className="flex items-center space-x-3">
+                  <div key={profile.id} className="flex items-start space-x-3">
                     <Checkbox
                       id={`overdue-${profile.id}`}
                       checked={enabled}
@@ -199,10 +199,10 @@ export default function CobranzaConfiguracion() {
                     />
                     <Label 
                       htmlFor={`overdue-${profile.id}`} 
-                      className="flex items-center gap-2 cursor-pointer"
+                      className="flex min-w-0 flex-1 items-start gap-2 cursor-pointer"
                     >
                       <span className="font-medium">{profile.full_name || 'Sin nombre'}</span>
-                      <span className="text-sm text-muted-foreground">({profile.email})</span>
+                      <span className="break-all text-sm text-muted-foreground">({profile.email})</span>
                     </Label>
                   </div>
                 );

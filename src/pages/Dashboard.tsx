@@ -159,9 +159,9 @@ export default function Dashboard() {
       </div>
 
       {/* Main Content */}
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid min-w-0 gap-6 lg:grid-cols-3">
         {/* Accounts */}
-        <div className="lg:col-span-2">
+        <div className="min-w-0 lg:col-span-2">
           <div className="flex items-center justify-between mb-4">
             <div>
               <h2 className="text-lg font-semibold text-foreground">Cuentas Bancarias</h2>
@@ -215,7 +215,7 @@ export default function Dashboard() {
         </div>
 
         {/* Recent Movements */}
-        <div className="lg:col-span-1">
+        <div className="min-w-0 lg:col-span-1">
           <RecentMovements movements={recentMovements} isLoading={movementsLoading} />
         </div>
       </div>

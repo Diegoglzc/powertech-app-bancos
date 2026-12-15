@@ -16,7 +16,6 @@ export interface RecurringCharge {
   end_date: string | null;
   is_automatic: boolean;
   is_active: boolean;
-  is_approved: boolean;
   created_at: string;
   updated_at: string;
   contact?: { name: string };
@@ -141,31 +140,21 @@ export function useCreateRecurringCharge() {
 
       if (error) throw error;
 
-      // Un cargo pendiente de aprobación no genera pagos hasta que el administrador lo aprueba
-      if (charge.is_approved) {
-        const instances = generateInstances(charge, 12);
-        if (instances.length > 0) {
-          const { error: instanceError } = await supabase
-            .from('recurring_charge_instances')
-            .insert(instances);
-          if (instanceError) throw instanceError;
-        }
+      const instances = generateInstances(charge, 12);
+      if (instances.length > 0) {
+        const { error: instanceError } = await supabase
+          .from('recurring_charge_instances')
+          .insert(instances);
+        if (instanceError) throw instanceError;
       }
 
       return charge;
     },
-    onSuccess: (charge) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['recurring-charges'] });
       queryClient.invalidateQueries({ queryKey: ['recurring-charge-instances'] });
       queryClient.invalidateQueries({ queryKey: ['pending-payments'] });
-      toast(
-        charge.is_approved
-          ? { title: 'Cargo recurrente creado exitosamente' }
-          : {
-              title: 'Cargo registrado, pendiente de aprobación',
-              description: 'Comenzará a funcionar cuando el administrador lo apruebe.',
-            },
-      );
+      toast({ title: 'Cargo recurrente creado exitosamente' });
     },
     onError: (error: Error) => {
       toast({ title: 'Error al crear cargo recurrente', description: error.message, variant: 'destructive' });
@@ -194,54 +183,6 @@ export function useUpdateRecurringCharge() {
     },
     onError: (error: Error) => {
       toast({ title: 'Error al actualizar', description: error.message, variant: 'destructive' });
-    },
-  });
-}
-
-export function useApproveRecurringCharge() {
-  const queryClient = useQueryClient();
-  const { toast } = useToast();
-
-  return useMutation({
-    mutationFn: async (id: string) => {
-      const { data: approved, error } = await supabase
-        .from('recurring_charges')
-        .update({ is_approved: true })
-        .eq('id', id)
-        .select();
-
-      if (error) throw error;
-      const charge = approved?.[0];
-      if (!charge || !charge.is_approved) {
-        throw new Error('Solo el administrador puede aprobar un cargo recurrente.');
-      }
-
-      // Al aprobarse, el cargo comienza a funcionar: se generan sus pagos programados
-      const { count, error: countError } = await supabase
-        .from('recurring_charge_instances')
-        .select('id', { count: 'exact', head: true })
-        .eq('recurring_charge_id', id);
-
-      if (countError) throw countError;
-
-      if (!count) {
-        const instances = generateInstances(charge, 12);
-        if (instances.length > 0) {
-          const { error: instanceError } = await supabase
-            .from('recurring_charge_instances')
-            .insert(instances);
-          if (instanceError) throw instanceError;
-        }
-      }
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['recurring-charges'] });
-      queryClient.invalidateQueries({ queryKey: ['recurring-charge-instances'] });
-      queryClient.invalidateQueries({ queryKey: ['pending-payments'] });
-      toast({ title: 'Cargo aprobado', description: 'Ya comenzó a funcionar.' });
-    },
-    onError: (error: Error) => {
-      toast({ title: 'Error al aprobar', description: error.message, variant: 'destructive' });
     },
   });
 }

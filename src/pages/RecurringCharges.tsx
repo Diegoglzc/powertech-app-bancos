@@ -5,9 +5,9 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { Plus, Edit, Trash2, ToggleLeft, ToggleRight, CalendarClock, CreditCard, Building2, Repeat, CheckCircle2 } from 'lucide-react';
+import { Plus, Edit, Trash2, ToggleLeft, ToggleRight, CalendarClock, CreditCard, Building2, Repeat } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { useRecurringCharges, useToggleRecurringChargeStatus, useDeleteRecurringCharge, useApproveRecurringCharge, RecurringCharge } from '@/hooks/useRecurringCharges';
+import { useRecurringCharges, useToggleRecurringChargeStatus, useDeleteRecurringCharge, RecurringCharge } from '@/hooks/useRecurringCharges';
 import { useBankAccounts } from '@/hooks/useBankAccounts';
 import { useContacts } from '@/hooks/useContacts';
 import { useCategories } from '@/hooks/useCategories';
@@ -39,7 +39,6 @@ export default function RecurringCharges() {
   const { data: categories = [] } = useCategories();
   const toggleStatus = useToggleRecurringChargeStatus();
   const deleteCharge = useDeleteRecurringCharge();
-  const approveCharge = useApproveRecurringCharge();
   const { isAdmin } = useAuth();
 
   const suppliers = contacts.filter(c => c.type === 'supplier' && c.is_active);
@@ -224,30 +223,12 @@ export default function RecurringCharges() {
                       </Badge>
                     </TableCell>
                     <TableCell>
-                      {!charge.is_approved ? (
-                        <Badge variant="outline" className="whitespace-nowrap border-orange-500/50 text-orange-500">
-                          Pendiente de aprobación
-                        </Badge>
-                      ) : (
-                        <Badge variant={charge.is_active ? 'default' : 'secondary'}>
-                          {charge.is_active ? 'Activo' : 'Inactivo'}
-                        </Badge>
-                      )}
+                      <Badge variant={charge.is_active ? 'default' : 'secondary'}>
+                        {charge.is_active ? 'Activo' : 'Inactivo'}
+                      </Badge>
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-1">
-                        {isAdmin && !charge.is_approved && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => approveCharge.mutate(charge.id)}
-                            disabled={approveCharge.isPending}
-                            title="Aprobar"
-                            aria-label="Aprobar"
-                          >
-                            <CheckCircle2 className="h-4 w-4 text-green-600" />
-                          </Button>
-                        )}
                         <Button
                           variant="ghost"
                           size="icon"

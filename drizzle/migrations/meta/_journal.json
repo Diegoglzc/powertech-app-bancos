@@ -36,6 +36,13 @@
       "when": 1797377304509,
       "tag": "0004_recurring_charge_instances_auto_schedule",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797377668476,
+      "tag": "0005_recurring_charge_status",
+      "breakpoints": true
     }
   ]
 }

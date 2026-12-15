@@ -120,6 +120,8 @@ export function RecurringChargeInstances({ chargeId }: RecurringChargeInstancesP
 
   const charge = instances[0]?.recurring_charge;
   const currency = (charge?.currency || 'MXN') as Currency;
+  // Settled or cancelled charges are for consultation only.
+  const readOnly = !!charge && charge.status !== 'active';
 
   return (
     <div>
@@ -167,7 +169,7 @@ export function RecurringChargeInstances({ chargeId }: RecurringChargeInstancesP
                   </Badge>
                 </TableCell>
                 <TableCell className="text-right">
-                  {(instance.status === 'pending' || instance.status === 'overdue') && (
+                  {!readOnly && (instance.status === 'pending' || instance.status === 'overdue') && (
                     <div className="flex justify-end gap-1">
                       <Button
                         variant="ghost"

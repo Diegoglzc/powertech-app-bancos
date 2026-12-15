@@ -1331,6 +1331,8 @@ export type Database = {
           payment_day: number
           periodicity: string
           start_date: string
+          status: string
+          status_changed_at: string | null
           updated_at: string
         }
         ComputedFields: never
@@ -1351,6 +1353,8 @@ export type Database = {
           payment_day: number
           periodicity: string
           start_date: string
+          status?: string
+          status_changed_at?: string | null
           updated_at?: string
         }
         Update: {
@@ -1370,6 +1374,8 @@ export type Database = {
           payment_day?: number
           periodicity?: string
           start_date?: string
+          status?: string
+          status_changed_at?: string | null
           updated_at?: string
         }
         Relationships: [

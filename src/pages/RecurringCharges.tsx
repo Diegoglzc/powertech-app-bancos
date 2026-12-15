@@ -1,13 +1,14 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { Plus, Edit, Trash2, ToggleLeft, ToggleRight, CalendarClock, CreditCard, Building2, Repeat, RefreshCw } from 'lucide-react';
+import { Plus, Edit, Trash2, ToggleLeft, ToggleRight, CalendarClock, CreditCard, Building2, Repeat, RefreshCw, CheckCircle2, Ban, RotateCcw } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { useRecurringCharges, useToggleRecurringChargeStatus, useDeleteRecurringCharge, useSyncScheduledPayments, RecurringCharge } from '@/hooks/useRecurringCharges';
+import { useRecurringCharges, useToggleRecurringChargeStatus, useDeleteRecurringCharge, useSyncScheduledPayments, useSetRecurringChargeStatus, RecurringCharge } from '@/hooks/useRecurringCharges';
 import { useBankAccounts } from '@/hooks/useBankAccounts';
 import { useContacts } from '@/hooks/useContacts';
 import { useCategories } from '@/hooks/useCategories';
@@ -16,6 +17,43 @@ import { RecurringChargeForm } from '@/components/recurring/RecurringChargeForm'
 import { RecurringChargeInstances } from '@/components/recurring/RecurringChargeInstances';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { cn } from '@/lib/utils';
+import {
+  STATUS_FILTERS,
+  STATUS_FILTER_PARAM,
+  chargeStatusLabel,
+  filterChargesByStatus,
+  isChargeEditable,
+  parseStatusFilter,
+} from '@/lib/recurringChargeStatus';
+
+function ConfirmIconButton({ label, title, description, confirmLabel, onConfirm, children }: {
+  label: string;
+  title: string;
+  description: string;
+  confirmLabel: string;
+  onConfirm: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger asChild>
+        <Button variant="ghost" size="icon" title={label} aria-label={label}>
+          {children}
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{description}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Volver</AlertDialogCancel>
+          <AlertDialogAction onClick={onConfirm}>{confirmLabel}</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
 
 const PERIODICITY_LABELS: Record<string, string> = {
   weekly: 'Semanal',
@@ -33,7 +71,14 @@ export default function RecurringCharges() {
   const [selectedChargeId, setSelectedChargeId] = useState<string | null>(null);
   const [filterPeriodicity, setFilterPeriodicity] = useState<string | null>(null);
 
-  const { data: charges = [], isLoading } = useRecurringCharges();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const statusFilter = parseStatusFilter(searchParams.get(STATUS_FILTER_PARAM));
+
+  const { data: allCharges = [], isLoading } = useRecurringCharges();
+  const setStatus = useSetRecurringChargeStatus();
+  // Cards and periodicity counts describe active charges only.
+  const charges = filterChargesByStatus(allCharges, 'active');
+  const chargesInStatus = filterChargesByStatus(allCharges, statusFilter);
   const { data: accounts = [] } = useBankAccounts();
   const { data: contacts = [] } = useContacts();
   const { data: categories = [] } = useCategories();
@@ -45,13 +90,14 @@ export default function RecurringCharges() {
   const suppliers = contacts.filter(c => c.type === 'supplier' && c.is_active);
   const expenseCategories = categories.filter(c => c.type === 'expense' && c.is_active);
 
-  const activeCharges = charges.filter(c => c.is_active);
   const automaticCharges = charges.filter(c => c.is_automatic);
   const manualCharges = charges.filter(c => !c.is_automatic);
 
-  const filteredCharges = filterPeriodicity 
-    ? charges.filter(c => c.periodicity === filterPeriodicity)
-    : charges;
+  const filteredCharges = filterPeriodicity
+    ? chargesInStatus.filter(c => c.periodicity === filterPeriodicity)
+    : chargesInStatus;
+
+  const statusFilterLabel = STATUS_FILTERS.find(f => f.value === statusFilter)?.label ?? 'Activos';
 
   const periodicityStats = {
     monthly: charges.filter(c => c.periodicity === 'monthly').length,
@@ -150,7 +196,7 @@ export default function RecurringCharges() {
       {/* Actions */}
       <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
         <h2 className="text-lg font-semibold">
-          {filterPeriodicity ? `Cargos ${PERIODICITY_LABELS[filterPeriodicity]}es` : 'Todos los Cargos'}
+          {filterPeriodicity ? `Cargos ${PERIODICITY_LABELS[filterPeriodicity]}es` : statusFilter === 'all' ? 'Todos los Cargos' : `Cargos ${statusFilterLabel}`}
           {filterPeriodicity && (
             <Button variant="ghost" size="sm" onClick={() => setFilterPeriodicity(null)} className="ml-2">
               Limpiar filtro
@@ -185,6 +231,28 @@ export default function RecurringCharges() {
         </div>
       </div>
 
+      {/* Status filter */}
+      <div className="flex flex-wrap gap-2 mb-4" role="group" aria-label="Filtrar por estatus">
+        {STATUS_FILTERS.map((f) => (
+          <Button
+            key={f.value}
+            size="sm"
+            variant={statusFilter === f.value ? 'default' : 'outline'}
+            aria-pressed={statusFilter === f.value}
+            onClick={() =>
+              setSearchParams((prev) => {
+                const next = new URLSearchParams(prev);
+                if (f.value === 'active') next.delete(STATUS_FILTER_PARAM);
+                else next.set(STATUS_FILTER_PARAM, f.param);
+                return next;
+              })
+            }
+          >
+            {f.label} ({filterChargesByStatus(allCharges, f.value).length})
+          </Button>
+        ))}
+      </div>
+
       {/* Table */}
       <Card>
         <CardContent className="p-0">
@@ -210,12 +278,12 @@ export default function RecurringCharges() {
               ) : filteredCharges.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={9} className="text-center py-8 text-muted-foreground">
-                    No hay cargos recurrentes registrados
+                    {statusFilter === 'active' ? 'No hay cargos recurrentes activos' : 'No hay cargos con este estatus'}
                   </TableCell>
                 </TableRow>
               ) : (
                 filteredCharges.map((charge) => (
-                  <TableRow key={charge.id} className={!charge.is_active ? 'opacity-50' : ''}>
+                  <TableRow key={charge.id} className={!charge.is_active || !isChargeEditable(charge) ? 'opacity-60' : ''}>
                     <TableCell className="font-medium">{charge.description}</TableCell>
                     <TableCell>{charge.contact?.name || '-'}</TableCell>
                     <TableCell>{charge.account?.account_alias || '-'}</TableCell>
@@ -230,8 +298,14 @@ export default function RecurringCharges() {
                       </Badge>
                     </TableCell>
                     <TableCell>
-                      <Badge variant={charge.is_active ? 'default' : 'secondary'}>
-                        {charge.is_active ? 'Activo' : 'Inactivo'}
+                      <Badge
+                        variant={
+                          charge.status === 'cancelled' ? 'destructive'
+                            : charge.status === 'settled' ? 'outline'
+                            : charge.is_active ? 'default' : 'secondary'
+                        }
+                      >
+                        {chargeStatusLabel(charge)}
                       </Badge>
                     </TableCell>
                     <TableCell className="text-right">
@@ -244,22 +318,56 @@ export default function RecurringCharges() {
                         >
                           <CalendarClock className="h-4 w-4" />
                         </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => handleEdit(charge)}
-                          title="Editar"
-                        >
-                          <Edit className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => toggleStatus.mutate({ id: charge.id, is_active: !charge.is_active })}
-                          title={charge.is_active ? 'Desactivar' : 'Activar'}
-                        >
-                          {charge.is_active ? <ToggleRight className="h-4 w-4" /> : <ToggleLeft className="h-4 w-4" />}
-                        </Button>
+                        {isChargeEditable(charge) ? (
+                          <>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => handleEdit(charge)}
+                              title="Editar"
+                              aria-label="Editar"
+                            >
+                              <Edit className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => toggleStatus.mutate({ id: charge.id, is_active: !charge.is_active })}
+                              title={charge.is_active ? 'Pausar' : 'Reanudar'}
+                              aria-label={charge.is_active ? 'Pausar' : 'Reanudar'}
+                            >
+                              {charge.is_active ? <ToggleRight className="h-4 w-4" /> : <ToggleLeft className="h-4 w-4" />}
+                            </Button>
+                            <ConfirmIconButton
+                              label="Marcar como liquidado"
+                              title="¿Marcar este cargo como liquidado?"
+                              description="Se retiran sus pagos que aún no se han pagado y el cargo queda solo para consulta. El historial de pagos se conserva."
+                              confirmLabel="Marcar como liquidado"
+                              onConfirm={() => setStatus.mutate({ id: charge.id, status: 'settled' })}
+                            >
+                              <CheckCircle2 className="h-4 w-4 text-green-600" />
+                            </ConfirmIconButton>
+                            <ConfirmIconButton
+                              label="Cancelar cargo"
+                              title="¿Cancelar este cargo recurrente?"
+                              description="Se retiran sus pagos que aún no se han pagado y el cargo queda solo para consulta. El historial de pagos se conserva."
+                              confirmLabel="Cancelar cargo"
+                              onConfirm={() => setStatus.mutate({ id: charge.id, status: 'cancelled' })}
+                            >
+                              <Ban className="h-4 w-4 text-muted-foreground" />
+                            </ConfirmIconButton>
+                          </>
+                        ) : (
+                          <ConfirmIconButton
+                            label="Reactivar"
+                            title="¿Reactivar este cargo?"
+                            description="El cargo vuelve a estar activo y sus pagos se programan de nuevo a partir de hoy."
+                            confirmLabel="Reactivar"
+                            onConfirm={() => setStatus.mutate({ id: charge.id, status: 'active' })}
+                          >
+                            <RotateCcw className="h-4 w-4" />
+                          </ConfirmIconButton>
+                        )}
                         {isAdmin && (
                         <AlertDialog>
                           <AlertDialogTrigger asChild>

@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
+import type { RecurringChargeStatus } from '@/lib/recurringChargeStatus';
 
 export interface RecurringCharge {
   id: string;
@@ -16,6 +17,8 @@ export interface RecurringCharge {
   end_date: string | null;
   is_automatic: boolean;
   is_active: boolean;
+  status: RecurringChargeStatus;
+  status_changed_at: string | null;
   created_at: string;
   updated_at: string;
   contact?: { name: string };
@@ -144,6 +147,7 @@ export function usePendingPayments() {
           )
         `)
         .eq('recurring_charge.is_active', true)
+        .eq('recurring_charge.status', 'active')
         .in('status', ['pending', 'overdue'])
         .lte('due_date', nextWeek)
         .order('due_date', { ascending: true });
@@ -233,6 +237,37 @@ export function useToggleRecurringChargeStatus() {
   });
 }
 
+const STATUS_TOASTS: Record<RecurringChargeStatus, string> = {
+  active: 'Cargo reactivado: sus pagos se programaron de nuevo',
+  settled: 'Cargo marcado como liquidado',
+  cancelled: 'Cargo cancelado',
+};
+
+export function useSetRecurringChargeStatus() {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+
+  return useMutation({
+    mutationFn: async ({ id, status }: { id: string; status: RecurringChargeStatus }) => {
+      const { error } = await supabase
+        .from('recurring_charges')
+        .update({ status })
+        .eq('id', id);
+
+      if (error) throw error;
+    },
+    onSuccess: (_, { status }) => {
+      queryClient.invalidateQueries({ queryKey: ['recurring-charges'] });
+      queryClient.invalidateQueries({ queryKey: ['recurring-charge-instances'] });
+      queryClient.invalidateQueries({ queryKey: ['pending-payments'] });
+      toast({ title: STATUS_TOASTS[status] });
+    },
+    onError: (error: Error) => {
+      toast({ title: 'No se pudo cambiar el estatus', description: error.message, variant: 'destructive' });
+    },
+  });
+}
+
 export function useDeleteRecurringCharge() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -289,6 +324,7 @@ export function useSyncScheduledPayments() {
   return useMutation({
     mutationFn: () => ensureScheduledPayments(true),
     onSuccess: (created) => {
+      queryClient.invalidateQueries({ queryKey: ['recurring-charges'] });
       queryClient.invalidateQueries({ queryKey: ['recurring-charge-instances'] });
       queryClient.invalidateQueries({ queryKey: ['pending-payments'] });
       toast({

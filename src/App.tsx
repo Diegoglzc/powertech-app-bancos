@@ -77,10 +77,10 @@ const App = () => (
               <Route path="/bancos/configuracion" element={<ProtectedRoute requireAdmin><Settings /></ProtectedRoute>} />
               
               {/* Cobranza System Routes */}
-              <Route path="/cobranza/dashboard" element={<ProtectedRoute><CobranzaDashboard /></ProtectedRoute>} />
-              <Route path="/cobranza/facturas" element={<ProtectedRoute><Facturas /></ProtectedRoute>} />
-              <Route path="/cobranza/reportes" element={<ProtectedRoute><CobranzaReportes /></ProtectedRoute>} />
-              <Route path="/cobranza/facturas/:id" element={<ProtectedRoute><FacturaDetalle /></ProtectedRoute>} />
+              <Route path="/cobranza/dashboard" element={<ProtectedRoute requireAdmin><CobranzaDashboard /></ProtectedRoute>} />
+              <Route path="/cobranza/facturas" element={<ProtectedRoute requireAdmin><Facturas /></ProtectedRoute>} />
+              <Route path="/cobranza/reportes" element={<ProtectedRoute requireAdmin><CobranzaReportes /></ProtectedRoute>} />
+              <Route path="/cobranza/facturas/:id" element={<ProtectedRoute requireAdmin><FacturaDetalle /></ProtectedRoute>} />
               <Route path="/cobranza/configuracion" element={<ProtectedRoute requireAdmin><CobranzaConfiguracion /></ProtectedRoute>} />
               <Route path="/cobranza/plantillas-correo" element={<ProtectedRoute requireAdmin><PlantillasCorreo /></ProtectedRoute>} />
               
@@ -91,10 +91,10 @@ const App = () => (
               <Route path="/catalogos/sucursales" element={<ProtectedRoute><CatalogosSucursales /></ProtectedRoute>} />
               
               {/* Desempeño System Routes */}
-              <Route path="/desempeno/dashboard" element={<ProtectedRoute><DesempenoDashboard /></ProtectedRoute>} />
-              <Route path="/desempeno/estado-resultados" element={<ProtectedRoute><EstadoResultados /></ProtectedRoute>} />
-              <Route path="/desempeno/ventas-metas" element={<ProtectedRoute><VentasMetas /></ProtectedRoute>} />
-              <Route path="/desempeno/gastos" element={<ProtectedRoute><Gastos /></ProtectedRoute>} />
+              <Route path="/desempeno/dashboard" element={<ProtectedRoute requireAdmin><DesempenoDashboard /></ProtectedRoute>} />
+              <Route path="/desempeno/estado-resultados" element={<ProtectedRoute requireAdmin><EstadoResultados /></ProtectedRoute>} />
+              <Route path="/desempeno/ventas-metas" element={<ProtectedRoute requireAdmin><VentasMetas /></ProtectedRoute>} />
+              <Route path="/desempeno/gastos" element={<ProtectedRoute requireAdmin><Gastos /></ProtectedRoute>} />
               <Route path="/desempeno/importar" element={<ProtectedRoute requireAdmin><ImportarDatos /></ProtectedRoute>} />
               
               {/* Legacy routes - redirect to new structure */}

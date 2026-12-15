@@ -1,13 +1,31 @@
 import { useNavigate } from "react-router-dom";
-import { Building2, Receipt, BookOpen, TrendingUp } from "lucide-react";
+import { Building2, Receipt, BookOpen, TrendingUp, LogOut } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useAuth } from "@/contexts/AuthContext";
+import { isModuleLocked, COMING_SOON_LABEL, type ModuleId } from "@/lib/moduleAccess";
+import { cn } from "@/lib/utils";
+import menuBackground from "@/assets/menu-background.jpg.asset.json";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useCompanySettings } from "@/hooks/useCompanySettings";
 
 const AppSelector = () => {
   const navigate = useNavigate();
   const { settings: companySettings } = useCompanySettings();
+  const { isAdmin, signOut } = useAuth();
 
-  const apps = [
+  const handleSignOut = async () => {
+    await signOut();
+    navigate("/auth");
+  };
+
+  const apps: {
+    id: ModuleId;
+    title: string;
+    description: string;
+    icon: typeof Building2;
+    path: string;
+    gradient: string;
+  }[] = [
     {
       id: "banking",
       title: "Sistema Bancario",
@@ -43,8 +61,20 @@ const AppSelector = () => {
   ];
 
   return (
-    <div className="min-h-screen bg-background flex flex-col items-center justify-center p-4">
-      <div className="text-center mb-12">
+    <div
+      className="relative min-h-screen bg-background bg-cover bg-center flex flex-col items-center justify-center p-4"
+      style={{ backgroundImage: `url(${menuBackground.url})` }}
+    >
+      <div className="absolute inset-0 bg-background/60" aria-hidden="true" />
+      <Button
+        variant="outline"
+        onClick={handleSignOut}
+        className="absolute top-4 right-4 z-10 gap-2"
+      >
+        <LogOut className="h-4 w-4" />
+        Cerrar sesión
+      </Button>
+      <div className="relative z-10 text-center mb-12">
         {companySettings?.logo_url ? (
           <img 
             src={companySettings.logo_url} 
@@ -59,12 +89,21 @@ const AppSelector = () => {
         <p className="text-muted-foreground">Selecciona la aplicación a la que deseas acceder</p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl w-full">
-        {apps.map((app) => (
+      <div className="relative z-10 grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl w-full">
+        {apps.map((app) => {
+          const locked = isModuleLocked(app.id, isAdmin);
+          return (
           <Card 
             key={app.id}
-            className="cursor-pointer hover:shadow-xl transition-all duration-300 hover:-translate-y-1 border-2 hover:border-primary/50"
-            onClick={() => navigate(app.path)}
+            data-testid={`module-${app.id}`}
+            aria-disabled={locked}
+            className={cn(
+              "border-2 transition-all duration-300",
+              locked
+                ? "cursor-not-allowed grayscale [&>*]:opacity-50"
+                : "cursor-pointer hover:shadow-xl hover:-translate-y-1 hover:border-primary/50"
+            )}
+            onClick={locked ? undefined : () => navigate(app.path)}
           >
             <CardHeader className="text-center pb-2">
               <div className={`w-16 h-16 mx-auto rounded-full bg-gradient-to-br ${app.gradient} flex items-center justify-center mb-4`}>
@@ -76,9 +115,15 @@ const AppSelector = () => {
               <CardDescription className="text-center">
                 {app.description}
               </CardDescription>
+              {locked && (
+                <p className="mt-3 text-center text-sm font-medium text-muted-foreground">
+                  {COMING_SOON_LABEL}
+                </p>
+              )}
             </CardContent>
           </Card>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

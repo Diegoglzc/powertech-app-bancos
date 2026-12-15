@@ -51,6 +51,28 @@ export interface CreateRecurringChargeData {
   is_automatic: boolean;
 }
 
+// Scheduled payments are created by the database (see AGENTS.md). This asks it,
+// once per day and browser session, to top up the 12-month window.
+let scheduledPaymentsCheckedOn: string | null = null;
+
+async function ensureScheduledPayments(force = false): Promise<number> {
+  const today = new Date().toDateString();
+  if (!force && scheduledPaymentsCheckedOn === today) return 0;
+  const { data, error } = await supabase.rpc('sync_recurring_charge_instances');
+  if (error) throw error;
+  scheduledPaymentsCheckedOn = today;
+  return data ?? 0;
+}
+
+async function ensureScheduledPaymentsQuietly() {
+  try {
+    await ensureScheduledPayments();
+  } catch (error) {
+    // Never hide the existing payments because the top-up failed.
+    console.error('No se pudieron revisar los pagos programados:', error);
+  }
+}
+
 export function useRecurringCharges() {
   return useQuery({
     queryKey: ['recurring-charges'],
@@ -75,6 +97,8 @@ export function useRecurringChargeInstances(chargeId?: string) {
   return useQuery({
     queryKey: ['recurring-charge-instances', chargeId],
     queryFn: async () => {
+      await ensureScheduledPaymentsQuietly();
+
       let query = supabase
         .from('recurring_charge_instances')
         .select(`
@@ -105,17 +129,21 @@ export function usePendingPayments() {
     queryFn: async () => {
       const today = new Date().toISOString().split('T')[0];
       const nextWeek = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-      
+
+      await ensureScheduledPaymentsQuietly();
+
+      // Paused charges do not alert.
       const { data, error } = await supabase
         .from('recurring_charge_instances')
         .select(`
           *,
-          recurring_charge:recurring_charges(
+          recurring_charge:recurring_charges!inner(
             *,
             contact:contacts(name),
             account:bank_accounts(account_alias)
           )
         `)
+        .eq('recurring_charge.is_active', true)
         .in('status', ['pending', 'overdue'])
         .lte('due_date', nextWeek)
         .order('due_date', { ascending: true });
@@ -140,14 +168,7 @@ export function useCreateRecurringCharge() {
 
       if (error) throw error;
 
-      const instances = generateInstances(charge, 12);
-      if (instances.length > 0) {
-        const { error: instanceError } = await supabase
-          .from('recurring_charge_instances')
-          .insert(instances);
-        if (instanceError) throw instanceError;
-      }
-
+      // The database schedules the payments of the new charge.
       return charge;
     },
     onSuccess: () => {
@@ -202,6 +223,8 @@ export function useToggleRecurringChargeStatus() {
     },
     onSuccess: (_, { is_active }) => {
       queryClient.invalidateQueries({ queryKey: ['recurring-charges'] });
+      queryClient.invalidateQueries({ queryKey: ['recurring-charge-instances'] });
+      queryClient.invalidateQueries({ queryKey: ['pending-payments'] });
       toast({ title: is_active ? 'Cargo activado' : 'Cargo desactivado' });
     },
     onError: (error: Error) => {
@@ -259,65 +282,21 @@ export function useUpdateChargeInstance() {
   });
 }
 
-function generateInstances(charge: any, monthsAhead: number) {
-  const instances: any[] = [];
-  const startDate = new Date(charge.start_date);
-  const endDate = charge.end_date ? new Date(charge.end_date) : null;
-  const maxDate = new Date();
-  maxDate.setMonth(maxDate.getMonth() + monthsAhead);
+export function useSyncScheduledPayments() {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
 
-  let currentDate = new Date(startDate);
-  currentDate.setDate(Math.min(charge.payment_day, getDaysInMonth(currentDate)));
-
-  while (currentDate <= maxDate && (!endDate || currentDate <= endDate)) {
-    instances.push({
-      recurring_charge_id: charge.id,
-      due_date: currentDate.toISOString().split('T')[0],
-      expected_amount: charge.amount,
-      status: currentDate < new Date() ? 'overdue' : 'pending',
-    });
-
-    currentDate = getNextDate(currentDate, charge.periodicity, charge.payment_day);
-  }
-
-  return instances;
-}
-
-function getDaysInMonth(date: Date): number {
-  return new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
-}
-
-function getNextDate(date: Date, periodicity: string, paymentDay: number): Date {
-  const next = new Date(date);
-  
-  switch (periodicity) {
-    case 'weekly':
-      next.setDate(next.getDate() + 7);
-      break;
-    case 'biweekly':
-      next.setDate(next.getDate() + 14);
-      break;
-    case 'monthly':
-      next.setMonth(next.getMonth() + 1);
-      next.setDate(Math.min(paymentDay, getDaysInMonth(next)));
-      break;
-    case 'bimonthly':
-      next.setMonth(next.getMonth() + 2);
-      next.setDate(Math.min(paymentDay, getDaysInMonth(next)));
-      break;
-    case 'quarterly':
-      next.setMonth(next.getMonth() + 3);
-      next.setDate(Math.min(paymentDay, getDaysInMonth(next)));
-      break;
-    case 'semiannual':
-      next.setMonth(next.getMonth() + 6);
-      next.setDate(Math.min(paymentDay, getDaysInMonth(next)));
-      break;
-    case 'annual':
-      next.setFullYear(next.getFullYear() + 1);
-      next.setDate(Math.min(paymentDay, getDaysInMonth(next)));
-      break;
-  }
-  
-  return next;
+  return useMutation({
+    mutationFn: () => ensureScheduledPayments(true),
+    onSuccess: (created) => {
+      queryClient.invalidateQueries({ queryKey: ['recurring-charge-instances'] });
+      queryClient.invalidateQueries({ queryKey: ['pending-payments'] });
+      toast({
+        title: created > 0 ? `Se programaron ${created} pagos faltantes` : 'Los pagos programados están al día',
+      });
+    },
+    onError: (error: Error) => {
+      toast({ title: 'Error al revisar los pagos', description: error.message, variant: 'destructive' });
+    },
+  });
 }

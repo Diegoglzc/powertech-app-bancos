@@ -5,9 +5,9 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { Plus, Edit, Trash2, ToggleLeft, ToggleRight, CalendarClock, CreditCard, Building2, Repeat } from 'lucide-react';
+import { Plus, Edit, Trash2, ToggleLeft, ToggleRight, CalendarClock, CreditCard, Building2, Repeat, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { useRecurringCharges, useToggleRecurringChargeStatus, useDeleteRecurringCharge, RecurringCharge } from '@/hooks/useRecurringCharges';
+import { useRecurringCharges, useToggleRecurringChargeStatus, useDeleteRecurringCharge, useSyncScheduledPayments, RecurringCharge } from '@/hooks/useRecurringCharges';
 import { useBankAccounts } from '@/hooks/useBankAccounts';
 import { useContacts } from '@/hooks/useContacts';
 import { useCategories } from '@/hooks/useCategories';
@@ -39,6 +39,7 @@ export default function RecurringCharges() {
   const { data: categories = [] } = useCategories();
   const toggleStatus = useToggleRecurringChargeStatus();
   const deleteCharge = useDeleteRecurringCharge();
+  const syncPayments = useSyncScheduledPayments();
   const { isAdmin } = useAuth();
 
   const suppliers = contacts.filter(c => c.type === 'supplier' && c.is_active);
@@ -147,7 +148,7 @@ export default function RecurringCharges() {
       </div>
 
       {/* Actions */}
-      <div className="flex justify-between items-center mb-4">
+      <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
         <h2 className="text-lg font-semibold">
           {filterPeriodicity ? `Cargos ${PERIODICITY_LABELS[filterPeriodicity]}es` : 'Todos los Cargos'}
           {filterPeriodicity && (
@@ -156,6 +157,11 @@ export default function RecurringCharges() {
             </Button>
           )}
         </h2>
+        <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="outline" onClick={() => syncPayments.mutate()} disabled={syncPayments.isPending}>
+          <RefreshCw className={cn('h-4 w-4 mr-2', syncPayments.isPending && 'animate-spin')} />
+          Revisar pagos programados
+        </Button>
         <Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
           <DialogTrigger asChild>
             <Button onClick={() => setEditingCharge(null)}>
@@ -176,6 +182,7 @@ export default function RecurringCharges() {
             />
           </DialogContent>
         </Dialog>
+        </div>
       </div>
 
       {/* Table */}

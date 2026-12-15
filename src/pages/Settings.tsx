@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -52,6 +53,7 @@ function hexToHsl(hex: string): string {
 }
 
 export default function Settings() {
+  const queryClient = useQueryClient();
   const { isAdmin } = useAuth();
   const { settings, isLoading, updateSettings, uploadLogo, resetSettings } = useCompanySettings();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -217,6 +219,12 @@ export default function Settings() {
           .from('bank_accounts')
           .update({ current_balance: 0, initial_balance: 0, initial_balance_date: null })
           .neq('id', '00000000-0000-0000-0000-000000000000');
+
+        // Recurring charges survive a partial reset: schedule their payments again from today.
+        const { error: scheduleError } = await supabase.rpc('sync_recurring_charge_instances');
+        if (scheduleError) throw scheduleError;
+        queryClient.invalidateQueries({ queryKey: ['recurring-charge-instances'] });
+        queryClient.invalidateQueries({ queryKey: ['pending-payments'] });
 
         toast.success('Reseteo parcial realizado. Ahora captura los saldos iniciales.');
         setConfirmDialogOpen(false);

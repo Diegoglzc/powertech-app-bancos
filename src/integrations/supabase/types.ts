@@ -1540,6 +1540,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      generate_recurring_charge_instances: {
+        Args: { _charge_id?: string; _from?: string }
+        Returns: number
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -1548,6 +1552,10 @@ export type Database = {
         Returns: boolean
       }
       is_approved_user: { Args: { _user_id: string }; Returns: boolean }
+      sync_recurring_charge_instances: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
     }
     Enums: {
       account_type: "checking" | "savings" | "credit" | "investment"

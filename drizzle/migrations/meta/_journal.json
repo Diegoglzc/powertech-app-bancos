@@ -43,6 +43,13 @@
       "when": 1797377668476,
       "tag": "0005_recurring_charge_status",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797378472198,
+      "tag": "0006_restrict_data_to_approved_users",
+      "breakpoints": true
     }
   ]
 }

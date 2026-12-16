@@ -34,7 +34,7 @@ interface BankReportData {
   }[];
 }
 
-export const generateDailyBankReport = async (
+export const buildDailyBankReport = (
   reportDate: string,
   banksData: BankReportData[],
   logoBase64?: string
@@ -346,7 +346,21 @@ export const generateDailyBankReport = async (
 
   // Save the PDF
   const fileName = `Reporte_Diario_Bancos_${reportDate}.pdf`;
-  doc.save(fileName);
-  
+  return { fileName, blob: doc.output('blob') };
+};
+
+/** Conserva el uso anterior para otras pantallas. */
+export const generateDailyBankReport = async (
+  reportDate: string, banksData: BankReportData[], logoBase64?: string,
+) => {
+  const { blob, fileName } = buildDailyBankReport(reportDate, banksData, logoBase64);
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
   return fileName;
 };

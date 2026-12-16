@@ -49,7 +49,7 @@ import { toast } from 'sonner';
 import { useBankAccounts } from '@/hooks/useBankAccounts';
 import { useBanks } from '@/hooks/useBanks';
 import { supabase } from '@/integrations/supabase/client';
-import { generateDailyBankReport } from '@/utils/generateDailyBankReport';
+import { buildDailyBankReport } from '@/utils/generateDailyBankReport';
 import { generateCashFlowReport, determineGranularity } from '@/utils/generateCashFlowReport';
 import { useCashFlowEntries } from '@/hooks/useCashFlowEntries';
 import { useRecurringChargeInstances } from '@/hooks/useRecurringCharges';
@@ -71,6 +71,7 @@ interface AccountBalancePreview {
 interface PreparedReportData {
   banksData: any[];
   accountBalances: AccountBalancePreview[];
+  file: { fileName: string; blob: Blob };
 }
 
 export default function Reports() {
@@ -87,6 +88,11 @@ export default function Reports() {
   const [logoBase64, setLogoBase64] = useState<string | undefined>(undefined);
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
   const [preparedReportData, setPreparedReportData] = useState<PreparedReportData | null>(null);
+  const [dailyDownload, setDailyDownload] = useState<{ url: string; fileName: string } | null>(null);
+  useEffect(() => {
+    if (!dailyDownload) return;
+    return () => { URL.revokeObjectURL(dailyDownload.url); };
+  }, [dailyDownload]);
   
   const [cashFlowStartDate, setCashFlowStartDate] = useState(new Date().toISOString().split('T')[0]);
   const [cashFlowEndDate, setCashFlowEndDate] = useState(new Date().toISOString().split('T')[0]);
@@ -258,7 +264,9 @@ export default function Reports() {
       }
 
       // Store prepared data and show confirmation dialog
-      setPreparedReportData({ banksData, accountBalances });
+      // El archivo queda listo antes del clic de confirmación, sin perder la activación del usuario.
+      const file = buildDailyBankReport(dailyReportDate, banksData, logoBase64);
+      setPreparedReportData({ banksData, accountBalances, file });
       setShowConfirmDialog(true);
       
     } catch (error) {
@@ -276,8 +284,17 @@ export default function Reports() {
     setIsGeneratingDaily(true);
     
     try {
-      const fileName = await generateDailyBankReport(dailyReportDate, preparedReportData.banksData, logoBase64);
-      toast.success(`Reporte generado: ${fileName}`);
+      const { fileName, blob } = preparedReportData.file;
+      const url = URL.createObjectURL(blob);
+      setDailyDownload({ url, fileName });
+      // Descarga directa en el clic, sin esperar la generación del PDF.
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      toast.success('PDF listo. Si no se descargó, usa Descargar reporte de bancos.');
       
       // Notify admins about the report generation
       const userEmail = user?.email?.split('@')[0] || 'Un usuario';
@@ -485,6 +502,21 @@ export default function Reports() {
                   </>
                 )}
               </Button>
+              {dailyDownload && (
+                <div className="mt-3 rounded-lg border border-border p-3 space-y-2">
+                  <p className="text-sm text-muted-foreground break-all">{dailyDownload.fileName}</p>
+                  <Button asChild variant="outline" className="w-full">
+                    <a href={dailyDownload.url} download={dailyDownload.fileName}>
+                      <Download className="h-4 w-4 mr-2" />
+                      Descargar reporte de bancos
+                    </a>
+                  </Button>
+                  <a href={dailyDownload.url} target="_blank" rel="noopener noreferrer"
+                    className="block text-center text-sm text-primary underline">
+                    Abrir PDF
+                  </a>
+                </div>
+              )}
             </div>
 
             <div className="border-t border-border pt-4">

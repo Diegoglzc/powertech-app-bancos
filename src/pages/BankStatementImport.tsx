@@ -19,7 +19,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { ContactDropdownWithFilter } from '@/components/contacts/ContactDropdownWithFilter';
 import { SupplierQuickDialog } from '@/components/contacts/SupplierQuickDialog';
-import { isTaxOnlyCategory } from '@/lib/taxSuppliers';
+import { isTaxOnlyCategory, supplierAllowedForCategory } from '@/lib/taxSuppliers';
 import { ClientFormDialog } from '@/components/clients/ClientFormDialog';
 import { StatementSheet, type RowStatus } from '@/components/statements/StatementSheet';
 import { RecentStatementImports } from '@/components/statements/RecentStatementImports';
@@ -566,14 +566,20 @@ export default function BankStatementImport() {
   };
 
   const applyBulkParty = (type: SheetRow['type'], partyId: string) => {
-    const applies = (row: SheetRow) =>
+    const carriesParty = (row: SheetRow) =>
       selected.has(row.id) && row.type === type && rulesForRow(row, categoriesById).party !== 'none';
+    // Una fila con categoría de impuestos solo recibe un proveedor marcado para impuestos.
+    const supplier = type === 'expense' ? supplierOptions.find((s) => s.id === partyId) : undefined;
+    const applies = (row: SheetRow) =>
+      carriesParty(row) && (type === 'income' || supplierAllowedForCategory(supplier, categoriesById.get(row.categoryId)));
     const targets = rows.filter(applies);
     if (targets.length === 0) {
       toast.error(
         type === 'income'
           ? 'Ningún ingreso seleccionado lleva cliente.'
-          : 'Ningún egreso seleccionado lleva proveedor.',
+          : rows.some(carriesParty)
+            ? 'Ese proveedor no está marcado para pago de impuestos.'
+            : 'Ningún egreso seleccionado lleva proveedor.',
       );
       return;
     }

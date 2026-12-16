@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQueries } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { toast } from 'sonner';
 import {
-  AlertTriangle, CalendarClock, CheckCircle2, Download, FileUp, Loader2, Plus, RotateCcw, Trash2, Undo2, XCircle,
+  AlertTriangle, ArrowLeftRight, CalendarClock, CheckCircle2, Download, FileUp, Loader2, Plus, RotateCcw, Trash2, Undo2, XCircle,
 } from 'lucide-react';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { Button } from '@/components/ui/button';
@@ -21,6 +22,7 @@ import { SupplierQuickDialog } from '@/components/contacts/SupplierQuickDialog';
 import { ClientFormDialog } from '@/components/clients/ClientFormDialog';
 import { StatementSheet, type RowStatus } from '@/components/statements/StatementSheet';
 import { RecentStatementImports } from '@/components/statements/RecentStatementImports';
+import { TransferExchangeDialog, type TransferExchangeTarget } from '@/components/statements/TransferExchangeDialog';
 import { useAuth } from '@/contexts/AuthContext';
 import { useBankAccounts } from '@/hooks/useBankAccounts';
 import { useCategories } from '@/hooks/useCategories';
@@ -35,11 +37,14 @@ import {
   type BatchRow, type StatementImport,
 } from '@/hooks/useBankStatements';
 import {
-  accountMismatch, buildSheetRows, CHARGE_DAY_TOLERANCE, checkFinalBalance, DUPLICATE_DAY_TOLERANCE, findDuplicates,
-  isValidIsoDate, linkChargeToRow, matchPendingCharges, newRowId, overlappingImports,
-  parseAmount, reconcileStatement, rowErrors, rowRules, runningBalanceMismatches, sha256Hex, shiftIsoDate, sortIncomeFirst, suggestForRows,
-  type CategoryLite, type ExistingMovement, type ExtractedStatement, type PendingCharge, type SheetRow,
+  accountMismatch, applyCategoryRules, buildSheetRows, CHARGE_DAY_TOLERANCE, checkFinalBalance, counterpartBalanceProblems,
+  DUPLICATE_DAY_TOLERANCE, findCounterpartDuplicates, findDuplicates,
+  isTransferRow, isValidIsoDate, linkChargeToRow, matchPendingCharges, newRowId, overlappingImports,
+  parseAmount, reconcileStatement, resolveTransfer, rowErrors, rulesForRow, runningBalanceMismatches, sha256Hex, shiftIsoDate,
+  sortIncomeFirst, suggestForRows, TRANSFER_CATEGORY_NAME,
+  type CategoryLite, type ExistingMovement, type ExtractedStatement, type PendingCharge, type SheetRow, type TransferAccount,
 } from '@/lib/bankStatement';
+import { transferKind } from '@/lib/transfer';
 import { buildMovementDescription } from '@/lib/movementDescription';
 import { cn } from '@/lib/utils';
 import { canCreateStatementParty } from '@/lib/catalogAccess';
@@ -103,7 +108,9 @@ export default function BankStatementImport() {
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [acknowledged, setAcknowledged] = useState<Record<string, boolean>>({});
-  const [result, setResult] = useState<{ saved: number; skipped: number; chargesPaid: number } | null>(null);
+  const [result, setResult] = useState<{ saved: number; skipped: number; chargesPaid: number; transfers: number } | null>(null);
+  // Fila cuyo traspaso entre monedas está capturando su tipo de cambio.
+  const [exchangeRowId, setExchangeRowId] = useState<string | null>(null);
   // Fila desde la que se está dando de alta un cliente o proveedor.
   const [addParty, setAddParty] = useState<{ rowId: string; type: SheetRow['type'] } | null>(null);
 
@@ -138,6 +145,31 @@ export default function BankStatementImport() {
 
   const personNames = useMemo(() => collaborators.map((c) => c.name), [collaborators]);
 
+  // Traspasos: la cuenta del extracto y las demás cuentas propias con moneda compatible.
+  const ownAccount = useMemo(
+    () => (account ? { id: account.id, alias: account.account_alias, currency: account.currency as string } : null),
+    [account],
+  );
+  const transferAccounts = useMemo<TransferAccount[]>(
+    () =>
+      account
+        ? activeAccounts
+            .filter((a) => a.id !== account.id && transferKind(account.currency, a.currency) !== null)
+            .map((a) => ({
+              id: a.id,
+              alias: a.account_alias,
+              currency: a.currency,
+              bankName: (a as { banks?: { name?: string } | null }).banks?.name ?? null,
+              accountNumber: a.account_number,
+              accountType: a.account_type,
+              currentBalance: Number(a.current_balance),
+              creditLimit: a.credit_limit,
+            }))
+        : [],
+    [activeAccounts, account],
+  );
+  const transferAccountsById = useMemo(() => new Map(transferAccounts.map((a) => [a.id, a])), [transferAccounts]);
+
   useUnsavedChangesGuard(step === 'review', UNSAVED_MESSAGE);
 
   // Avance aproximado mientras la IA lee el extracto.
@@ -153,9 +185,7 @@ export default function BankStatementImport() {
       category: sheetCategories.some((c) => c.id === charge.categoryId && c.type === 'expense'),
       supplier: supplierOptions.some((s) => s.id === charge.contactId),
     });
-    return next.partyId && rowRules(categoriesById.get(next.categoryId)).party === 'none'
-      ? { ...next, partyId: '', suggestedParty: false }
-      : next;
+    return applyCategoryRules(next, categoriesById);
   };
 
   // ---------- Paso 1 y 2: archivo y extracción ----------
@@ -227,6 +257,8 @@ export default function BankStatementImport() {
         allowedCategoryIds,
         clients,
         suppliers: supplierOptions,
+        account: ownAccount,
+        transferAccounts,
       });
       const duplicates = findDuplicates(initialRows, inPeriod);
       initialRows = initialRows.map((row) => (duplicates.has(row.id) ? { ...row, include: false } : row));
@@ -283,11 +315,9 @@ export default function BankStatementImport() {
     [rows],
   );
 
-  // Una categoría sin cliente/proveedor (viáticos, caja chica, no identificado) lo quita de la fila.
-  const withoutPartyIfNotApplicable = (row: SheetRow): SheetRow =>
-    row.partyId && rowRules(categoriesById.get(row.categoryId)).party === 'none'
-      ? { ...row, partyId: '', suggestedParty: false }
-      : row;
+  // Una categoría sin cliente/proveedor (viáticos, caja chica, no identificado) lo quita de la fila,
+  // y un traspaso deja la fila sin cliente, proveedor, referencia ni cargo recurrente.
+  const withoutPartyIfNotApplicable = (row: SheetRow): SheetRow => applyCategoryRules(row, categoriesById);
 
   // Liga (o desliga, con null) la fila a un pago programado; cada pago va en una sola fila.
   const handleLinkCharge = (rowId: string, instanceId: string | null) => {
@@ -301,10 +331,34 @@ export default function BankStatementImport() {
   };
 
   const handleRowChange = (id: string, patch: Partial<SheetRow>, field: string) => {
+    // El tipo de cambio capturado vale para un monto y una cuenta: si cambian, se pide de nuevo.
+    const resetExchange = field === 'amount' || field === 'transferAccountId';
     commit(
-      rows.map((row) => (row.id === id ? withoutPartyIfNotApplicable({ ...row, ...patch }) : row)),
+      rows.map((row) =>
+        row.id === id
+          ? withoutPartyIfNotApplicable({
+              ...row,
+              ...(resetExchange ? { transferRate: '', transferCounterAmount: '' } : {}),
+              ...patch,
+            })
+          : row,
+      ),
       `${id}:${field}`,
     );
+    if (field === 'transferAccountId') {
+      const other = transferAccountsById.get(patch.transferAccountId ?? '');
+      if (other && account && other.currency !== account.currency) openExchange(id);
+    }
+  };
+
+  // El tipo de cambio se calcula sobre el monto de la fila, así que debe estar capturado antes.
+  const openExchange = (id: string) => {
+    const amount = parseAmount(rows.find((row) => row.id === id)?.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      toast.error('Escribe primero el monto de la fila para capturar el tipo de cambio.');
+      return;
+    }
+    setExchangeRowId(id);
   };
 
   const undo = () => {
@@ -323,6 +377,7 @@ export default function BankStatementImport() {
         id: newRowId(), include: true, date: meta.periodEnd || meta.periodStart || '', type,
         amount: '', description: '', bankReference: '', reference: '', categoryId: '', partyId: '', printedBalance: null,
         page: null, manual: true, suggestedCategory: false, suggestedParty: false, chargeInstanceId: '',
+        transferAccountId: '', transferRate: '', transferCounterAmount: '',
       },
     ]);
     setOnlyErrors(false);
@@ -340,17 +395,58 @@ export default function BankStatementImport() {
     [meta.opening, rows],
   );
 
+  // Movimientos ya capturados en las otras cuentas de los traspasos, para no registrarlos dos veces allá.
+  const counterpartIds = useMemo(
+    () => [...new Set(rows.filter((row) => isTransferRow(row) && row.transferAccountId).map((row) => row.transferAccountId!))].sort(),
+    [rows],
+  );
+  const counterpartRange = useMemo(() => {
+    const dates = rows.map((row) => row.date).filter(isValidIsoDate).sort();
+    const start = meta.periodStart || dates[0];
+    const end = meta.periodEnd || dates[dates.length - 1];
+    return isValidIsoDate(start) && isValidIsoDate(end)
+      ? { start: shiftIsoDate(start, -DUPLICATE_DAY_TOLERANCE), end: shiftIsoDate(end, DUPLICATE_DAY_TOLERANCE) }
+      : null;
+  }, [rows, meta.periodStart, meta.periodEnd]);
+  const counterpartQueries = useQueries({
+    queries: counterpartIds.map((id) => ({
+      queryKey: ['statement-counterpart-movements', id, counterpartRange?.start, counterpartRange?.end],
+      queryFn: () => fetchMovementsInPeriod(id, counterpartRange!.start, counterpartRange!.end),
+      enabled: step === 'review' && !!counterpartRange,
+      staleTime: 0,
+    })),
+  });
+  const counterpartLoading = counterpartQueries.some((query) => query.isFetching && !query.data);
+  const counterpartFailed = counterpartQueries.some((query) => query.isError);
+  // Cambia cuando llega una lectura nueva de cualquiera de las otras cuentas.
+  const counterpartVersion = counterpartQueries.map((query) => query.dataUpdatedAt).join(',');
+  const counterpartDuplicates = useMemo(
+    () =>
+      findCounterpartDuplicates(
+        rows,
+        ownAccount,
+        transferAccountsById,
+        new Map(counterpartIds.map((id, index) => [id, counterpartQueries[index]?.data ?? []])),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rows, ownAccount, transferAccountsById, counterpartIds, counterpartVersion],
+  );
+
   const statusById = useMemo(() => {
-    const ctx = { periodStart: meta.periodStart || null, periodEnd: meta.periodEnd || null, categoriesById };
+    const ctx = {
+      periodStart: meta.periodStart || null, periodEnd: meta.periodEnd || null, categoriesById,
+      account: ownAccount, transferAccounts: transferAccountsById,
+    };
     const map = new Map<string, RowStatus>();
     for (const row of rows) {
       const errors = rowErrors(row, ctx);
+      const repeated = [duplicates.get(row.id), counterpartDuplicates.get(row.id)].filter(Boolean) as string[];
       if (errors.length > 0) map.set(row.id, { kind: 'error', reasons: errors });
-      else if (duplicates.has(row.id)) map.set(row.id, { kind: 'duplicate', reasons: [duplicates.get(row.id)!] });
+      else if (repeated.length > 0) map.set(row.id, { kind: 'duplicate', reasons: repeated });
       else map.set(row.id, { kind: 'new', reasons: [] });
     }
     return map;
-  }, [rows, meta.periodStart, meta.periodEnd, categoriesById, duplicates]);
+  }, [rows, meta.periodStart, meta.periodEnd, categoriesById, duplicates, counterpartDuplicates, ownAccount, transferAccountsById]);
 
   // La hoja lista siempre los ingresos primero; `rows` conserva el orden del documento.
   const visibleRows = useMemo(
@@ -396,6 +492,7 @@ export default function BankStatementImport() {
     [rows],
   );
   const linkedIncluded = included.filter((row) => row.chargeInstanceId).length;
+  const transfersIncluded = included.filter(isTransferRow).length;
 
   const warnings = useMemo(() => {
     const list: { key: string; text: string }[] = [];
@@ -426,10 +523,24 @@ export default function BankStatementImport() {
         text: `El periodo de este extracto se cruza con ${overlaps.length === 1 ? 'una carga anterior' : `${overlaps.length} cargas anteriores`} de esta cuenta: ${shown}${overlaps.length > 3 ? '; y otras' : ''}. Revisa que las fechas repetidas no se guarden dos veces.`,
       });
     }
+    if (counterpartDuplicates.size > 0) {
+      const reasons = [...counterpartDuplicates.values()];
+      list.push({
+        key: 'transfer-duplicate',
+        text: `${reasons.length === 1 ? 'Un traspaso ya parece registrado' : `${reasons.length} traspasos ya parecen registrados`} en la otra cuenta: ${reasons.slice(0, 3).join('; ')}${reasons.length > 3 ? '; y otros' : ''}. Si ya están capturados allá, desmarca esas filas.`,
+      });
+    }
+    if (counterpartFailed) {
+      list.push({
+        key: 'transfer-unchecked',
+        text: 'No se pudo revisar si los traspasos ya están capturados en la otra cuenta. Revísalo en Movimientos antes de guardar.',
+      });
+    }
     return list;
-  }, [reconciliation, mismatchProblems, previousImports, overlaps, currency]);
+  }, [reconciliation, mismatchProblems, previousImports, overlaps, currency, counterpartDuplicates, counterpartFailed]);
 
-  const canSave = stats.included > 0 && stats.errors === 0 && stats.uncategorized === 0 && !saveBatch.isPending;
+  const canSave =
+    stats.included > 0 && stats.errors === 0 && stats.uncategorized === 0 && !saveBatch.isPending && !counterpartLoading;
 
   const applyBulkCategory = (categoryId: string) => {
     const category = categoriesById.get(categoryId);
@@ -450,7 +561,7 @@ export default function BankStatementImport() {
 
   const applyBulkParty = (type: SheetRow['type'], partyId: string) => {
     const applies = (row: SheetRow) =>
-      selected.has(row.id) && row.type === type && rowRules(categoriesById.get(row.categoryId)).party !== 'none';
+      selected.has(row.id) && row.type === type && rulesForRow(row, categoriesById).party !== 'none';
     const targets = rows.filter(applies);
     if (targets.length === 0) {
       toast.error(
@@ -469,12 +580,16 @@ export default function BankStatementImport() {
 
   // Igual que en la captura manual: Categoría - Cliente/Proveedor - Referencia.
   const reportDescription = (row: SheetRow) => {
+    if (isTransferRow(row)) {
+      const transfer = resolveTransfer(row, ownAccount, transferAccountsById);
+      return transfer.ok ? transfer.description : '';
+    }
     const category = categoriesById.get(row.categoryId);
     if (!category) return '';
     return buildMovementDescription({
       categoryName: category.name,
       inputMode: category.input_mode,
-      entityName: rowRules(category).party === 'none' ? '' : partyName(row),
+      entityName: rulesForRow(row, categoriesById).party === 'none' ? '' : partyName(row),
       reference: row.reference,
       description: row.reference,
     });
@@ -486,8 +601,11 @@ export default function BankStatementImport() {
       Fecha: row.date,
       Tipo: row.type === 'income' ? 'Ingreso' : 'Egreso',
       Monto: toNumberOrNull(row.amount),
-      Categoría: categoriesById.get(row.categoryId)?.name ?? '',
+      Categoría: isTransferRow(row) ? TRANSFER_CATEGORY_NAME : categoriesById.get(row.categoryId)?.name ?? '',
       'Cliente / Proveedor': partyName(row),
+      'Cuenta del traspaso': isTransferRow(row) ? transferAccountsById.get(row.transferAccountId ?? '')?.alias ?? '' : '',
+      'Tipo de cambio': isTransferRow(row) && row.transferRate ? Number(row.transferRate) : '',
+      'Monto en la otra moneda': isTransferRow(row) && row.transferCounterAmount ? Number(row.transferCounterAmount) : '',
       Referencia: row.reference,
       'Descripción para reporte': reportDescription(row),
       'Descripción del banco (solo consulta)': row.description,
@@ -522,8 +640,37 @@ export default function BankStatementImport() {
       return;
     }
 
+    const transferProblems = counterpartBalanceProblems(rows, ownAccount, transferAccountsById);
+    if (transferProblems.length > 0) {
+      toast.error(transferProblems[0]);
+      return;
+    }
+
+    if (included.some((row) => isTransferRow(row) && !resolveTransfer(row, ownAccount, transferAccountsById).ok)) {
+      toast.error('Hay un traspaso incompleto. Revisa su cuenta y su tipo de cambio.');
+      return;
+    }
+
     const payload: BatchRow[] = included.map((row) => {
-      const partyId = rowRules(categoriesById.get(row.categoryId)).party === 'none' ? null : row.partyId || null;
+      const transfer = isTransferRow(row) ? resolveTransfer(row, ownAccount, transferAccountsById) : null;
+      if (transfer && transfer.ok) {
+        return {
+          movement_date: row.date,
+          type: row.type,
+          amount: parseAmount(row.amount),
+          description: transfer.description,
+          reference: null,
+          bank_description: row.description.trim() || null,
+          category_id: null,
+          client_id: null,
+          contact_id: null,
+          recurring_instance_id: null,
+          transfer_account_id: transfer.other.id,
+          transfer_amount: transfer.counterAmount,
+          transfer_rate: transfer.rate,
+        };
+      }
+      const partyId = rulesForRow(row, categoriesById).party === 'none' ? null : row.partyId || null;
       return {
         movement_date: row.date,
         type: row.type,
@@ -558,6 +705,7 @@ export default function BankStatementImport() {
         saved: saved.saved_count,
         skipped: rows.length - included.length,
         chargesPaid: saved.charges_paid ?? 0,
+        transfers: saved.transfers ?? 0,
       });
       setConfirmOpen(false);
       setStep('done');
@@ -598,6 +746,18 @@ export default function BankStatementImport() {
   const discard = () => {
     if (window.confirm(UNSAVED_MESSAGE)) reset();
   };
+
+  const exchangeRow = rows.find((row) => row.id === exchangeRowId);
+  const exchangeOther = exchangeRow ? transferAccountsById.get(exchangeRow.transferAccountId ?? '') : undefined;
+  const exchangeTarget: TransferExchangeTarget | null =
+    exchangeRow && exchangeOther && ownAccount && exchangeOther.currency !== ownAccount.currency
+      ? {
+          rowId: exchangeRow.id, rowType: exchangeRow.type, amount: parseAmount(exchangeRow.amount),
+          ownAlias: ownAccount.alias, ownCurrency: ownAccount.currency,
+          otherAlias: exchangeOther.alias, otherCurrency: exchangeOther.currency,
+          rate: exchangeRow.transferRate ?? '', counterAmount: exchangeRow.transferCounterAmount ?? '',
+        }
+      : null;
 
   const movementsLink = `/bancos/movimientos?cuenta=${accountId}${meta.periodStart ? `&desde=${meta.periodStart}` : ''}${meta.periodEnd ? `&hasta=${meta.periodEnd}` : ''}`;
   const selectedTypes = new Set(rows.filter((row) => selected.has(row.id)).map((row) => row.type));
@@ -740,7 +900,7 @@ export default function BankStatementImport() {
                 ))}
               </dl>
 
-              {(warnings.length > 0 || existing.length > 0 || linkedIncluded > 0) && (
+              {(warnings.length > 0 || existing.length > 0 || linkedIncluded > 0 || transfersIncluded > 0) && (
                 <ul className="mt-4 space-y-1 text-sm">
                   {warnings.map((warning) => (
                     <li key={warning.key} className="flex items-start gap-2 text-destructive">
@@ -761,6 +921,13 @@ export default function BankStatementImport() {
                       <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                       {linkedIncluded} fila{linkedIncluded === 1 ? '' : 's'} corresponde{linkedIncluded === 1 ? '' : 'n'} a un cargo
                       recurrente pendiente. Al guardar, ese pago quedará como pagado y no habrá que registrarlo otra vez.
+                    </li>
+                  )}
+                  {transfersIncluded > 0 && (
+                    <li className="flex items-start gap-2 text-muted-foreground" data-testid="transfers-note">
+                      <ArrowLeftRight className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                      {transfersIncluded} fila{transfersIncluded === 1 ? ' es un traspaso' : 's son traspasos'} entre cuentas propias.
+                      Al guardar se registra también el movimiento en la otra cuenta, con su saldo.
                     </li>
                   )}
                 </ul>
@@ -847,6 +1014,9 @@ export default function BankStatementImport() {
                 onLinkCharge={handleLinkCharge}
                 reportDescription={reportDescription}
                 onAddParty={canCreateStatementParty(isAdmin, isApproved) ? (rowId, type) => setAddParty({ rowId, type }) : undefined}
+                accountCurrency={currency}
+                transferAccounts={transferAccounts}
+                onEditExchange={openExchange}
                 selected={selected}
                 onChange={handleRowChange}
                 onToggleSelect={(id) =>
@@ -891,6 +1061,9 @@ export default function BankStatementImport() {
               {result.chargesPaid > 0 && (
                 <> · Cargos recurrentes marcados como pagados: <strong>{result.chargesPaid}</strong></>
               )}
+              {result.transfers > 0 && (
+                <> · Traspasos registrados en ambas cuentas: <strong>{result.transfers}</strong></>
+              )}
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               <Button asChild>
@@ -916,6 +1089,17 @@ export default function BankStatementImport() {
         onOpenChange={(open) => !open && setAddParty(null)}
         onCreated={(supplierId) => {
           if (addParty) handleRowChange(addParty.rowId, { partyId: supplierId, suggestedParty: false }, 'partyId');
+        }}
+      />
+
+      <TransferExchangeDialog
+        target={exchangeTarget}
+        onClose={() => setExchangeRowId(null)}
+        onConfirm={({ rate, counterAmount }) => {
+          if (exchangeRowId) {
+            handleRowChange(exchangeRowId, { transferRate: rate, transferCounterAmount: counterAmount }, 'transferRate');
+          }
+          setExchangeRowId(null);
         }}
       />
 

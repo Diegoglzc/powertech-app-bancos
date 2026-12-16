@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyCategoryRules,
   buildSheetRows,
   checkFinalBalance,
+  counterpartBalanceProblems,
+  findCounterpartDuplicates,
+  guessTransferAccount,
+  looksLikeTransfer,
+  resolveTransfer,
+  rulesForRow,
+  suggestForRows,
+  TRANSFER_CATEGORY_ID,
+  type TransferAccount,
   detectDocumentReference,
   findDuplicates,
   linkChargeToRow,
@@ -294,5 +304,119 @@ describe('qué es obligatorio según la categoría', () => {
     expect(errors({ categoryId: 'Otro Gasto' })).toEqual(['Falta la referencia: detalle']);
     expect(errors({ categoryId: 'Otro Gasto', reference: 'Toner' })).toEqual([]);
     expect(errors({ categoryId: 'Comisiones Bancarias' })).toEqual([]);
+  });
+});
+
+describe('traspasos entre cuentas propias', () => {
+  const own = { id: 'banregio', alias: 'Ban Regio 0019', currency: 'MXN' };
+  const accounts: TransferAccount[] = [
+    { id: 'bbva-mxn', alias: 'BBVA 8964', currency: 'MXN', bankName: 'BBVA', accountNumber: '0123458964', accountType: 'checking', currentBalance: 500 },
+    { id: 'bbva-usd', alias: 'BBVA 7280', currency: 'USD', bankName: 'BBVA', accountNumber: '0199887280', accountType: 'checking', currentBalance: 100 },
+    { id: 'ptm', alias: 'BBVA PTM 4578', currency: 'MXN', bankName: 'PTM BBVA', accountNumber: '0155554578', accountType: 'checking', currentBalance: 0 },
+    { id: 'credit', alias: 'Banamex 3996', currency: 'MXN', bankName: 'Banamex', accountNumber: '70003996', accountType: 'credit', currentBalance: 0, creditLimit: 1000 },
+  ];
+  const byId = new Map(accounts.map((a) => [a.id, a]));
+  const transfer = (over: Partial<SheetRow>) => row({ categoryId: TRANSFER_CATEGORY_ID, ...over });
+  const ctx = { periodStart: null, periodEnd: null, categoriesById: new Map<string, CategoryLite>(), account: own, transferAccounts: byId };
+
+  it('un egreso sale de la cuenta del extracto y un ingreso llega de la otra', () => {
+    const out = resolveTransfer(transfer({ type: 'expense', amount: '1500', transferAccountId: 'bbva-mxn' }), own, byId);
+    expect(out).toMatchObject({ ok: true, counterAmount: 1500, rate: null, description: 'TRASPASO DE BAN REGIO 0019 A BBVA 8964' });
+    const inn = resolveTransfer(transfer({ type: 'income', amount: '1500', transferAccountId: 'bbva-mxn' }), own, byId);
+    expect(inn).toMatchObject({ ok: true, description: 'TRASPASO DE BBVA 8964 A BAN REGIO 0019' });
+  });
+
+  it('exige elegir la otra cuenta', () => {
+    expect(rowErrors(transfer({ type: 'expense' }), ctx)).toEqual(['Falta la cuenta destino del traspaso']);
+    expect(rowErrors(transfer({ type: 'income' }), ctx)).toEqual(['Falta la cuenta de origen del traspaso']);
+    expect(rowErrors(transfer({ transferAccountId: 'bbva-mxn' }), ctx)).toEqual([]);
+  });
+
+  it('entre monedas exige el tipo de cambio y que corresponda a los montos', () => {
+    const base = { type: 'expense' as const, amount: '180000', transferAccountId: 'bbva-usd' };
+    expect(rowErrors(transfer(base), ctx)).toEqual(['Falta el tipo de cambio del traspaso']);
+    expect(rowErrors(transfer({ ...base, transferRate: '17', transferCounterAmount: '10000' }), ctx))
+      .toEqual(['El tipo de cambio no corresponde a los montos del traspaso']);
+    const ok = resolveTransfer(transfer({ ...base, transferRate: '18', transferCounterAmount: '10000' }), own, byId);
+    expect(ok).toMatchObject({
+      ok: true, kind: 'buy_currency', counterAmount: 10000, rate: 18,
+      description: 'COMPRA DE DIVISA - USD 10,000.00 @ T.C. 18.0000 - DE BAN REGIO 0019 A BBVA 7280',
+    });
+  });
+
+  it('un ingreso en pesos que viene de una cuenta en dólares es venta de divisas', () => {
+    const sale = resolveTransfer(
+      transfer({ type: 'income', amount: '91728.5', transferAccountId: 'bbva-usd', transferRate: '18.3457', transferCounterAmount: '5000' }),
+      own, byId,
+    );
+    expect(sale).toMatchObject({
+      ok: true, kind: 'sell_currency',
+      description: 'VENTA DE DIVISA - USD 5,000.00 @ T.C. 18.3457 - DE BBVA 7280 A BAN REGIO 0019',
+    });
+  });
+
+  it('un traspaso no lleva cliente, proveedor, referencia ni cargo recurrente', () => {
+    const cleaned = applyCategoryRules(
+      transfer({ partyId: 'p1', suggestedParty: true, reference: 'FAC 1', chargeInstanceId: 'i1', transferAccountId: 'bbva-mxn' }),
+      new Map(),
+    );
+    expect(cleaned).toMatchObject({ partyId: '', reference: '', chargeInstanceId: '', transferAccountId: 'bbva-mxn' });
+    expect(rulesForRow(cleaned, new Map())).toMatchObject({ party: 'none', referenceRequired: false });
+  });
+
+  it('al cambiar a una categoría normal se quitan los datos del traspaso', () => {
+    const back = applyCategoryRules(
+      row({ categoryId: 'c1', transferAccountId: 'bbva-usd', transferRate: '18', transferCounterAmount: '10' }),
+      new Map(),
+    );
+    expect(back).toMatchObject({ transferAccountId: '', transferRate: '', transferCounterAmount: '' });
+  });
+
+  it('un traspaso no se liga a un cargo recurrente pendiente', () => {
+    const charge: PendingCharge = {
+      instanceId: 'i1', dueDate: '2026-12-05', expectedAmount: 100, description: 'Renta', contactId: null, contactName: '', categoryId: null,
+    };
+    expect(matchPendingCharges([transfer({ transferAccountId: 'bbva-mxn' })], [charge]).size).toBe(0);
+  });
+
+  it('reconoce la cuenta por el banco y la moneda que nombra el texto', () => {
+    expect(guessTransferAccount('Pago Interbancario TRASPASO AL BANCOMER MN', accounts, own)?.id).toBe('bbva-mxn');
+    expect(guessTransferAccount('TRASPASO A BBVA DLS', accounts, own)?.id).toBe('bbva-usd');
+    expect(guessTransferAccount('TRASPASO A CUENTA 4578', accounts, own)?.id).toBe('ptm');
+    expect(guessTransferAccount('TRASPASO A SANTANDER', accounts, own)).toBeNull();
+  });
+
+  it('propone el traspaso solo si no es a terceros', () => {
+    expect(looksLikeTransfer('TRASPASO AL BANCOMER MN')).toBe(true);
+    expect(looksLikeTransfer('TRASPASO A TERCEROS BANCOMER')).toBe(false);
+    expect(looksLikeTransfer('PAGO DE NOMINA')).toBe(false);
+    const [suggested, third] = suggestForRows(
+      [row({ id: 'a', description: 'TRASPASO AL BANCOMER MN' }), row({ id: 'b', description: 'TRASPASO A TERCEROS BANCOMER' })],
+      { history: [], categories: [], allowedCategoryIds: null, clients: [], suppliers: [], account: own, transferAccounts: accounts },
+    );
+    expect(suggested).toMatchObject({ categoryId: TRANSFER_CATEGORY_ID, transferAccountId: 'bbva-mxn', suggestedCategory: true });
+    expect(third.categoryId).toBe('');
+  });
+
+  it('avisa si la otra cuenta ya tiene ese movimiento, con hasta 3 días de desfase', () => {
+    const rows = [transfer({ id: 'a', type: 'expense', amount: '1500', date: '2026-12-05', transferAccountId: 'bbva-mxn' })];
+    const existing = (date: string, type = 'income') =>
+      new Map([['bbva-mxn', [{ id: 'm1', movement_date: date, type, amount: 1500, description: null, reference: null }]]]);
+    expect(findCounterpartDuplicates(rows, own, byId, existing('2026-12-07')).get('a')).toContain('BBVA 8964 ya tiene un ingreso por ese monto el 07/12/2026');
+    expect(findCounterpartDuplicates(rows, own, byId, existing('2026-12-09')).size).toBe(0);
+    // Un egreso del mismo monto en la otra cuenta no es el espejo de este egreso.
+    expect(findCounterpartDuplicates(rows, own, byId, existing('2026-12-05', 'expense')).size).toBe(0);
+  });
+
+  it('la otra cuenta tampoco puede quedar en negativo ni pasar su límite de crédito', () => {
+    const incoming = (id: string, amount: string) => transfer({ type: 'income', amount, transferAccountId: id });
+    expect(counterpartBalanceProblems([incoming('bbva-mxn', '500')], own, byId)).toEqual([]);
+    expect(counterpartBalanceProblems([incoming('bbva-mxn', '500.01')], own, byId)[0]).toContain('BBVA 8964 quedaría en negativo');
+    expect(counterpartBalanceProblems([incoming('credit', '1000')], own, byId)).toEqual([]);
+    expect(counterpartBalanceProblems([incoming('credit', '1000.01')], own, byId)[0]).toContain('límite de crédito de la cuenta Banamex 3996');
+    // Lo que entra a la otra cuenta en el mismo extracto compensa lo que sale.
+    expect(counterpartBalanceProblems(
+      [incoming('bbva-mxn', '900'), transfer({ type: 'expense', amount: '400', transferAccountId: 'bbva-mxn' })], own, byId,
+    )).toEqual([]);
   });
 });

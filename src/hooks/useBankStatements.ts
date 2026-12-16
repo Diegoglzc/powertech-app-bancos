@@ -205,11 +205,18 @@ export interface BatchRow {
   reference: string | null;
   /** Texto original del banco; solo consulta. */
   bank_description: string | null;
-  category_id: string;
+  /** null en un traspaso entre cuentas propias. */
+  category_id: string | null;
   client_id: string | null;
   contact_id: string | null;
   /** Pago programado de un cargo recurrente que esta fila deja como pagado. */
   recurring_instance_id: string | null;
+  /** Traspaso: la otra cuenta propia; al guardar se crea también su movimiento. */
+  transfer_account_id?: string | null;
+  /** Traspaso: monto en la moneda de la otra cuenta. */
+  transfer_amount?: number | null;
+  /** Traspaso entre monedas: tipo de cambio MXN por USD. */
+  transfer_rate?: number | null;
 }
 
 export interface BatchImportInfo {
@@ -234,10 +241,10 @@ export function useSaveStatementBatch() {
         p_rows: input.rows as any,
       });
       if (error) throw new Error(error.message);
-      return data as unknown as { import_id: string; saved_count: number; charges_paid?: number };
+      return data as unknown as { import_id: string; saved_count: number; charges_paid?: number; transfers?: number };
     },
     onSuccess: () => {
-      for (const key of ['bank-movements', 'recent-movements', 'bank-accounts', 'bank_accounts', 'bank-statement-imports', 'unidentified-payments', 'recurring-charge-instances', 'pending-payments', 'recurring-charges']) {
+      for (const key of ['bank-movements', 'recent-movements', 'bank-accounts', 'bank_accounts', 'bank-statement-imports', 'unidentified-payments', 'recurring-charge-instances', 'pending-payments', 'recurring-charges', 'statement-counterpart-movements']) {
         queryClient.invalidateQueries({ queryKey: [key] });
       }
     },

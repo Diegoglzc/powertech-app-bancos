@@ -1,16 +1,19 @@
 import { useMemo, useRef, type KeyboardEvent } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { AlertTriangle, CalendarClock, Eye, Sparkles, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeftRight, CalendarClock, Eye, Sparkles, Trash2 } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ContactDropdownWithFilter } from '@/components/contacts/ContactDropdownWithFilter';
 import { cn } from '@/lib/utils';
-import { outOfScopeNotice, rowRules, type CategoryLite, type PendingCharge, type SheetRow } from '@/lib/bankStatement';
+import {
+  isTransferRow, outOfScopeNotice, rulesForRow, TRANSFER_CATEGORY_ID, TRANSFER_CATEGORY_NAME,
+  type CategoryLite, type PendingCharge, type SheetRow, type TransferAccount,
+} from '@/lib/bankStatement';
 
 export interface RowStatus {
   kind: 'new' | 'duplicate' | 'error';
@@ -44,6 +47,12 @@ interface StatementSheetProps {
   reportDescription: (row: SheetRow) => string;
   /** Alta de cliente/proveedor desde la fila; sin ella no se ofrece la opción. */
   onAddParty?: (rowId: string, type: SheetRow['type']) => void;
+  /** Moneda de la cuenta del extracto. */
+  accountCurrency: string;
+  /** Otras cuentas propias a las que (o desde las que) se puede traspasar. */
+  transferAccounts: TransferAccount[];
+  /** Abre la captura del tipo de cambio de un traspaso entre monedas. */
+  onEditExchange: (rowId: string) => void;
   selected: Set<string>;
   onChange: (id: string, patch: Partial<SheetRow>, field: string) => void;
   onToggleSelect: (id: string) => void;
@@ -77,6 +86,9 @@ export function StatementSheet({
   onLinkCharge,
   reportDescription,
   onAddParty,
+  accountCurrency,
+  transferAccounts,
+  onEditExchange,
   selected,
   onChange,
   onToggleSelect,
@@ -167,11 +179,16 @@ export function StatementSheet({
                 const status = statusById.get(row.id) ?? { kind: 'new' as const, reasons: [] };
                 const rowCategories = categories.filter((c) => c.type === row.type);
                 const missingCategory = row.include && !row.categoryId;
-                const rules = rowRules(categoriesById.get(row.categoryId));
+                const rules = rulesForRow(row, categoriesById);
+                const transfer = isTransferRow(row);
+                const transferAccount = transfer ? transferAccounts.find((a) => a.id === row.transferAccountId) : undefined;
+                const crossCurrency = !!transferAccount && transferAccount.currency !== accountCurrency;
+                const exchangeCaptured = !!row.transferRate && !!row.transferCounterAmount;
+                const transferSide = row.type === 'expense' ? 'destino' : 'de origen';
                 const missingParty = row.include && rules.party === 'required' && !row.partyId;
                 const missingReference = row.include && rules.referenceRequired && !row.reference.trim();
                 const finalDescription = reportDescription(row);
-                const notice = outOfScopeNotice(row.description);
+                const notice = transfer ? null : outOfScopeNotice(row.description);
                 const label = `fila ${item.index + 1}`;
                 const linkedCharge = charges.find((c) => c.instanceId === row.chargeInstanceId);
                 // Pagos programados que esta fila puede tomar: los que no están ligados a otra fila.
@@ -280,6 +297,8 @@ export function StatementSheet({
                               {category.name}
                             </SelectItem>
                           ))}
+                          <SelectSeparator />
+                          <SelectItem value={TRANSFER_CATEGORY_ID}>{TRANSFER_CATEGORY_NAME}</SelectItem>
                         </SelectContent>
                       </Select>
                       {row.suggestedCategory && (
@@ -291,7 +310,26 @@ export function StatementSheet({
                         </Tooltip>
                       )}
                     </div>
-                    {rules.party === 'none' ? (
+                    {transfer ? (
+                      <Select
+                        value={row.transferAccountId ?? ''}
+                        onValueChange={(value) => onChange(row.id, { transferAccountId: value }, 'transferAccountId')}
+                      >
+                        <SelectTrigger
+                          className={cn('h-8 px-2', row.include && !transferAccount && 'border-destructive')}
+                          aria-label={`Cuenta ${transferSide} ${label}`}
+                        >
+                          <SelectValue placeholder={`Cuenta ${transferSide}`} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {transferAccounts.map((option) => (
+                            <SelectItem key={option.id} value={option.id}>
+                              {option.alias} ({option.currency})
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    ) : rules.party === 'none' ? (
                       <span className="px-2 text-xs text-muted-foreground">No aplica</span>
                     ) : (
                       <div className="flex min-w-0 items-center gap-1">
@@ -316,6 +354,30 @@ export function StatementSheet({
                         )}
                       </div>
                     )}
+                    {transfer ? (
+                      crossCurrency ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className={cn(
+                            'h-8 justify-start gap-1 px-2 font-normal tabular-nums',
+                            row.include && !exchangeCaptured && 'border-destructive text-destructive',
+                          )}
+                          onClick={() => onEditExchange(row.id)}
+                          aria-label={`Tipo de cambio ${label}`}
+                          data-testid="transfer-exchange"
+                        >
+                          <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" />
+                          <span className="truncate">
+                            {exchangeCaptured
+                              ? `T.C. ${Number(row.transferRate).toFixed(4)} · ${transferAccount.currency} ${Number(row.transferCounterAmount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                              : 'Capturar tipo de cambio'}
+                          </span>
+                        </Button>
+                      ) : (
+                        <span className="px-2 text-xs text-muted-foreground">No aplica</span>
+                      )
+                    ) : (
                     <Input
                       value={row.reference}
                       data-cell={`${item.index}:reference`}
@@ -325,6 +387,7 @@ export function StatementSheet({
                       onChange={(e) => onChange(row.id, { reference: e.target.value }, 'reference')}
                       className={cn('h-8 px-2', missingReference && 'border-destructive')}
                     />
+                    )}
                     <span
                       className="block h-8 truncate rounded-md bg-muted/40 px-2 text-sm leading-8 text-muted-foreground"
                       title={finalDescription}
@@ -333,7 +396,7 @@ export function StatementSheet({
                     >
                       {finalDescription || '—'}
                     </span>
-                    {row.type === 'expense' && (linkedCharge || freeCharges.length > 0) ? (
+                    {row.type === 'expense' && !transfer && (linkedCharge || freeCharges.length > 0) ? (
                       <Popover>
                         <PopoverTrigger asChild>
                           <Button

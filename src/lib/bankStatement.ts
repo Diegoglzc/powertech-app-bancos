@@ -2,6 +2,7 @@
 // validación de filas, sugerencias y regla de saldo final.
 
 import { categoryRequiresReference } from './movementDescription';
+import { buildTransferDescription, exchangeConsistent, transferKind, type TransferKind } from './transfer';
 
 export type RowType = 'income' | 'expense';
 
@@ -52,6 +53,12 @@ export interface SheetRow {
   suggestedParty: boolean;
   /** Pago programado de un cargo recurrente que esta fila liquida; vacío si ninguno. */
   chargeInstanceId: string;
+  /** Traspaso: la otra cuenta propia (destino si la fila es egreso, origen si es ingreso). */
+  transferAccountId?: string;
+  /** Traspaso entre monedas: tipo de cambio MXN por USD. */
+  transferRate?: string;
+  /** Traspaso entre monedas: monto en la moneda de la otra cuenta. */
+  transferCounterAmount?: string;
 }
 
 export interface CategoryLite {
@@ -310,10 +317,115 @@ export function rowRules(category: Pick<CategoryLite, 'name' | 'input_mode'> | u
   };
 }
 
+// ---------- Traspasos entre cuentas propias ----------
+
+/** Valor de la columna Categoría cuando la fila es un traspaso (no es una categoría de la base). */
+export const TRANSFER_CATEGORY_ID = '__transfer__';
+export const TRANSFER_CATEGORY_NAME = 'Traspaso entre cuentas';
+
+export const isTransferRow = (row: Pick<SheetRow, 'categoryId'>) => row.categoryId === TRANSFER_CATEGORY_ID;
+
+export interface TransferAccount {
+  id: string;
+  alias: string;
+  currency: string;
+  bankName?: string | null;
+  accountNumber?: string | null;
+  accountType?: string;
+  currentBalance?: number;
+  creditLimit?: number | null;
+}
+
+export type TransferResolution =
+  | {
+      ok: true;
+      kind: TransferKind;
+      other: TransferAccount;
+      /** Monto que entra o sale de la otra cuenta, en su moneda. */
+      counterAmount: number;
+      /** Tipo de cambio MXN por USD; null en la misma moneda. */
+      rate: number | null;
+      description: string;
+    }
+  | { ok: false; error: string };
+
+/**
+ * Lo que guarda un traspaso de la hoja: un egreso es dinero que salió de la
+ * cuenta del extracto hacia la otra; un ingreso, dinero que llegó de la otra.
+ * Entre monedas exige el tipo de cambio y el monto exacto en la otra moneda.
+ */
+export function resolveTransfer(
+  row: SheetRow,
+  own: Pick<TransferAccount, 'id' | 'alias' | 'currency'> | null | undefined,
+  accountsById: Map<string, TransferAccount> | null | undefined,
+): TransferResolution {
+  if (!row.transferAccountId) {
+    return { ok: false, error: `Falta la cuenta ${row.type === 'expense' ? 'destino' : 'de origen'} del traspaso` };
+  }
+  const other = accountsById?.get(row.transferAccountId);
+  if (!own || !other || other.id === own.id) return { ok: false, error: 'La cuenta del traspaso no es válida' };
+  const source = row.type === 'expense' ? own : other;
+  const destination = row.type === 'expense' ? other : own;
+  const kind = transferKind(source.currency, destination.currency);
+  if (!kind) return { ok: false, error: 'No hay traspasos entre esas dos monedas' };
+  const amount = parseAmount(row.amount);
+  // El monto inválido ya se señala aparte.
+  if (!Number.isFinite(amount) || amount <= 0) return { ok: false, error: '' };
+  if (kind === 'same_currency') {
+    return {
+      ok: true, kind, other, counterAmount: round2(amount), rate: null,
+      description: buildTransferDescription({ kind, sourceAlias: source.alias, destinationAlias: destination.alias }),
+    };
+  }
+  const rate = parseAmount(row.transferRate);
+  const counterAmount = parseAmount(row.transferCounterAmount);
+  if (!(rate > 0) || !(counterAmount > 0)) return { ok: false, error: 'Falta el tipo de cambio del traspaso' };
+  const mxn = own.currency === 'MXN' ? amount : counterAmount;
+  const usd = own.currency === 'MXN' ? counterAmount : amount;
+  if (!exchangeConsistent(mxn, usd, rate)) {
+    return { ok: false, error: 'El tipo de cambio no corresponde a los montos del traspaso' };
+  }
+  return {
+    ok: true, kind, other, counterAmount: round2(counterAmount), rate,
+    description: buildTransferDescription({
+      kind, sourceAlias: source.alias, destinationAlias: destination.alias, usdAmount: usd, rate,
+    }),
+  };
+}
+
+const TRANSFER_RULES: RowRules = { party: 'none', referenceRequired: false, referenceLabel: 'No aplica', person: false };
+
+/** Reglas de la fila: las del traspaso o las de su categoría. */
+export function rulesForRow(row: Pick<SheetRow, 'categoryId'>, categoriesById: Map<string, CategoryLite>): RowRules {
+  return isTransferRow(row) ? TRANSFER_RULES : rowRules(categoriesById.get(row.categoryId));
+}
+
+/**
+ * Deja la fila coherente con su categoría: un traspaso no lleva cliente,
+ * proveedor, referencia ni cargo recurrente; una categoría normal no lleva
+ * datos de traspaso; y una sin cliente/proveedor lo pierde.
+ */
+export function applyCategoryRules(row: SheetRow, categoriesById: Map<string, CategoryLite>): SheetRow {
+  if (isTransferRow(row)) {
+    return { ...row, partyId: '', suggestedParty: false, reference: '', chargeInstanceId: '' };
+  }
+  let next = row;
+  if (row.transferAccountId || row.transferRate || row.transferCounterAmount) {
+    next = { ...next, transferAccountId: '', transferRate: '', transferCounterAmount: '' };
+  }
+  if (next.partyId && rowRules(categoriesById.get(next.categoryId)).party === 'none') {
+    next = { ...next, partyId: '', suggestedParty: false };
+  }
+  return next;
+}
+
 export interface RowIssueContext {
   periodStart: string | null;
   periodEnd: string | null;
   categoriesById: Map<string, CategoryLite>;
+  /** Cuenta del extracto y las demás cuentas propias, para validar traspasos. */
+  account?: Pick<TransferAccount, 'id' | 'alias' | 'currency'> | null;
+  transferAccounts?: Map<string, TransferAccount>;
 }
 
 /** Motivos por los que una fila no puede guardarse; vacío si está bien. */
@@ -329,6 +441,12 @@ export function rowErrors(row: SheetRow, ctx: RowIssueContext): string[] {
   }
   const amount = parseAmount(row.amount);
   if (!Number.isFinite(amount) || amount <= 0) errors.push('El monto debe ser mayor a cero');
+
+  if (isTransferRow(row)) {
+    const transfer = resolveTransfer(row, ctx.account, ctx.transferAccounts);
+    if (transfer.ok === false && transfer.error) errors.push(transfer.error);
+    return errors;
+  }
 
   const category = ctx.categoriesById.get(row.categoryId);
   if (category) {
@@ -469,7 +587,7 @@ export function matchPendingCharges(
   const used = new Set(rows.map((row) => row.chargeInstanceId).filter(Boolean));
   const result = new Map<string, string>();
   for (const row of rows) {
-    if (row.type !== 'expense' || row.chargeInstanceId || !isValidIsoDate(row.date)) continue;
+    if (row.type !== 'expense' || row.chargeInstanceId || isTransferRow(row) || !isValidIsoDate(row.date)) continue;
     const amount = parseAmount(row.amount);
     if (!Number.isFinite(amount)) continue;
     const best = charges
@@ -647,6 +765,9 @@ export interface SuggestionContext {
   allowedCategoryIds: Set<string> | null;
   clients: { id: string; name: string }[];
   suppliers: { id: string; name: string }[];
+  /** Cuenta del extracto y las demás cuentas propias, para proponer traspasos. */
+  account?: Pick<TransferAccount, 'id' | 'currency'> | null;
+  transferAccounts?: TransferAccount[];
 }
 
 /** Propone categoría y cliente/proveedor; nunca crea registros nuevos. */
@@ -679,7 +800,7 @@ export function suggestForRows(rows: SheetRow[], ctx: SuggestionContext): SheetR
     !!id && (type === 'income' ? ctx.clients : ctx.suppliers).some((p) => p.id === id);
 
   return rows.map((row) => {
-    if (row.categoryId && row.partyId) return row;
+    if ((row.categoryId && row.partyId) || isTransferRow(row)) return row;
     const normalized = normalizeDescription(row.description);
     let categoryId = row.categoryId;
     let partyId = row.partyId;
@@ -718,6 +839,18 @@ export function suggestForRows(rows: SheetRow[], ctx: SuggestionContext): SheetR
       }
     }
 
+    // Sin categoría por historial: si el texto del banco habla de un traspaso y deja ver a qué
+    // cuenta propia fue (o dice que es entre cuentas propias), se propone como traspaso.
+    if (!categoryId && ctx.account && ctx.transferAccounts && looksLikeTransfer(row.description)) {
+      const guess = guessTransferAccount(row.description, ctx.transferAccounts, ctx.account);
+      if (guess || /\bENTRE CUENTAS\b|\bCUENTAS PROPIAS\b/.test(normalized)) {
+        return {
+          ...row, categoryId: TRANSFER_CATEGORY_ID, suggestedCategory: true, partyId: '', suggestedParty: false,
+          reference: '', transferAccountId: guess?.id ?? '', transferRate: '', transferCounterAmount: '',
+        };
+      }
+    }
+
     // Una categoría sin cliente/proveedor (viáticos, no identificado...) no lleva sugerencia de contacto.
     if (partyId && rowRules(ctx.categories.find((c) => c.id === categoryId)).party === 'none') {
       partyId = '';
@@ -728,18 +861,162 @@ export function suggestForRows(rows: SheetRow[], ctx: SuggestionContext): SheetR
   });
 }
 
-// ---------- Fuera de alcance ----------
+// ---------- Detección de traspasos ----------
+
+const TRANSFER_WORDS = /\bTRASPASO\b|\bENTRE CUENTAS\b|\bCUENTAS PROPIAS\b|\bTRANSFERENCIA ENTRE\b/;
+
+/** El texto del banco habla de un traspaso que no es a terceros. */
+export function looksLikeTransfer(description: string | null | undefined): boolean {
+  const text = normalizeDescription(description);
+  return TRANSFER_WORDS.test(text) && !/\bTERCEROS?\b/.test(text);
+}
+
+/** Nombres con los que los bancos se nombran entre sí en un extracto. */
+const BANK_NAMES: string[][] = [
+  ['BBVA', 'BANCOMER'],
+  ['BANAMEX', 'CITIBANAMEX'],
+  ['BANREGIO'],
+  ['SANTANDER'],
+  ['BANORTE'],
+  ['HSBC'],
+  ['SCOTIABANK', 'SCOTIA'],
+  ['MONEX'],
+  ['INBURSA'],
+  ['BAJIO'],
+];
+
+const compact = (text: string | null | undefined) => normalizeDescription(text).replace(/\s/g, '');
+
+/**
+ * Cuenta propia a la que apunta el texto del banco ("TRASPASO AL BANCOMER MN"):
+ * por los últimos 4 dígitos de la cuenta o por el nombre del banco. Si varias
+ * cuentas coinciden se prefiere la moneda que nombra el texto o, si no nombra
+ * ninguna, la de la cuenta del extracto. null cuando no queda una sola.
+ */
+export function guessTransferAccount(
+  description: string | null | undefined,
+  accounts: TransferAccount[],
+  own: Pick<TransferAccount, 'id' | 'currency'>,
+): TransferAccount | null {
+  if (!description) return null;
+  const text = compact(description);
+  const words = normalizeDescription(description);
+  let best: TransferAccount[] = [];
+  let bestScore = 0;
+  for (const account of accounts) {
+    if (account.id === own.id || !transferKind(own.currency, account.currency)) continue;
+    const last4 = (account.accountNumber ?? '').replace(/\D/g, '').slice(-4);
+    const bank = compact(account.bankName);
+    const group = BANK_NAMES.find((names) => names.some((name) => bank.includes(name)));
+    let score = 0;
+    if (last4.length === 4 && new RegExp(`(?:^|\\D)\\d*${last4}(?!\\d)`).test(description)) score = 3;
+    else if (bank.length >= 4 && text.includes(bank)) score = 2;
+    else if (group && group.includes(bank) && group.some((name) => text.includes(name))) score = 2;
+    else if (group && group.some((name) => text.includes(name))) score = 1;
+    if (score === 0 || score < bestScore) continue;
+    if (score > bestScore) { best = []; bestScore = score; }
+    best.push(account);
+  }
+  if (best.length <= 1) return best[0] ?? null;
+  const named = /\b(USD|DLS|DLLS|DOLARES)\b/.test(words) ? 'USD' : /\b(MN|MXN|PESOS)\b/.test(words) ? 'MXN' : own.currency;
+  const preferred = best.filter((account) => account.currency === named);
+  return preferred.length === 1 ? preferred[0] : null;
+}
 
 /** Aviso cuando la fila parece un traspaso entre cuentas propias o nómina. */
 export function outOfScopeNotice(description: string): string | null {
   const text = normalizeDescription(description);
-  if (/\bTRASPASO\b|\bENTRE CUENTAS\b|\bCUENTAS PROPIAS\b|\bTRANSFERENCIA ENTRE\b/.test(text)) {
-    return 'Parece un traspaso entre cuentas propias. Esta carga lo guarda como ingreso o egreso simple; si es un traspaso, desmárcalo y captúralo en Movimientos.';
+  if (looksLikeTransfer(description)) {
+    return `Parece un traspaso entre cuentas propias. Si lo es, elige la categoría "${TRANSFER_CATEGORY_NAME}" y la otra cuenta: se guardan el egreso y el ingreso de una vez.`;
   }
   if (/\bNOMINA\b/.test(text)) {
     return 'Parece un pago de nómina. El desglose por empleado no está disponible aquí; si lo necesitas, desmárcalo y captúralo en Movimientos.';
   }
   return null;
+}
+
+// ---------- Traspasos: la otra cuenta ----------
+
+const typeWord = (type: string) => (type === 'income' ? 'ingreso' : 'egreso');
+
+/**
+ * Traspasos de la hoja cuyo movimiento en la otra cuenta ya parece capturado
+ * allá (tipo contrario, mismo monto, hasta `toleranceDays` días de desfase):
+ * guardarlos lo registraría dos veces en esa cuenta. Devuelve el aviso por fila.
+ */
+export function findCounterpartDuplicates(
+  rows: SheetRow[],
+  own: Pick<TransferAccount, 'id' | 'alias' | 'currency'> | null | undefined,
+  accountsById: Map<string, TransferAccount>,
+  existingByAccount: Map<string, ExistingMovement[]>,
+  toleranceDays = DUPLICATE_DAY_TOLERANCE,
+): Map<string, string> {
+  const result = new Map<string, string>();
+  const taken = new Set<string>();
+  for (const row of rows) {
+    if (!row.include || !isTransferRow(row) || !isValidIsoDate(row.date)) continue;
+    const transfer = resolveTransfer(row, own, accountsById);
+    if (transfer.ok === false) continue;
+    const type = row.type === 'expense' ? 'income' : 'expense';
+    const found = (existingByAccount.get(transfer.other.id) ?? [])
+      .filter(
+        (mv) =>
+          !taken.has(mv.id) &&
+          mv.type === type &&
+          cents(Number(mv.amount)) === cents(transfer.counterAmount) &&
+          isValidIsoDate(mv.movement_date) &&
+          daysBetween(mv.movement_date, row.date) <= toleranceDays,
+      )
+      .sort((a, b) => daysBetween(a.movement_date, row.date) - daysBetween(b.movement_date, row.date))[0];
+    if (!found) continue;
+    taken.add(found.id);
+    result.set(
+      row.id,
+      `${transfer.other.alias} ya tiene un ${typeWord(type)} por ese monto el ${displayDate(found.movement_date)}; si es este mismo traspaso, quedaría dos veces en esa cuenta`,
+    );
+  }
+  return result;
+}
+
+/**
+ * Cuentas contraparte que quedarían en negativo (o sobre su límite de crédito)
+ * con los traspasos incluidos. Igual que en la cuenta del extracto, solo se
+ * valida el saldo final.
+ */
+export function counterpartBalanceProblems(
+  rows: SheetRow[],
+  own: Pick<TransferAccount, 'id' | 'alias' | 'currency'> | null | undefined,
+  accountsById: Map<string, TransferAccount>,
+): string[] {
+  const totals = new Map<string, { account: TransferAccount; income: number; expense: number }>();
+  for (const row of rows) {
+    if (!row.include || !isTransferRow(row)) continue;
+    const transfer = resolveTransfer(row, own, accountsById);
+    if (transfer.ok === false) continue;
+    const entry = totals.get(transfer.other.id) ?? { account: transfer.other, income: 0, expense: 0 };
+    // Un egreso del extracto es un ingreso en la otra cuenta, y al revés.
+    if (row.type === 'expense') entry.income += cents(transfer.counterAmount);
+    else entry.expense += cents(transfer.counterAmount);
+    totals.set(transfer.other.id, entry);
+  }
+  const problems: string[] = [];
+  totals.forEach(({ account, income, expense }) => {
+    const check = checkFinalBalance({
+      currentBalance: Number(account.currentBalance ?? 0),
+      totalIncome: income / 100,
+      totalExpense: expense / 100,
+      accountType: account.accountType ?? '',
+      creditLimit: account.creditLimit,
+    });
+    if (check.ok === false) {
+      problems.push(
+        check.reason === 'credit_limit'
+          ? `Los traspasos excederían el límite de crédito de la cuenta ${account.alias}.`
+          : `Con los traspasos, el saldo de la cuenta ${account.alias} quedaría en negativo. Revisa su saldo en el sistema o los traspasos incluidos.`,
+      );
+    }
+  });
+  return problems;
 }
 
 export async function sha256Hex(file: Blob): Promise<string> {

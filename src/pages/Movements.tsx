@@ -53,6 +53,7 @@ import { useClients } from '@/hooks/useClients';
 import { ClientFormDialog } from '@/components/clients/ClientFormDialog';
 import { useBankAccounts } from '@/hooks/useBankAccounts';
 import { useMovements, useCreateMovement, useCreateTransfer, useDeleteMovement, type MovementWithRelations } from '@/hooks/useMovements';
+import { buildTransferDescription } from '@/lib/transfer';
 import { EditMovementDialog } from '@/components/movements/EditMovementDialog';
 import { useCreatePayrollMovements } from '@/hooks/useCreatePayrollMovements';
 import { useCollaborators } from '@/hooks/useCollaborators';
@@ -398,27 +399,16 @@ export default function Movements() {
       // Generate automatic descriptions based on transfer type
       const sourceAccount = activeAccounts.find(a => a.id === formData.accountId);
       const destAccount = activeAccounts.find(a => a.id === formData.destinationAccountId);
-      const sourceAlias = sourceAccount?.account_alias?.toUpperCase() || 'ORIGEN';
-      const destAlias = destAccount?.account_alias?.toUpperCase() || 'DESTINO';
-      
-      let sourceDescription = '';
-      let destinationDescription = '';
-      
-      if (formData.transferType === 'buy_currency') {
-        // Compra de divisas: Sale MXN, entra USD
-        const tc = parseFloat(formData.exchangeRate) || 0;
-        sourceDescription = `COMPRA DE DIVISA - USD ${destinationAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })} @ T.C. ${tc.toFixed(4)} - DE ${sourceAlias} A ${destAlias}`;
-        destinationDescription = `COMPRA DE DIVISA - USD ${destinationAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })} @ T.C. ${tc.toFixed(4)} - DE ${sourceAlias} A ${destAlias}`;
-      } else if (formData.transferType === 'sell_currency') {
-        // Venta de divisas: Sale USD, entra MXN
-        const tc = parseFloat(formData.exchangeRate) || 0;
-        sourceDescription = `VENTA DE DIVISA - USD ${sourceAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })} @ T.C. ${tc.toFixed(4)} - DE ${sourceAlias} A ${destAlias}`;
-        destinationDescription = `VENTA DE DIVISA - USD ${sourceAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })} @ T.C. ${tc.toFixed(4)} - DE ${sourceAlias} A ${destAlias}`;
-      } else {
-        // Traspaso entre cuentas de la misma moneda
-        sourceDescription = `TRASPASO DE ${sourceAlias} A ${destAlias}`;
-        destinationDescription = `TRASPASO DE ${sourceAlias} A ${destAlias}`;
-      }
+      // La misma descripción en ambos movimientos; la regla se comparte con la carga de extractos.
+      const sourceDescription = buildTransferDescription({
+        kind: formData.transferType,
+        sourceAlias: sourceAccount?.account_alias,
+        destinationAlias: destAccount?.account_alias,
+        // Compra: los dólares entran al destino. Venta: salen del origen.
+        usdAmount: formData.transferType === 'buy_currency' ? destinationAmount : sourceAmount,
+        rate: parseFloat(formData.exchangeRate) || 0,
+      });
+      const destinationDescription = sourceDescription;
       
       createTransfer.mutate({
         sourceAccountId: formData.accountId,

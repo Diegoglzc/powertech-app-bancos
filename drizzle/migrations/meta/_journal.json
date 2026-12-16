@@ -99,6 +99,13 @@
       "when": 1797447463492,
       "tag": "0013_bank_movements_batch_settle_recurring",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797449842712,
+      "tag": "0014_bank_movements_batch_transfers",
+      "breakpoints": true
     }
   ]
 }

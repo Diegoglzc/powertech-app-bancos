@@ -6,4 +6,5 @@
 - [x] Hoja de revisión: ingresos primero, tipo fijo, descripción del banco bajo un botón, descripción para reporte generada, obligatorios por categoría y alta de clientes/proveedores
 - [x] Cuentas regulares aprobadas: alta de clientes, proveedores y contactos del cliente desde la hoja, sin aprobación adicional
 - [x] Control de duplicados: tolerancia de 3 días, aviso de periodos que se cruzan y vínculo con cargos recurrentes pendientes
-- [ ] Mejora futura (espera decisión del dueño): traspasos entre cuentas propias y desglose de nómina desde el extracto
+- [x] Traspasos entre cuentas propias desde la hoja: cuenta contraparte, ventana de tipo de cambio MXN/USD y guardado de ambos movimientos
+- [ ] Mejora futura (espera decisión del dueño): desglose de nómina desde el extracto

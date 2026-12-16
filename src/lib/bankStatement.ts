@@ -50,6 +50,8 @@ export interface SheetRow {
   manual: boolean;
   suggestedCategory: boolean;
   suggestedParty: boolean;
+  /** Pago programado de un cargo recurrente que esta fila liquida; vacío si ninguno. */
+  chargeInstanceId: string;
 }
 
 export interface CategoryLite {
@@ -257,6 +259,7 @@ export function buildSheetRows(statement: ExtractedStatement): SheetRow[] {
       manual: false,
       suggestedCategory: false,
       suggestedParty: false,
+      chargeInstanceId: '',
     };
   });
 }
@@ -343,46 +346,168 @@ export function rowErrors(row: SheetRow, ctx: RowIssueContext): string[] {
 
 // ---------- Duplicados ----------
 
+/** Días de desfase tolerados entre la fecha capturada y la fecha en que el banco liquidó. */
+export const DUPLICATE_DAY_TOLERANCE = 3;
+/** Días alrededor del vencimiento en que una fila puede corresponder a un cargo programado. */
+export const CHARGE_DAY_TOLERANCE = 7;
+
+const dayNumber = (iso: string) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return Math.round(Date.UTC(y, m - 1, d) / 86400000);
+};
+
+/** Días entre dos fechas YYYY-MM-DD, sin signo. */
+export const daysBetween = (a: string, b: string) => Math.abs(dayNumber(a) - dayNumber(b));
+
+export function shiftIsoDate(iso: string, days: number): string {
+  return new Date((dayNumber(iso) + days) * 86400000).toISOString().slice(0, 10);
+}
+
+const displayDate = (iso: string) => iso.split('-').reverse().join('/');
+
 /**
- * Filas que ya parecen capturadas: misma fecha, tipo y monto que un movimiento
- * existente de la cuenta. Cada movimiento existente respalda una sola fila.
- * Devuelve el motivo por id de fila.
+ * Filas que ya parecen capturadas: mismo tipo y monto que un movimiento
+ * existente de la cuenta, en la misma fecha o con hasta `toleranceDays` días de
+ * desfase (lo capturado el viernes que el banco liquidó el lunes). Primero se
+ * emparejan las fechas exactas y después las cercanas; cada movimiento
+ * existente respalda una sola fila. Devuelve el motivo por id de fila.
  */
-export function findDuplicates(rows: SheetRow[], existing: ExistingMovement[]): Map<string, string> {
+export function findDuplicates(
+  rows: SheetRow[],
+  existing: ExistingMovement[],
+  toleranceDays = DUPLICATE_DAY_TOLERANCE,
+): Map<string, string> {
   const pool = new Map<string, ExistingMovement[]>();
   for (const mv of existing) {
-    const key = `${mv.movement_date}|${mv.type}|${cents(Number(mv.amount))}`;
+    const key = `${mv.type}|${cents(Number(mv.amount))}`;
     const list = pool.get(key);
     if (list) list.push(mv);
     else pool.set(key, [mv]);
   }
 
   const result = new Map<string, string>();
-  for (const row of rows) {
+  const match = (row: SheetRow, maxDays: number) => {
+    if (result.has(row.id) || !isValidIsoDate(row.date)) return;
     const amount = parseAmount(row.amount);
-    if (!Number.isFinite(amount)) continue;
-    const list = pool.get(`${row.date}|${row.type}|${cents(amount)}`);
-    if (!list || list.length === 0) continue;
+    if (!Number.isFinite(amount)) return;
+    const list = pool.get(`${row.type}|${cents(amount)}`);
+    if (!list || list.length === 0) return;
+    const candidates = list
+      .filter((mv) => isValidIsoDate(mv.movement_date) && daysBetween(mv.movement_date, row.date) <= maxDays)
+      .sort((a, b) => daysBetween(a.movement_date, row.date) - daysBetween(b.movement_date, row.date));
+    if (candidates.length === 0) return;
 
     const ref = row.reference.trim().toUpperCase();
     const desc = normalizeDescription(row.description);
-    let index = list.findIndex((mv) => ref && (mv.reference ?? '').trim().toUpperCase() === ref);
+    let found = candidates.find((mv) => ref && (mv.reference ?? '').trim().toUpperCase() === ref);
     let detail = 'misma referencia';
-    if (index < 0) {
-      index = list.findIndex((mv) => descriptionsSimilar(desc, normalizeDescription(mv.bank_description || mv.description)));
+    if (!found) {
+      found = candidates.find((mv) => descriptionsSimilar(desc, normalizeDescription(mv.bank_description || mv.description)));
       detail = 'descripción similar';
     }
-    if (index < 0) {
-      index = 0;
+    if (!found) {
+      found = candidates[0];
       detail = '';
     }
-    list.splice(index, 1);
+    list.splice(list.indexOf(found), 1);
+    const days = daysBetween(found.movement_date, row.date);
     result.set(
       row.id,
-      `Ya hay un movimiento con la misma fecha, tipo y monto${detail ? ` y ${detail}` : ''}`,
+      days === 0
+        ? `Ya hay un movimiento con la misma fecha, tipo y monto${detail ? ` y ${detail}` : ''}`
+        : `Ya hay un movimiento del mismo tipo y monto el ${displayDate(found.movement_date)} (${days} día${days === 1 ? '' : 's'} de diferencia)${detail ? `, con ${detail}` : ''}`,
     );
+  };
+
+  for (const row of rows) match(row, 0);
+  if (toleranceDays > 0) for (const row of rows) match(row, toleranceDays);
+  return result;
+}
+
+// ---------- Cargas anteriores ----------
+
+/** Cargas anteriores de la cuenta cuyo periodo se cruza con el de este extracto. */
+export function overlappingImports<T extends { period_start: string | null; period_end: string | null }>(
+  imports: T[],
+  periodStart: string | null | undefined,
+  periodEnd: string | null | undefined,
+): T[] {
+  if (!isValidIsoDate(periodStart) || !isValidIsoDate(periodEnd)) return [];
+  return imports.filter(
+    (imp) =>
+      isValidIsoDate(imp.period_start) &&
+      isValidIsoDate(imp.period_end) &&
+      imp.period_start <= periodEnd &&
+      imp.period_end >= periodStart,
+  );
+}
+
+// ---------- Cargos recurrentes pendientes ----------
+
+/** Pago programado (pendiente o vencido) de un cargo recurrente de la cuenta. */
+export interface PendingCharge {
+  instanceId: string;
+  dueDate: string;
+  expectedAmount: number;
+  description: string;
+  contactId: string | null;
+  contactName: string;
+  categoryId: string | null;
+}
+
+/**
+ * Egresos del extracto que corresponden a un pago programado todavía sin
+ * atender: mismo monto y fecha a no más de `toleranceDays` días del
+ * vencimiento. Cada pago programado se liga a una sola fila, la más cercana.
+ * Devuelve el id del pago programado por id de fila.
+ */
+export function matchPendingCharges(
+  rows: SheetRow[],
+  charges: PendingCharge[],
+  toleranceDays = CHARGE_DAY_TOLERANCE,
+): Map<string, string> {
+  const used = new Set(rows.map((row) => row.chargeInstanceId).filter(Boolean));
+  const result = new Map<string, string>();
+  for (const row of rows) {
+    if (row.type !== 'expense' || row.chargeInstanceId || !isValidIsoDate(row.date)) continue;
+    const amount = parseAmount(row.amount);
+    if (!Number.isFinite(amount)) continue;
+    const best = charges
+      .filter(
+        (charge) =>
+          !used.has(charge.instanceId) &&
+          cents(Number(charge.expectedAmount)) === cents(amount) &&
+          isValidIsoDate(charge.dueDate) &&
+          daysBetween(charge.dueDate, row.date) <= toleranceDays,
+      )
+      .sort((a, b) => daysBetween(a.dueDate, row.date) - daysBetween(b.dueDate, row.date))[0];
+    if (!best) continue;
+    used.add(best.instanceId);
+    result.set(row.id, best.instanceId);
   }
   return result;
+}
+
+/**
+ * Liga la fila a un pago programado y toma de él lo que la fila no trae
+ * capturado por el usuario: categoría, proveedor y detalle.
+ */
+export function linkChargeToRow(
+  row: SheetRow,
+  charge: PendingCharge,
+  usable: { category: boolean; supplier: boolean },
+): SheetRow {
+  const next: SheetRow = { ...row, chargeInstanceId: charge.instanceId };
+  if (charge.categoryId && usable.category && (!next.categoryId || next.suggestedCategory)) {
+    next.categoryId = charge.categoryId;
+    next.suggestedCategory = true;
+  }
+  if (charge.contactId && usable.supplier && (!next.partyId || next.suggestedParty)) {
+    next.partyId = charge.contactId;
+    next.suggestedParty = true;
+  }
+  if (!next.reference.trim()) next.reference = charge.description;
+  return next;
 }
 
 // ---------- Cuadre ----------

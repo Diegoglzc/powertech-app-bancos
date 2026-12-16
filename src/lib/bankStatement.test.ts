@@ -4,6 +4,9 @@ import {
   checkFinalBalance,
   detectDocumentReference,
   findDuplicates,
+  linkChargeToRow,
+  matchPendingCharges,
+  overlappingImports,
   normalizeDescription,
   reconcileStatement,
   resolveStatementDate,
@@ -12,13 +15,14 @@ import {
   runningBalanceMismatches,
   sortIncomeFirst,
   type CategoryLite,
+  type PendingCharge,
   type SheetRow,
 } from './bankStatement';
 
 const row = (over: Partial<SheetRow>): SheetRow => ({
   id: 'r1', include: true, date: '2026-12-05', type: 'expense', amount: '100', description: '',
   bankReference: '', reference: '', categoryId: '', partyId: '', printedBalance: null, page: 1, manual: false,
-  suggestedCategory: false, suggestedParty: false, ...over,
+  suggestedCategory: false, suggestedParty: false, chargeInstanceId: '', ...over,
 });
 
 describe('fechas del extracto', () => {
@@ -66,7 +70,7 @@ describe('posibles duplicados', () => {
 
   it('no marca si cambia la fecha, el tipo o el monto', () => {
     expect(findDuplicates([row({ amount: '6025.90' })], existing).size).toBe(0);
-    expect(findDuplicates([row({ amount: '6025.89', date: '2026-12-06' })], existing).size).toBe(0);
+    expect(findDuplicates([row({ amount: '6025.89', date: '2026-12-09' })], existing).size).toBe(0);
     expect(findDuplicates([row({ amount: '6025.89', type: 'income' })], existing).size).toBe(0);
   });
 
@@ -76,6 +80,84 @@ describe('posibles duplicados', () => {
       existing,
     );
     expect([...dup.keys()]).toEqual(['a']);
+  });
+
+  it('marca el mismo monto con hasta 3 días de desfase y dice cuántos', () => {
+    const dup = findDuplicates([row({ amount: '6025.89', date: '2026-12-08' })], existing);
+    expect(dup.get('r1')).toContain('05/12/2026');
+    expect(dup.get('r1')).toContain('3 días de diferencia');
+    expect(findDuplicates([row({ amount: '6025.89', date: '2026-12-02' })], existing).size).toBe(1);
+  });
+
+  it('con 4 días de desfase ya no es duplicado', () => {
+    expect(findDuplicates([row({ amount: '6025.89', date: '2026-12-09' })], existing).size).toBe(0);
+    expect(findDuplicates([row({ amount: '6025.89', date: '2026-12-01' })], existing).size).toBe(0);
+  });
+
+  it('la fecha exacta gana sobre la cercana aunque la fila venga después', () => {
+    const dup = findDuplicates(
+      [row({ id: 'cerca', amount: '6025.89', date: '2026-12-04' }), row({ id: 'exacta', amount: '6025.89' })],
+      existing,
+    );
+    expect([...dup.keys()]).toEqual(['exacta']);
+  });
+});
+
+describe('cargas anteriores que se cruzan', () => {
+  const imports = [
+    { id: 'a', period_start: '2026-12-01', period_end: '2026-12-15' },
+    { id: 'b', period_start: '2026-11-01', period_end: '2026-11-30' },
+    { id: 'c', period_start: null, period_end: null },
+  ];
+
+  it('avisa cuando el periodo comparte al menos un día con una carga anterior', () => {
+    expect(overlappingImports(imports, '2026-12-10', '2026-12-31').map((i) => i.id)).toEqual(['a']);
+    expect(overlappingImports(imports, '2026-12-15', '2026-12-31').map((i) => i.id)).toEqual(['a']);
+    expect(overlappingImports(imports, '2026-11-30', '2026-12-01').map((i) => i.id)).toEqual(['a', 'b']);
+  });
+
+  it('no avisa si los periodos son consecutivos o falta el periodo', () => {
+    expect(overlappingImports(imports, '2026-12-16', '2026-12-31')).toEqual([]);
+    expect(overlappingImports(imports, '', '2026-12-31')).toEqual([]);
+  });
+});
+
+describe('cargos recurrentes pendientes', () => {
+  const charge = (over: Partial<PendingCharge>): PendingCharge => ({
+    instanceId: 'i1', dueDate: '2026-12-05', expectedAmount: 1500, description: 'Renta oficina',
+    contactId: 's1', contactName: 'Arrendadora', categoryId: 'c1', ...over,
+  });
+
+  it('liga el egreso del mismo monto a no más de 7 días del vencimiento', () => {
+    expect(matchPendingCharges([row({ amount: '1500', date: '2026-12-12' })], [charge({})]).get('r1')).toBe('i1');
+    expect(matchPendingCharges([row({ amount: '1500', date: '2026-12-13' })], [charge({})]).size).toBe(0);
+  });
+
+  it('no liga ingresos ni montos distintos', () => {
+    expect(matchPendingCharges([row({ amount: '1500', type: 'income' })], [charge({})]).size).toBe(0);
+    expect(matchPendingCharges([row({ amount: '1500.01' })], [charge({})]).size).toBe(0);
+  });
+
+  it('cada pago programado se liga a una sola fila y prefiere el vencimiento más cercano', () => {
+    const rows = [row({ id: 'a', amount: '1500', date: '2026-12-06' }), row({ id: 'b', amount: '1500', date: '2026-12-06' })];
+    const charges = [charge({ instanceId: 'lejos', dueDate: '2026-12-01' }), charge({ instanceId: 'cerca', dueDate: '2026-12-05' })];
+    const links = matchPendingCharges(rows, charges);
+    expect(links.get('a')).toBe('cerca');
+    expect(links.get('b')).toBe('lejos');
+    expect(matchPendingCharges(rows, [charge({})]).size).toBe(1);
+  });
+
+  it('al ligar toma categoría, proveedor y detalle del cargo sin pisar lo que eligió el usuario', () => {
+    const usable = { category: true, supplier: true };
+    expect(linkChargeToRow(row({}), charge({}), usable)).toMatchObject({
+      chargeInstanceId: 'i1', categoryId: 'c1', partyId: 's1', reference: 'Renta oficina',
+    });
+    expect(
+      linkChargeToRow(row({ categoryId: 'mia', partyId: 'mio', reference: 'FAC 9' }), charge({}), usable),
+    ).toMatchObject({ chargeInstanceId: 'i1', categoryId: 'mia', partyId: 'mio', reference: 'FAC 9' });
+    expect(linkChargeToRow(row({}), charge({}), { category: false, supplier: false })).toMatchObject({
+      categoryId: '', partyId: '',
+    });
   });
 });
 

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { toast } from 'sonner';
 import {
-  AlertTriangle, CheckCircle2, Download, FileUp, Loader2, Plus, RotateCcw, Trash2, Undo2, XCircle,
+  AlertTriangle, CalendarClock, CheckCircle2, Download, FileUp, Loader2, Plus, RotateCcw, Trash2, Undo2, XCircle,
 } from 'lucide-react';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { Button } from '@/components/ui/button';
@@ -30,14 +30,15 @@ import { useCollaborators } from '@/hooks/useCollaborators';
 import { useAllAccountAllowedCategories } from '@/hooks/useAccountCategories';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import {
-  extractStatement, fetchAccountHistory, fetchMovementsInPeriod, findImportsByHash,
+  extractStatement, fetchAccountHistory, fetchAccountImports, fetchMovementsInPeriod, fetchPendingCharges, findImportsByHash,
   MAX_STATEMENT_BYTES, StatementExtractionError, uploadStatementFile, useSaveStatementBatch,
   type BatchRow, type StatementImport,
 } from '@/hooks/useBankStatements';
 import {
-  accountMismatch, buildSheetRows, checkFinalBalance, findDuplicates, isValidIsoDate, newRowId,
-  parseAmount, reconcileStatement, rowErrors, rowRules, runningBalanceMismatches, sha256Hex, sortIncomeFirst, suggestForRows,
-  type CategoryLite, type ExistingMovement, type ExtractedStatement, type SheetRow,
+  accountMismatch, buildSheetRows, CHARGE_DAY_TOLERANCE, checkFinalBalance, DUPLICATE_DAY_TOLERANCE, findDuplicates,
+  isValidIsoDate, linkChargeToRow, matchPendingCharges, newRowId, overlappingImports,
+  parseAmount, reconcileStatement, rowErrors, rowRules, runningBalanceMismatches, sha256Hex, shiftIsoDate, sortIncomeFirst, suggestForRows,
+  type CategoryLite, type ExistingMovement, type ExtractedStatement, type PendingCharge, type SheetRow,
 } from '@/lib/bankStatement';
 import { buildMovementDescription } from '@/lib/movementDescription';
 import { cn } from '@/lib/utils';
@@ -58,6 +59,8 @@ const money = (value: number | null | undefined, currency = 'MXN') =>
   value === null || value === undefined || !Number.isFinite(value)
     ? '—'
     : new Intl.NumberFormat('es-MX', { style: 'currency', currency }).format(value);
+
+const shortDate = (iso: string | null) => (iso ? iso.split('-').reverse().join('/') : '—');
 
 const toNumberOrNull = (value: string) => {
   const parsed = parseAmount(value);
@@ -86,6 +89,8 @@ export default function BankStatementImport() {
   const [fileHash, setFileHash] = useState<string | null>(null);
   const [previousImports, setPreviousImports] = useState<StatementImport[]>([]);
   const [existing, setExisting] = useState<ExistingMovement[]>([]);
+  const [accountImports, setAccountImports] = useState<StatementImport[]>([]);
+  const [pendingCharges, setPendingCharges] = useState<PendingCharge[]>([]);
   const [meta, setMeta] = useState({ periodStart: '', periodEnd: '', opening: '', closing: '' });
 
   const [rows, setRows] = useState<SheetRow[]>([]);
@@ -98,7 +103,7 @@ export default function BankStatementImport() {
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [acknowledged, setAcknowledged] = useState<Record<string, boolean>>({});
-  const [result, setResult] = useState<{ saved: number; skipped: number } | null>(null);
+  const [result, setResult] = useState<{ saved: number; skipped: number; chargesPaid: number } | null>(null);
   // Fila desde la que se está dando de alta un cliente o proveedor.
   const [addParty, setAddParty] = useState<{ rowId: string; type: SheetRow['type'] } | null>(null);
 
@@ -141,6 +146,17 @@ export default function BankStatementImport() {
     const timer = setInterval(() => setProgress((p) => (p < 88 ? p + 1 : p)), 900);
     return () => clearInterval(timer);
   }, [step, stage]);
+
+  // Liga la fila al pago programado y toma su categoría y proveedor si esta cuenta los admite.
+  const withCharge = (row: SheetRow, charge: PendingCharge): SheetRow => {
+    const next = linkChargeToRow(row, charge, {
+      category: sheetCategories.some((c) => c.id === charge.categoryId && c.type === 'expense'),
+      supplier: supplierOptions.some((s) => s.id === charge.contactId),
+    });
+    return next.partyId && rowRules(categoriesById.get(next.categoryId)).party === 'none'
+      ? { ...next, partyId: '', suggestedParty: false }
+      : next;
+  };
 
   // ---------- Paso 1 y 2: archivo y extracción ----------
 
@@ -187,10 +203,22 @@ export default function BankStatementImport() {
       const start = isValidIsoDate(extracted.period_start) ? extracted.period_start : dates[0];
       const end = isValidIsoDate(extracted.period_end) ? extracted.period_end : dates[dates.length - 1];
 
-      const [previous, inPeriod, history] = await Promise.all([
+      // Los duplicados se buscan también unos días antes y después del periodo: lo
+      // capturado un viernes puede aparecer en el banco hasta el lunes.
+      const [previous, inPeriod, history, imports, charges] = await Promise.all([
         findImportsByHash(hash),
-        start && end ? fetchMovementsInPeriod(account.id, start, end) : Promise.resolve([]),
+        start && end
+          ? fetchMovementsInPeriod(
+              account.id,
+              shiftIsoDate(start, -DUPLICATE_DAY_TOLERANCE),
+              shiftIsoDate(end, DUPLICATE_DAY_TOLERANCE),
+            )
+          : Promise.resolve([]),
         fetchAccountHistory(account.id),
+        fetchAccountImports(account.id),
+        // Todos los pagos sin atender hasta el fin del periodo: un pago atrasado de meses
+        // anteriores se puede ligar a mano; la liga automática sí exige cercanía al vencimiento.
+        end ? fetchPendingCharges(account.id, shiftIsoDate(end, CHARGE_DAY_TOLERANCE)) : Promise.resolve([]),
       ]);
 
       initialRows = suggestForRows(initialRows, {
@@ -203,9 +231,19 @@ export default function BankStatementImport() {
       const duplicates = findDuplicates(initialRows, inPeriod);
       initialRows = initialRows.map((row) => (duplicates.has(row.id) ? { ...row, include: false } : row));
 
+      // Un egreso que coincide con un pago programado pendiente queda ligado a él,
+      // para que al guardar ese pago se marque como pagado y nadie lo pague otra vez.
+      const chargeLinks = matchPendingCharges(initialRows.filter((row) => !duplicates.has(row.id)), charges);
+      initialRows = initialRows.map((row) => {
+        const charge = charges.find((c) => c.instanceId === chargeLinks.get(row.id));
+        return charge ? withCharge(row, charge) : row;
+      });
+
       setStatement(extracted);
       setPreviousImports(previous);
       setExisting(inPeriod);
+      setAccountImports(imports);
+      setPendingCharges(charges);
       setMeta({
         periodStart: isValidIsoDate(extracted.period_start) ? extracted.period_start : '',
         periodEnd: isValidIsoDate(extracted.period_end) ? extracted.period_end : '',
@@ -251,6 +289,17 @@ export default function BankStatementImport() {
       ? { ...row, partyId: '', suggestedParty: false }
       : row;
 
+  // Liga (o desliga, con null) la fila a un pago programado; cada pago va en una sola fila.
+  const handleLinkCharge = (rowId: string, instanceId: string | null) => {
+    const charge = pendingCharges.find((c) => c.instanceId === instanceId);
+    commit(
+      rows.map((row) => {
+        if (row.id === rowId) return charge ? withCharge(row, charge) : { ...row, chargeInstanceId: '' };
+        return charge && row.chargeInstanceId === charge.instanceId ? { ...row, chargeInstanceId: '' } : row;
+      }),
+    );
+  };
+
   const handleRowChange = (id: string, patch: Partial<SheetRow>, field: string) => {
     commit(
       rows.map((row) => (row.id === id ? withoutPartyIfNotApplicable({ ...row, ...patch }) : row)),
@@ -273,7 +322,7 @@ export default function BankStatementImport() {
       {
         id: newRowId(), include: true, date: meta.periodEnd || meta.periodStart || '', type,
         amount: '', description: '', bankReference: '', reference: '', categoryId: '', partyId: '', printedBalance: null,
-        page: null, manual: true, suggestedCategory: false, suggestedParty: false,
+        page: null, manual: true, suggestedCategory: false, suggestedParty: false, chargeInstanceId: '',
       },
     ]);
     setOnlyErrors(false);
@@ -336,6 +385,18 @@ export default function BankStatementImport() {
     [statement, account],
   );
 
+  // Cargas anteriores de la cuenta cuyo periodo se cruza con este (otro archivo, mismas fechas).
+  const overlaps = useMemo(() => {
+    const sameFile = new Set(previousImports.map((imp) => imp.id));
+    return overlappingImports(accountImports, meta.periodStart, meta.periodEnd).filter((imp) => !sameFile.has(imp.id));
+  }, [accountImports, previousImports, meta.periodStart, meta.periodEnd]);
+
+  const linkedCharges = useMemo(
+    () => new Map(rows.filter((row) => row.chargeInstanceId).map((row) => [row.chargeInstanceId, row.id])),
+    [rows],
+  );
+  const linkedIncluded = included.filter((row) => row.chargeInstanceId).length;
+
   const warnings = useMemo(() => {
     const list: { key: string; text: string }[] = [];
     if (reconciliation.ok === false) {
@@ -352,8 +413,21 @@ export default function BankStatementImport() {
         text: `Este extracto ya se cargó el ${new Date(last.created_at).toLocaleDateString('es-MX')} por ${last.created_by_name || 'otro usuario'}.`,
       });
     }
+    if (overlaps.length > 0) {
+      const shown = overlaps
+        .slice(0, 3)
+        .map(
+          (imp) =>
+            `del ${shortDate(imp.period_start)} al ${shortDate(imp.period_end)} (cargado el ${new Date(imp.created_at).toLocaleDateString('es-MX')} por ${imp.created_by_name || 'otro usuario'})`,
+        )
+        .join('; ');
+      list.push({
+        key: 'overlap',
+        text: `El periodo de este extracto se cruza con ${overlaps.length === 1 ? 'una carga anterior' : `${overlaps.length} cargas anteriores`} de esta cuenta: ${shown}${overlaps.length > 3 ? '; y otras' : ''}. Revisa que las fechas repetidas no se guarden dos veces.`,
+      });
+    }
     return list;
-  }, [reconciliation, mismatchProblems, previousImports, currency]);
+  }, [reconciliation, mismatchProblems, previousImports, overlaps, currency]);
 
   const canSave = stats.included > 0 && stats.errors === 0 && stats.uncategorized === 0 && !saveBatch.isPending;
 
@@ -417,6 +491,9 @@ export default function BankStatementImport() {
       Referencia: row.reference,
       'Descripción para reporte': reportDescription(row),
       'Descripción del banco (solo consulta)': row.description,
+      'Cargo recurrente ligado': row.chargeInstanceId
+        ? pendingCharges.find((c) => c.instanceId === row.chargeInstanceId)?.description ?? 'Sí'
+        : '',
       Estado: { new: 'Nuevo', duplicate: 'Posible duplicado', error: 'Error' }[statusById.get(row.id)?.kind ?? 'new'],
       Motivo: statusById.get(row.id)?.reasons.join('. ') ?? '',
     }));
@@ -457,6 +534,7 @@ export default function BankStatementImport() {
         category_id: row.categoryId,
         client_id: row.type === 'income' ? partyId : null,
         contact_id: row.type === 'expense' ? partyId : null,
+        recurring_instance_id: row.type === 'expense' ? row.chargeInstanceId || null : null,
       };
     });
 
@@ -476,7 +554,11 @@ export default function BankStatementImport() {
         },
         rows: payload,
       });
-      setResult({ saved: saved.saved_count, skipped: rows.length - included.length });
+      setResult({
+        saved: saved.saved_count,
+        skipped: rows.length - included.length,
+        chargesPaid: saved.charges_paid ?? 0,
+      });
       setConfirmOpen(false);
       setStep('done');
       toast.success(`Se guardaron ${saved.saved_count} movimientos.`);
@@ -506,6 +588,8 @@ export default function BankStatementImport() {
     setUndoStack([]);
     setSelected(new Set());
     setExisting([]);
+    setAccountImports([]);
+    setPendingCharges([]);
     setPreviousImports([]);
     setResult(null);
     setExtractError(null);
@@ -656,7 +740,7 @@ export default function BankStatementImport() {
                 ))}
               </dl>
 
-              {(warnings.length > 0 || existing.length > 0) && (
+              {(warnings.length > 0 || existing.length > 0 || linkedIncluded > 0) && (
                 <ul className="mt-4 space-y-1 text-sm">
                   {warnings.map((warning) => (
                     <li key={warning.key} className="flex items-start gap-2 text-destructive">
@@ -668,7 +752,15 @@ export default function BankStatementImport() {
                     <li className="flex items-start gap-2 text-muted-foreground">
                       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                       Ya hay {existing.length} movimiento{existing.length === 1 ? '' : 's'} capturado{existing.length === 1 ? '' : 's'} en
-                      esta cuenta dentro del periodo. Las filas que coinciden llegan desmarcadas como "Posible duplicado".
+                      esta cuenta en el periodo o hasta {DUPLICATE_DAY_TOLERANCE} días antes o después. Las filas del mismo tipo y monto
+                      llegan desmarcadas como "Posible duplicado".
+                    </li>
+                  )}
+                  {linkedIncluded > 0 && (
+                    <li className="flex items-start gap-2 text-muted-foreground" data-testid="linked-charges-note">
+                      <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                      {linkedIncluded} fila{linkedIncluded === 1 ? '' : 's'} corresponde{linkedIncluded === 1 ? '' : 'n'} a un cargo
+                      recurrente pendiente. Al guardar, ese pago quedará como pagado y no habrá que registrarlo otra vez.
                     </li>
                   )}
                 </ul>
@@ -750,6 +842,9 @@ export default function BankStatementImport() {
                 clients={clientOptions}
                 suppliers={supplierOptions}
                 personNames={personNames}
+                charges={pendingCharges}
+                linkedCharges={linkedCharges}
+                onLinkCharge={handleLinkCharge}
                 reportDescription={reportDescription}
                 onAddParty={canCreateStatementParty(isAdmin, isApproved) ? (rowId, type) => setAddParty({ rowId, type }) : undefined}
                 selected={selected}
@@ -793,6 +888,9 @@ export default function BankStatementImport() {
             </div>
             <p className="mt-2 text-sm">
               Guardados: <strong>{result.saved}</strong> · Omitidos: <strong>{result.skipped}</strong>
+              {result.chargesPaid > 0 && (
+                <> · Cargos recurrentes marcados como pagados: <strong>{result.chargesPaid}</strong></>
+              )}
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               <Button asChild>

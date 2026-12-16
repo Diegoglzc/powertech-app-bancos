@@ -1,6 +1,6 @@
 import { useMemo, useRef, type KeyboardEvent } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { AlertTriangle, Eye, Sparkles, Trash2 } from 'lucide-react';
+import { AlertTriangle, CalendarClock, Eye, Sparkles, Trash2 } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -10,7 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ContactDropdownWithFilter } from '@/components/contacts/ContactDropdownWithFilter';
 import { cn } from '@/lib/utils';
-import { outOfScopeNotice, rowRules, type CategoryLite, type SheetRow } from '@/lib/bankStatement';
+import { outOfScopeNotice, rowRules, type CategoryLite, type PendingCharge, type SheetRow } from '@/lib/bankStatement';
 
 export interface RowStatus {
   kind: 'new' | 'duplicate' | 'error';
@@ -34,6 +34,12 @@ interface StatementSheetProps {
   suppliers: PartyOption[];
   /** Nombres que se ofrecen al escribir a quién se depositó (viáticos, caja chica). */
   personNames: string[];
+  /** Pagos programados sin atender de los cargos recurrentes de la cuenta. */
+  charges: PendingCharge[];
+  /** Fila que ya tiene ligado cada pago programado (id del pago → id de la fila). */
+  linkedCharges: Map<string, string>;
+  /** Liga la fila a un pago programado, o quita el vínculo con null. */
+  onLinkCharge: (rowId: string, instanceId: string | null) => void;
   /** Descripción que se guardará para el reporte, generada con lo capturado. */
   reportDescription: (row: SheetRow) => string;
   /** Alta de cliente/proveedor desde la fila; sin ella no se ofrece la opción. */
@@ -45,7 +51,10 @@ interface StatementSheetProps {
   onDelete: (id: string) => void;
 }
 
-const GRID = 'grid grid-cols-[28px_52px_132px_78px_112px_36px_180px_190px_170px_minmax(220px,1fr)_132px_36px] items-center gap-2 px-2';
+const GRID = 'grid grid-cols-[28px_52px_132px_78px_112px_36px_180px_190px_170px_minmax(220px,1fr)_36px_132px_36px] items-center gap-2 px-2';
+
+const shortDate = (iso: string) => iso.split('-').reverse().join('/');
+const chargeAmount = (value: number) => value.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const PERSON_LIST_ID = 'statement-person-names';
 const ROW_HEIGHT = 46;
 
@@ -63,6 +72,9 @@ export function StatementSheet({
   clients,
   suppliers,
   personNames,
+  charges,
+  linkedCharges,
+  onLinkCharge,
   reportDescription,
   onAddParty,
   selected,
@@ -120,7 +132,7 @@ export function StatementSheet({
         <datalist id={PERSON_LIST_ID}>
           {personNames.map((name) => <option key={name} value={name} />)}
         </datalist>
-        <div className="min-w-[1480px]">
+        <div className="min-w-[1524px]">
           <div
             className={cn(
               GRID,
@@ -141,6 +153,7 @@ export function StatementSheet({
             <span>Cliente / Proveedor</span>
             <span>Referencia</span>
             <span>Descripción para reporte</span>
+            <span><span className="sr-only">Cargo recurrente</span></span>
             <span>Estado</span>
             <span />
           </div>
@@ -160,6 +173,9 @@ export function StatementSheet({
                 const finalDescription = reportDescription(row);
                 const notice = outOfScopeNotice(row.description);
                 const label = `fila ${item.index + 1}`;
+                const linkedCharge = charges.find((c) => c.instanceId === row.chargeInstanceId);
+                // Pagos programados que esta fila puede tomar: los que no están ligados a otra fila.
+                const freeCharges = charges.filter((c) => !linkedCharges.has(c.instanceId));
                 return (
                   <div
                     key={row.id}
@@ -317,6 +333,74 @@ export function StatementSheet({
                     >
                       {finalDescription || '—'}
                     </span>
+                    {row.type === 'expense' && (linkedCharge || freeCharges.length > 0) ? (
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className={cn('h-8 w-8', linkedCharge ? 'text-primary' : 'text-muted-foreground/60')}
+                            aria-label={`${linkedCharge ? 'Cargo recurrente ligado' : 'Ligar a un cargo recurrente'} ${label}`}
+                            data-testid={linkedCharge ? 'charge-linked' : 'charge-link'}
+                          >
+                            <CalendarClock className="h-4 w-4" />
+                          </Button>
+                        </PopoverTrigger>
+                        <PopoverContent align="end" className="w-96 max-w-[90vw] space-y-3 text-sm">
+                          {linkedCharge ? (
+                            <div className="space-y-2" data-testid="charge-linked-detail">
+                              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                Cargo recurrente ligado
+                              </p>
+                              <p className="break-words">
+                                {linkedCharge.contactName ? `${linkedCharge.contactName} · ` : ''}{linkedCharge.description}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                Vence el {shortDate(linkedCharge.dueDate)} · esperado {chargeAmount(linkedCharge.expectedAmount)}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                Al guardar, este pago programado quedará como pagado con el monto y la fecha de la fila.
+                              </p>
+                              <Button variant="outline" size="sm" onClick={() => onLinkCharge(row.id, null)}>
+                                Quitar vínculo
+                              </Button>
+                            </div>
+                          ) : (
+                            <p className="text-xs text-muted-foreground">
+                              Si este egreso es el pago de un cargo recurrente pendiente, elígelo para que quede como
+                              pagado al guardar y no se registre dos veces.
+                            </p>
+                          )}
+                          {freeCharges.length > 0 && (
+                            <div className="space-y-1">
+                              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                {linkedCharge ? 'Cambiar por otro pago pendiente' : 'Pagos pendientes de esta cuenta'}
+                              </p>
+                              <ul className="max-h-48 space-y-1 overflow-y-auto">
+                                {freeCharges.map((charge) => (
+                                  <li key={charge.instanceId}>
+                                    <button
+                                      type="button"
+                                      className="w-full rounded-md border border-border px-2 py-1 text-left hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                      onClick={() => onLinkCharge(row.id, charge.instanceId)}
+                                    >
+                                      <span className="block truncate">
+                                        {charge.contactName ? `${charge.contactName} · ` : ''}{charge.description}
+                                      </span>
+                                      <span className="block text-xs text-muted-foreground">
+                                        Vence el {shortDate(charge.dueDate)} · {chargeAmount(charge.expectedAmount)}
+                                      </span>
+                                    </button>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </PopoverContent>
+                      </Popover>
+                    ) : (
+                      <span />
+                    )}
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <span className="w-fit">

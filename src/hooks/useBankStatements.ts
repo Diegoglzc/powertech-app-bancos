@@ -4,6 +4,7 @@ import type {
   ExistingMovement,
   ExtractedStatement,
   HistoryMovement,
+  PendingCharge,
 } from '@/lib/bankStatement';
 
 export const STATEMENT_BUCKET = 'bank-statements';
@@ -59,6 +60,51 @@ export async function findImportsByHash(sha256: string): Promise<StatementImport
   return data as unknown as StatementImport[];
 }
 
+/** Cargas anteriores de la cuenta con periodo, para avisar si se cruzan con este extracto. */
+export function fetchAccountImports(accountId: string): Promise<StatementImport[]> {
+  return fetchAll<StatementImport>((from, to) =>
+    supabase
+      .from('bank_statement_imports')
+      .select('*')
+      .eq('account_id', accountId)
+      .not('period_start', 'is', null)
+      .not('period_end', 'is', null)
+      .order('created_at', { ascending: false })
+      .order('id')
+      .range(from, to) as any,
+  );
+}
+
+/**
+ * Pagos programados sin atender de los cargos recurrentes activos de la cuenta
+ * que vencen a más tardar en `until`, incluidos los vencidos de meses anteriores.
+ */
+export async function fetchPendingCharges(accountId: string, until: string): Promise<PendingCharge[]> {
+  const rows = await fetchAll<any>((first, last) =>
+    supabase
+      .from('recurring_charge_instances')
+      .select(
+        'id, due_date, expected_amount, recurring_charge:recurring_charges!inner(description, contact_id, category_id, account_id, status, contact:contacts(name))',
+      )
+      .eq('recurring_charge.account_id', accountId)
+      .eq('recurring_charge.status', 'active')
+      .in('status', ['pending', 'overdue'])
+      .lte('due_date', until)
+      .order('due_date', { ascending: false })
+      .order('id')
+      .range(first, last),
+  );
+  return rows.map((row) => ({
+    instanceId: row.id,
+    dueDate: row.due_date,
+    expectedAmount: Number(row.expected_amount),
+    description: row.recurring_charge?.description ?? '',
+    contactId: row.recurring_charge?.contact_id ?? null,
+    contactName: row.recurring_charge?.contact?.name ?? '',
+    categoryId: row.recurring_charge?.category_id ?? null,
+  }));
+}
+
 export async function uploadStatementFile(file: File, userId: string): Promise<string> {
   const extension = (file.name.split('.').pop() || '').toLowerCase();
   const path = `${userId}/${crypto.randomUUID()}.${extension}`;
@@ -111,7 +157,7 @@ async function fetchAll<T>(build: (from: number, to: number) => PromiseLike<{ da
   }
 }
 
-/** Movimientos ya capturados en la cuenta dentro del periodo del extracto. */
+/** Movimientos ya capturados en la cuenta entre dos fechas. */
 export function fetchMovementsInPeriod(accountId: string, start: string, end: string): Promise<ExistingMovement[]> {
   return fetchAll<ExistingMovement>((from, to) =>
     supabase
@@ -162,6 +208,8 @@ export interface BatchRow {
   category_id: string;
   client_id: string | null;
   contact_id: string | null;
+  /** Pago programado de un cargo recurrente que esta fila deja como pagado. */
+  recurring_instance_id: string | null;
 }
 
 export interface BatchImportInfo {
@@ -186,10 +234,10 @@ export function useSaveStatementBatch() {
         p_rows: input.rows as any,
       });
       if (error) throw new Error(error.message);
-      return data as unknown as { import_id: string; saved_count: number };
+      return data as unknown as { import_id: string; saved_count: number; charges_paid?: number };
     },
     onSuccess: () => {
-      for (const key of ['bank-movements', 'recent-movements', 'bank-accounts', 'bank_accounts', 'bank-statement-imports', 'unidentified-payments']) {
+      for (const key of ['bank-movements', 'recent-movements', 'bank-accounts', 'bank_accounts', 'bank-statement-imports', 'unidentified-payments', 'recurring-charge-instances', 'pending-payments', 'recurring-charges']) {
         queryClient.invalidateQueries({ queryKey: [key] });
       }
     },

@@ -102,7 +102,7 @@ export function TransferExchangeDialog({ target, onClose, onConfirm }: TransferE
             </DialogDescription>
           </DialogHeader>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 items-end gap-3">
             <div className="space-y-1">
               <Label htmlFor="transfer-rate">Tipo de cambio (MXN por USD)</Label>
               <Input

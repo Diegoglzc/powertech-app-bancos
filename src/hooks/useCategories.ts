@@ -12,6 +12,7 @@ interface CreateCategoryData {
   type: MovementType;
   description?: string | null;
   input_mode?: InputMode;
+  tax_suppliers_only?: boolean;
 }
 
 interface UpdateCategoryData {
@@ -19,6 +20,7 @@ interface UpdateCategoryData {
   name: string;
   description?: string | null;
   input_mode?: InputMode;
+  tax_suppliers_only?: boolean;
 }
 
 export function useCategories() {
@@ -60,6 +62,7 @@ export function useCreateCategory() {
           type: categoryData.type,
           description: categoryData.description,
           input_mode: categoryData.input_mode || 'description',
+          tax_suppliers_only: categoryData.type === 'expense' && (categoryData.tax_suppliers_only ?? false),
         })
         .select()
         .single();
@@ -110,6 +113,7 @@ export function useUpdateCategory() {
           name: categoryData.name.trim(),
           description: categoryData.description,
           input_mode: categoryData.input_mode,
+          ...(categoryData.tax_suppliers_only === undefined ? {} : { tax_suppliers_only: current.type === 'expense' && categoryData.tax_suppliers_only }),
         })
         .eq('id', categoryData.id)
         .select()

@@ -8,6 +8,7 @@ import { Switch } from '@/components/ui/switch';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { useCreateRecurringCharge, useUpdateRecurringCharge, RecurringCharge } from '@/hooks/useRecurringCharges';
 import { CURRENCIES } from '@/types';
+import { supplierAllowedForCategory, suppliersForCategory } from '@/lib/taxSuppliers';
 
 const formSchema = z.object({
   description: z.string().min(1, 'La descripción es requerida'),
@@ -63,6 +64,10 @@ export function RecurringChargeForm({ charge, accounts, suppliers, categories, o
       is_automatic: charge?.is_automatic || false,
     },
   });
+
+  // Categoría de impuestos: solo se ofrecen proveedores marcados para impuestos.
+  const categoryId = form.watch('category_id');
+  const offeredSuppliers = suppliersForCategory(suppliers, categories.find((c) => c.id === categoryId));
 
   const onSubmit = async (values: FormValues) => {
     if (charge) {
@@ -121,7 +126,7 @@ export function RecurringChargeForm({ charge, accounts, suppliers, categories, o
                     </SelectTrigger>
                   </FormControl>
                   <SelectContent>
-                    {suppliers.map((supplier) => (
+                    {offeredSuppliers.map((supplier) => (
                       <SelectItem key={supplier.id} value={supplier.id}>
                         {supplier.name}
                       </SelectItem>
@@ -165,7 +170,15 @@ export function RecurringChargeForm({ charge, accounts, suppliers, categories, o
           render={({ field }) => (
             <FormItem>
               <FormLabel>Categoría (opcional)</FormLabel>
-              <Select onValueChange={field.onChange} value={field.value}>
+              <Select
+                onValueChange={(value) => {
+                  field.onChange(value);
+                  // Categoría de impuestos: un proveedor no marcado para impuestos se quita.
+                  const supplier = suppliers.find((s) => s.id === form.getValues('contact_id'));
+                  if (!supplierAllowedForCategory(supplier, categories.find((c) => c.id === value))) form.setValue('contact_id', '');
+                }}
+                value={field.value}
+              >
                 <FormControl>
                   <SelectTrigger>
                     <SelectValue placeholder="Seleccionar categoría" />

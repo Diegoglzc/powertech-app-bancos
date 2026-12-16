@@ -12,12 +12,14 @@ interface SupplierQuickDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCreated?: (supplierId: string) => void;
+  /** El proveedor se registra marcado para pago de impuestos (solo administrador). */
+  taxEntity?: boolean;
 }
 
 const EMPTY = { name: '', rfc: '', email: '', phone: '' };
 
 /** Alta rápida de un proveedor sin salir de la pantalla actual. */
-export function SupplierQuickDialog({ open, onOpenChange, onCreated }: SupplierQuickDialogProps) {
+export function SupplierQuickDialog({ open, onOpenChange, onCreated, taxEntity = false }: SupplierQuickDialogProps) {
   const createContact = useCreateContact();
   const [form, setForm] = useState(EMPTY);
 
@@ -28,7 +30,7 @@ export function SupplierQuickDialog({ open, onOpenChange, onCreated }: SupplierQ
   const submit = () => {
     if (!form.name.trim()) return;
     createContact.mutate(
-      { name: form.name, type: 'supplier', rfc: form.rfc || null, email: form.email || null, phone: form.phone || null },
+      { name: form.name, type: 'supplier', rfc: form.rfc || null, email: form.email || null, phone: form.phone || null, is_tax_entity: taxEntity },
       {
         onSuccess: (created) => {
           onOpenChange(false);
@@ -43,7 +45,11 @@ export function SupplierQuickDialog({ open, onOpenChange, onCreated }: SupplierQ
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Registrar nuevo proveedor</DialogTitle>
-          <DialogDescription>Quedará disponible en Catálogos y en esta hoja.</DialogDescription>
+          <DialogDescription>
+            {taxEntity
+              ? 'Quedará marcado para recibir pagos de impuestos.'
+              : 'Quedará disponible en Catálogos y en esta hoja.'}
+          </DialogDescription>
         </DialogHeader>
         <div className="space-y-4 py-2">
           <div className="space-y-2">

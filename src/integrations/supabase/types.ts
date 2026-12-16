@@ -768,6 +768,7 @@ export type Database = {
           email: string | null
           id: string
           is_active: boolean
+          is_tax_entity: boolean
           name: string
           payment_terms: string | null
           phone: string | null
@@ -788,6 +789,7 @@ export type Database = {
           email?: string | null
           id?: string
           is_active?: boolean
+          is_tax_entity?: boolean
           name: string
           payment_terms?: string | null
           phone?: string | null
@@ -807,6 +809,7 @@ export type Database = {
           email?: string | null
           id?: string
           is_active?: boolean
+          is_tax_entity?: boolean
           name?: string
           payment_terms?: string | null
           phone?: string | null
@@ -1021,6 +1024,7 @@ export type Database = {
           input_mode: string | null
           is_active: boolean
           name: string
+          tax_suppliers_only: boolean
           type: Database["public"]["Enums"]["movement_type"]
         }
         ComputedFields: never
@@ -1031,6 +1035,7 @@ export type Database = {
           input_mode?: string | null
           is_active?: boolean
           name: string
+          tax_suppliers_only?: boolean
           type: Database["public"]["Enums"]["movement_type"]
         }
         Update: {
@@ -1040,6 +1045,7 @@ export type Database = {
           input_mode?: string | null
           is_active?: boolean
           name?: string
+          tax_suppliers_only?: boolean
           type?: Database["public"]["Enums"]["movement_type"]
         }
         Relationships: []

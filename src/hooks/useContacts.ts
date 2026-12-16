@@ -11,6 +11,7 @@ interface CreateContactData {
   requires_review?: boolean;
   requires_counterreceipt?: boolean;
   requires_portal_entry?: boolean;
+  is_tax_entity?: boolean;
 }
 
 interface UpdateContactData {
@@ -22,6 +23,7 @@ interface UpdateContactData {
   requires_review?: boolean;
   requires_counterreceipt?: boolean;
   requires_portal_entry?: boolean;
+  is_tax_entity?: boolean;
 }
 
 export function useContacts() {
@@ -80,6 +82,7 @@ export function useCreateContact() {
           requires_review: contactData.requires_review ?? false,
           requires_counterreceipt: contactData.requires_counterreceipt ?? false,
           requires_portal_entry: contactData.requires_portal_entry ?? false,
+          is_tax_entity: contactData.type === 'supplier' && (contactData.is_tax_entity ?? false),
         } as any)
         .select()
         .single();
@@ -159,6 +162,7 @@ export function useUpdateContact() {
           requires_review: contactData.requires_review ?? false,
           requires_counterreceipt: contactData.requires_counterreceipt ?? false,
           requires_portal_entry: contactData.requires_portal_entry ?? false,
+          ...(contactData.is_tax_entity === undefined ? {} : { is_tax_entity: contactData.is_tax_entity }),
         } as any)
         .eq('id', contactData.id)
         .select()

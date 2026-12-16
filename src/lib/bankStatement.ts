@@ -67,6 +67,8 @@ export interface CategoryLite {
   type: string;
   is_active: boolean;
   input_mode?: string | null;
+  /** Solo admite proveedores marcados para pago de impuestos. */
+  tax_suppliers_only?: boolean | null;
 }
 
 export interface ExistingMovement {
@@ -405,7 +407,11 @@ export function rulesForRow(row: Pick<SheetRow, 'categoryId'>, categoriesById: M
  * proveedor, referencia ni cargo recurrente; una categoría normal no lleva
  * datos de traspaso; y una sin cliente/proveedor lo pierde.
  */
-export function applyCategoryRules(row: SheetRow, categoriesById: Map<string, CategoryLite>): SheetRow {
+export function applyCategoryRules(
+  row: SheetRow,
+  categoriesById: Map<string, CategoryLite>,
+  taxSupplierIds?: Set<string>,
+): SheetRow {
   if (isTransferRow(row)) {
     return { ...row, partyId: '', suggestedParty: false, reference: '', chargeInstanceId: '' };
   }
@@ -413,7 +419,12 @@ export function applyCategoryRules(row: SheetRow, categoriesById: Map<string, Ca
   if (row.transferAccountId || row.transferRate || row.transferCounterAmount) {
     next = { ...next, transferAccountId: '', transferRate: '', transferCounterAmount: '' };
   }
-  if (next.partyId && rowRules(categoriesById.get(next.categoryId)).party === 'none') {
+  const category = categoriesById.get(next.categoryId);
+  if (next.partyId && rowRules(category).party === 'none') {
+    next = { ...next, partyId: '', suggestedParty: false };
+  }
+  // Categoría de impuestos: un proveedor no marcado para impuestos se quita.
+  if (next.partyId && next.type === 'expense' && category?.tax_suppliers_only && taxSupplierIds && !taxSupplierIds.has(next.partyId)) {
     next = { ...next, partyId: '', suggestedParty: false };
   }
   return next;
@@ -426,6 +437,8 @@ export interface RowIssueContext {
   /** Cuenta del extracto y las demás cuentas propias, para validar traspasos. */
   account?: Pick<TransferAccount, 'id' | 'alias' | 'currency'> | null;
   transferAccounts?: Map<string, TransferAccount>;
+  /** Proveedores marcados para pago de impuestos. */
+  taxSupplierIds?: Set<string>;
 }
 
 /** Motivos por los que una fila no puede guardarse; vacío si está bien. */
@@ -454,6 +467,9 @@ export function rowErrors(row: SheetRow, ctx: RowIssueContext): string[] {
     const rules = rowRules(category);
     if (rules.party === 'required' && !row.partyId) {
       errors.push(`Falta el ${row.type === 'income' ? 'cliente' : 'proveedor'}`);
+    }
+    if (row.type === 'expense' && row.partyId && category.tax_suppliers_only && ctx.taxSupplierIds && !ctx.taxSupplierIds.has(row.partyId)) {
+      errors.push('El proveedor no está marcado para pago de impuestos');
     }
     if (rules.referenceRequired && !row.reference.trim()) {
       errors.push(`Falta la referencia: ${rules.referenceLabel.toLowerCase()}`);
@@ -764,7 +780,7 @@ export interface SuggestionContext {
   /** Categorías que la cuenta permite; null = todas. */
   allowedCategoryIds: Set<string> | null;
   clients: { id: string; name: string }[];
-  suppliers: { id: string; name: string }[];
+  suppliers: { id: string; name: string; is_tax_entity?: boolean | null }[];
   /** Cuenta del extracto y las demás cuentas propias, para proponer traspasos. */
   account?: Pick<TransferAccount, 'id' | 'currency'> | null;
   transferAccounts?: TransferAccount[];
@@ -852,7 +868,16 @@ export function suggestForRows(rows: SheetRow[], ctx: SuggestionContext): SheetR
     }
 
     // Una categoría sin cliente/proveedor (viáticos, no identificado...) no lleva sugerencia de contacto.
-    if (partyId && rowRules(ctx.categories.find((c) => c.id === categoryId)).party === 'none') {
+    const finalCategory = ctx.categories.find((c) => c.id === categoryId);
+    if (partyId && rowRules(finalCategory).party === 'none') {
+      partyId = '';
+      suggestedParty = false;
+    }
+    // Categoría de impuestos: no se propone un proveedor que no esté marcado para impuestos.
+    if (
+      partyId && row.type === 'expense' && finalCategory?.tax_suppliers_only &&
+      !ctx.suppliers.some((s) => s.id === partyId && s.is_tax_entity)
+    ) {
       partyId = '';
       suggestedParty = false;
     }

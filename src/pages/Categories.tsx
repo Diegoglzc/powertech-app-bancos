@@ -60,9 +60,13 @@ import {
   XCircle,
   Loader2,
   FileText,
-  Hash
+  Hash,
+  Landmark,
+  Eye
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Switch } from '@/components/ui/switch';
+import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
 import { 
   useCategories, 
@@ -100,14 +104,18 @@ export default function Categories() {
     type: 'expense' as MovementType,
     description: '',
     inputMode: 'description' as InputMode,
+    taxSuppliersOnly: false,
   });
 
   const [editFormData, setEditFormData] = useState({
     name: '',
     description: '',
     inputMode: 'description' as InputMode,
+    taxSuppliersOnly: false,
   });
 
+  // Solo el administrador modifica el catálogo; las demás cuentas lo consultan.
+  const { isAdmin } = useAuth();
   const { data: categories = [], isLoading } = useCategories();
   const createCategory = useCreateCategory();
   const updateCategory = useUpdateCategory();
@@ -131,10 +139,11 @@ export default function Categories() {
       type: formData.type,
       description: formData.description || null,
       input_mode: formData.type !== 'transfer' ? formData.inputMode : undefined,
+      tax_suppliers_only: formData.type === 'expense' && formData.taxSuppliersOnly,
     });
     
     setIsDialogOpen(false);
-    setFormData({ name: '', type: 'expense', description: '', inputMode: 'description' });
+    setFormData({ name: '', type: 'expense', description: '', inputMode: 'description', taxSuppliersOnly: false });
   };
 
   const handleEditSubmit = async (e: React.FormEvent) => {
@@ -149,6 +158,7 @@ export default function Categories() {
       name: editFormData.name,
       description: editFormData.description || null,
       input_mode: selectedCategory.type !== 'transfer' ? editFormData.inputMode : undefined,
+      tax_suppliers_only: selectedCategory.type === 'expense' && editFormData.taxSuppliersOnly,
     });
     
     setIsEditDialogOpen(false);
@@ -176,6 +186,7 @@ export default function Categories() {
       name: category.name,
       description: category.description || '',
       inputMode: (category.input_mode as InputMode) || 'description',
+      taxSuppliersOnly: !!category.tax_suppliers_only,
     });
     setIsEditDialogOpen(true);
   };
@@ -209,6 +220,13 @@ export default function Categories() {
 
         <div className="flex-1" />
 
+        {!isAdmin && (
+          <p className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="categories-readonly">
+            <Eye className="h-4 w-4" />
+            Solo consulta. Si falta alguna categoría, pídela al administrador.
+          </p>
+        )}
+        {isAdmin && (
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
           <DialogTrigger asChild>
             <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
@@ -322,6 +340,23 @@ export default function Categories() {
                     </RadioGroup>
                   </div>
                 )}
+
+                {/* Proveedores de impuestos - solo egresos */}
+                {formData.type === 'expense' && (
+                  <div className="flex items-start justify-between gap-4 rounded-lg border border-border p-3">
+                    <div>
+                      <Label htmlFor="tax-only" className="cursor-pointer font-medium">Solo proveedores de impuestos</Label>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        Al capturar con esta categoría solo se ofrecen los proveedores marcados para pago de impuestos.
+                      </p>
+                    </div>
+                    <Switch
+                      id="tax-only"
+                      checked={formData.taxSuppliersOnly}
+                      onCheckedChange={(checked) => setFormData({...formData, taxSuppliersOnly: checked})}
+                    />
+                  </div>
+                )}
               </div>
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setIsDialogOpen(false)}>
@@ -339,6 +374,7 @@ export default function Categories() {
             </form>
           </DialogContent>
         </Dialog>
+        )}
       </div>
 
       {/* Stats - Clickable filters */}
@@ -398,7 +434,7 @@ export default function Categories() {
           </div>
         ) : filteredCategories.length === 0 ? (
           <div className="text-center py-12 text-muted-foreground">
-            No hay categorías registradas. Crea una nueva categoría para comenzar.
+            {isAdmin ? 'No hay categorías registradas. Crea una nueva categoría para comenzar.' : 'No hay categorías registradas.'}
           </div>
         ) : (
           <Table>
@@ -409,7 +445,7 @@ export default function Categories() {
                 <TableHead>Modo de Registro</TableHead>
                 <TableHead>Descripción</TableHead>
                 <TableHead className="text-center">Estado</TableHead>
-                <TableHead className="w-[80px]"></TableHead>
+                {isAdmin && <TableHead className="w-[80px]"></TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -419,7 +455,17 @@ export default function Categories() {
                 const isReferenceMode = category.input_mode === 'reference';
                 return (
                   <TableRow key={category.id} className="table-row-hover">
-                    <TableCell className="font-medium">{category.name}</TableCell>
+                    <TableCell className="font-medium">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {category.name}
+                        {category.tax_suppliers_only && (
+                          <Badge variant="outline" className="gap-1 whitespace-nowrap border-primary/30 bg-primary/5 text-primary">
+                            <Landmark className="h-3 w-3" />
+                            Solo proveedores de impuestos
+                          </Badge>
+                        )}
+                      </div>
+                    </TableCell>
                     <TableCell>
                       <Badge variant="outline" className={cn('gap-1', config.badgeClass)}>
                         <Icon className="h-3 w-3" />
@@ -469,6 +515,7 @@ export default function Categories() {
                         </div>
                       )}
                     </TableCell>
+                    {isAdmin && (
                     <TableCell>
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
@@ -496,6 +543,7 @@ export default function Categories() {
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </TableCell>
+                    )}
                   </TableRow>
                 );
               })}
@@ -605,6 +653,23 @@ export default function Categories() {
                   </RadioGroup>
                 </div>
               )}
+
+                {/* Proveedores de impuestos - solo egresos */}
+                {selectedCategory?.type === 'expense' && (
+                  <div className="flex items-start justify-between gap-4 rounded-lg border border-border p-3">
+                    <div>
+                      <Label htmlFor="edit-tax-only" className="cursor-pointer font-medium">Solo proveedores de impuestos</Label>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        Al capturar con esta categoría solo se ofrecen los proveedores marcados para pago de impuestos.
+                      </p>
+                    </div>
+                    <Switch
+                      id="edit-tax-only"
+                      checked={editFormData.taxSuppliersOnly}
+                      onCheckedChange={(checked) => setEditFormData({...editFormData, taxSuppliersOnly: checked})}
+                    />
+                  </div>
+                )}
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setIsEditDialogOpen(false)}>

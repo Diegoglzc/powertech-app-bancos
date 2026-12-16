@@ -1,3 +1,4 @@
+import { canAddSupplierForCategory, suppliersForCategory } from '@/lib/taxSuppliers';
 import { useMemo, useRef, type KeyboardEvent } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { AlertTriangle, ArrowLeftRight, CalendarClock, Eye, Sparkles, Trash2 } from 'lucide-react';
@@ -26,6 +27,7 @@ interface PartyOption {
   type: string;
   is_active: boolean;
   rfc?: string | null;
+  is_tax_entity?: boolean | null;
 }
 
 interface StatementSheetProps {
@@ -47,6 +49,8 @@ interface StatementSheetProps {
   reportDescription: (row: SheetRow) => string;
   /** Alta de cliente/proveedor desde la fila; sin ella no se ofrece la opción. */
   onAddParty?: (rowId: string, type: SheetRow['type']) => void;
+  /** Si quien captura puede dar de alta proveedores en una categoría de impuestos. */
+  canAddTaxSupplier?: boolean;
   /** Moneda de la cuenta del extracto. */
   accountCurrency: string;
   /** Otras cuentas propias a las que (o desde las que) se puede traspasar. */
@@ -86,6 +90,7 @@ export function StatementSheet({
   onLinkCharge,
   reportDescription,
   onAddParty,
+  canAddTaxSupplier = false,
   accountCurrency,
   transferAccounts,
   onEditExchange,
@@ -185,6 +190,9 @@ export function StatementSheet({
                 const crossCurrency = !!transferAccount && transferAccount.currency !== accountCurrency;
                 const exchangeCaptured = !!row.transferRate && !!row.transferCounterAmount;
                 const transferSide = row.type === 'expense' ? 'destino' : 'de origen';
+                const rowCategory = categoriesById.get(row.categoryId);
+                const rowSuppliers = suppliersForCategory(suppliers, rowCategory);
+                const canAddParty = !!onAddParty && (row.type === 'income' || canAddSupplierForCategory(rowCategory, canAddTaxSupplier));
                 const missingParty = row.include && rules.party === 'required' && !row.partyId;
                 const missingReference = row.include && rules.referenceRequired && !row.reference.trim();
                 const finalDescription = reportDescription(row);
@@ -335,11 +343,11 @@ export function StatementSheet({
                       <div className="flex min-w-0 items-center gap-1">
                         <div className="min-w-0 flex-1">
                           <ContactDropdownWithFilter
-                            contacts={row.type === 'income' ? clients : suppliers}
+                            contacts={row.type === 'income' ? clients : rowSuppliers}
                             value={row.partyId}
                             onChange={(value) => onChange(row.id, { partyId: value, suggestedParty: false }, 'partyId')}
                             placeholder={`${row.type === 'income' ? 'Cliente' : 'Proveedor'}${rules.party === 'required' ? '' : ' (opcional)'}`}
-                            onAddNew={onAddParty ? () => onAddParty(row.id, row.type) : undefined}
+                            onAddNew={canAddParty ? () => onAddParty!(row.id, row.type) : undefined}
                             addNewLabel={row.type === 'income' ? 'Registrar nuevo cliente' : 'Registrar nuevo proveedor'}
                             className={cn('h-8 px-2', missingParty && 'border-destructive')}
                           />

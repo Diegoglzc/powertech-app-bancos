@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { ContactDropdownWithFilter } from '@/components/contacts/ContactDropdownWithFilter';
 import { SupplierQuickDialog } from '@/components/contacts/SupplierQuickDialog';
+import { isTaxOnlyCategory } from '@/lib/taxSuppliers';
 import { ClientFormDialog } from '@/components/clients/ClientFormDialog';
 import { StatementSheet, type RowStatus } from '@/components/statements/StatementSheet';
 import { RecentStatementImports } from '@/components/statements/RecentStatementImports';
@@ -143,6 +144,11 @@ export default function BankStatementImport() {
     [contacts],
   );
 
+  const taxSupplierIds = useMemo(
+    () => new Set(supplierOptions.filter((s) => s.is_tax_entity).map((s) => s.id)),
+    [supplierOptions],
+  );
+
   const personNames = useMemo(() => collaborators.map((c) => c.name), [collaborators]);
 
   // Traspasos: la cuenta del extracto y las demás cuentas propias con moneda compatible.
@@ -185,7 +191,7 @@ export default function BankStatementImport() {
       category: sheetCategories.some((c) => c.id === charge.categoryId && c.type === 'expense'),
       supplier: supplierOptions.some((s) => s.id === charge.contactId),
     });
-    return applyCategoryRules(next, categoriesById);
+    return applyCategoryRules(next, categoriesById, taxSupplierIds);
   };
 
   // ---------- Paso 1 y 2: archivo y extracción ----------
@@ -317,7 +323,7 @@ export default function BankStatementImport() {
 
   // Una categoría sin cliente/proveedor (viáticos, caja chica, no identificado) lo quita de la fila,
   // y un traspaso deja la fila sin cliente, proveedor, referencia ni cargo recurrente.
-  const withoutPartyIfNotApplicable = (row: SheetRow): SheetRow => applyCategoryRules(row, categoriesById);
+  const withoutPartyIfNotApplicable = (row: SheetRow): SheetRow => applyCategoryRules(row, categoriesById, taxSupplierIds);
 
   // Liga (o desliga, con null) la fila a un pago programado; cada pago va en una sola fila.
   const handleLinkCharge = (rowId: string, instanceId: string | null) => {
@@ -435,7 +441,7 @@ export default function BankStatementImport() {
   const statusById = useMemo(() => {
     const ctx = {
       periodStart: meta.periodStart || null, periodEnd: meta.periodEnd || null, categoriesById,
-      account: ownAccount, transferAccounts: transferAccountsById,
+      account: ownAccount, transferAccounts: transferAccountsById, taxSupplierIds,
     };
     const map = new Map<string, RowStatus>();
     for (const row of rows) {
@@ -1014,6 +1020,7 @@ export default function BankStatementImport() {
                 onLinkCharge={handleLinkCharge}
                 reportDescription={reportDescription}
                 onAddParty={canCreateStatementParty(isAdmin, isApproved) ? (rowId, type) => setAddParty({ rowId, type }) : undefined}
+                canAddTaxSupplier={isAdmin}
                 accountCurrency={currency}
                 transferAccounts={transferAccounts}
                 onEditExchange={openExchange}
@@ -1085,6 +1092,7 @@ export default function BankStatementImport() {
         }}
       />
       <SupplierQuickDialog
+        taxEntity={isAdmin && isTaxOnlyCategory(categoriesById.get(rows.find((r) => r.id === addParty?.rowId)?.categoryId ?? ''))}
         open={addParty?.type === 'expense'}
         onOpenChange={(open) => !open && setAddParty(null)}
         onCreated={(supplierId) => {

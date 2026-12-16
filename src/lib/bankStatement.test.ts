@@ -289,6 +289,18 @@ describe('qué es obligatorio según la categoría', () => {
     expect(errors({ type: 'income', categoryId: 'Pago de Cliente', partyId: 'c1', reference: 'FAC 10' })).toEqual([]);
   });
 
+  it('categoría de impuestos: solo acepta proveedores marcados para impuestos', () => {
+    const taxes = { id: 'tax', name: 'Pago de Impuestos', type: 'expense', is_active: true, input_mode: 'description', tax_suppliers_only: true };
+    const byId = new Map([[taxes.id, taxes]]);
+    const taxCtx = { periodStart: null, periodEnd: null, categoriesById: byId, taxSupplierIds: new Set(['sat']) };
+    const taxRow = (partyId: string) => row({ type: 'expense', categoryId: 'tax', partyId, reference: 'ISR enero' });
+    expect(rowErrors(taxRow('acme'), taxCtx)).toContain('El proveedor no está marcado para pago de impuestos');
+    expect(rowErrors(taxRow('sat'), taxCtx)).toEqual([]);
+    expect(rowErrors(taxRow(''), taxCtx)).toEqual([]);
+    expect(applyCategoryRules(taxRow('acme'), byId, taxCtx.taxSupplierIds).partyId).toBe('');
+    expect(applyCategoryRules(taxRow('sat'), byId, taxCtx.taxSupplierIds).partyId).toBe('sat');
+  });
+
   it('pago no identificado: no exige cliente ni referencia', () => {
     expect(errors({ type: 'income', categoryId: 'Pago no identificado' })).toEqual([]);
     expect(rowRules(categories[1]).party).toBe('none');

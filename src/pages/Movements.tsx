@@ -49,6 +49,8 @@ import { format, parseISO } from 'date-fns';
 import { toast } from 'sonner';
 import { useCategories } from '@/hooks/useCategories';
 import { useContacts, useCreateContact } from '@/hooks/useContacts';
+import { useAuth } from '@/contexts/AuthContext';
+import { canAddSupplierForCategory, isTaxOnlyCategory, supplierAllowedForCategory, suppliersForCategory } from '@/lib/taxSuppliers';
 import { useClients } from '@/hooks/useClients';
 import { ClientFormDialog } from '@/components/clients/ClientFormDialog';
 import { useBankAccounts } from '@/hooks/useBankAccounts';
@@ -115,6 +117,7 @@ export default function Movements() {
   
   // Fetch real data from Supabase
   const { data: categories = [] } = useCategories();
+  const { isAdmin } = useAuth();
   const { data: contacts = [] } = useContacts();
   const { clients } = useClients();
   const { data: accounts = [], isLoading: accountsLoading } = useBankAccounts();
@@ -246,8 +249,9 @@ export default function Movements() {
 
   // Filter contacts by type (suppliers for expense) or clients for income
   const filteredSuppliers = useMemo(() => {
-    return contacts.filter(c => c.type === 'supplier' && c.is_active);
-  }, [contacts]);
+    return suppliersForCategory(contacts.filter(c => c.type === 'supplier' && c.is_active), selectedCategory);
+  }, [contacts, selectedCategory]);
+  const canAddSupplier = canAddSupplierForCategory(selectedCategory, isAdmin);
 
   // Get selected contact (supplier) or client
   const selectedSupplier = useMemo(() => 
@@ -820,7 +824,10 @@ export default function Movements() {
                         <Select 
                           value={formData.categoryId} 
                           onValueChange={(v) => {
-                            setFormData({...formData, categoryId: v});
+                            // Categoría de impuestos: un proveedor no marcado para impuestos se quita.
+                            const nextCategory = categories.find(c => c.id === v);
+                            const keepsSupplier = supplierAllowedForCategory(contacts.find(c => c.id === formData.contactId), nextCategory);
+                            setFormData({...formData, categoryId: v, contactId: keepsSupplier ? formData.contactId : ''});
                             // Reset payroll breakdown when category changes
                             setIsPayrollBreakdown(false);
                             setPayrollItems([]);
@@ -1002,7 +1009,7 @@ export default function Movements() {
                             value={formData.contactId}
                             onChange={(v) => setFormData({...formData, contactId: v})}
                             placeholder={`Seleccionar proveedor${requiresReference ? '' : ' (opcional)'}`}
-                            onAddNew={() => setIsNewContactDialogOpen(true)}
+                            onAddNew={canAddSupplier ? () => setIsNewContactDialogOpen(true) : undefined}
                             addNewLabel="+ Registrar nuevo proveedor"
                           />
                         </>
@@ -1085,6 +1092,7 @@ export default function Movements() {
                                   rfc: newContactForm.rfc || null,
                                   email: newContactForm.email || null,
                                   phone: newContactForm.phone || null,
+                                  is_tax_entity: isAdmin && isTaxOnlyCategory(selectedCategory),
                                 }, {
                                   onSuccess: (createdContact) => {
                                     if (createdContact) {

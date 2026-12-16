@@ -42,6 +42,8 @@ import { SuppliersImportDialog } from "@/components/catalogos/SuppliersImportDia
 import * as XLSX from 'xlsx';
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
+import { Switch } from "@/components/ui/switch";
+import { useAuth } from "@/contexts/AuthContext";
 import type { Database } from "@/integrations/supabase/types";
 
 const DAYS_BEFORE_DELETION = 20;
@@ -59,6 +61,7 @@ interface ProviderContactInfo {
 
 const CatalogosProveedores = () => {
   const { data: allContacts = [], isLoading } = useContacts();
+  const { isAdmin } = useAuth();
   const createContact = useCreateContact();
   const updateContact = useUpdateContact();
   const toggleStatus = useToggleContactStatus();
@@ -85,6 +88,7 @@ const CatalogosProveedores = () => {
     bank_account: "",
     payment_terms: "",
     credit_limit: "",
+    is_tax_entity: false,
   });
 
   const [contacts, setContacts] = useState<ProviderContactInfo[]>([
@@ -133,6 +137,7 @@ const CatalogosProveedores = () => {
       bank_account: "",
       payment_terms: "",
       credit_limit: "",
+      is_tax_entity: false,
     });
     setContacts([{ name: "", position: "", email: "", phone: "", department: "", plant: "" }]);
     setEditingSupplier(null);
@@ -150,6 +155,7 @@ const CatalogosProveedores = () => {
         bank_account: (supplier as any).bank_account || "",
         payment_terms: (supplier as any).payment_terms || "",
         credit_limit: (supplier as any).credit_limit?.toString() || "",
+        is_tax_entity: !!supplier.is_tax_entity,
       });
       setContacts([{ name: "", position: "", email: "", phone: "", department: "", plant: "" }]);
     } else {
@@ -188,6 +194,8 @@ const CatalogosProveedores = () => {
       rfc: formData.rfc || null,
       email: formData.email || null,
       phone: formData.phone || null,
+      // Solo el administrador marca a un proveedor para pago de impuestos.
+      ...(isAdmin ? { is_tax_entity: formData.is_tax_entity } : {}),
     };
 
     if (editingSupplier) {
@@ -348,7 +356,12 @@ const CatalogosProveedores = () => {
                 <TableBody>
                   {filteredSuppliers.map((supplier) => (
                     <TableRow key={supplier.id}>
-                      <TableCell className="font-medium">{supplier.name}</TableCell>
+                      <TableCell className="font-medium">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {supplier.name}
+                          {supplier.is_tax_entity && <Badge variant="outline">Impuestos</Badge>}
+                        </div>
+                      </TableCell>
                       <TableCell>{supplier.rfc || "-"}</TableCell>
                       <TableCell>
                         <div className="space-y-1">
@@ -516,6 +529,22 @@ const CatalogosProveedores = () => {
                     placeholder="Ej: 30 días, Contado, etc."
                   />
                 </div>
+
+                {isAdmin && (
+                  <div className="flex items-start justify-between gap-4 rounded-lg border border-border p-3">
+                    <div>
+                      <Label htmlFor="is_tax_entity" className="cursor-pointer font-medium">Recibe pagos de impuestos</Label>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        Aparece al capturar con una categoría de impuestos (SAT, IMSS, INFONAVIT, tesorerías...).
+                      </p>
+                    </div>
+                    <Switch
+                      id="is_tax_entity"
+                      checked={formData.is_tax_entity}
+                      onCheckedChange={(checked) => setFormData({ ...formData, is_tax_entity: checked })}
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Contacts Section - Only for new suppliers */}

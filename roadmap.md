@@ -8,3 +8,7 @@
 - [x] Control de duplicados: tolerancia de 3 días, aviso de periodos que se cruzan y vínculo con cargos recurrentes pendientes
 - [x] Traspasos entre cuentas propias desde la hoja: cuenta contraparte, ventana de tipo de cambio MXN/USD y guardado de ambos movimientos
 - [ ] Mejora futura (espera decisión del dueño): desglose de nómina desde el extracto
+
+## Catálogos de Bancos
+- [x] Proveedores marcados para pago de impuestos y filtro por categoría en Movimientos, extracto y cargos recurrentes
+- [x] Tipos de Movimiento: solo consulta para cuentas regulares

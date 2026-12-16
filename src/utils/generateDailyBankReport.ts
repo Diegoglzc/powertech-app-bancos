@@ -346,21 +346,30 @@ export const buildDailyBankReport = (
 
   // Save the PDF
   const fileName = `Reporte_Diario_Bancos_${reportDate}.pdf`;
-  return { fileName, blob: doc.output('blob') };
+  return { fileName, blob: doc.output('blob'), save: () => { doc.save(fileName); } };
+};
+
+/** Reintento desde un clic, sin abrir otra pestaña ni reutilizar una URL revocada. */
+export const downloadDailyBankReport = (file: { blob: Blob; fileName: string }) => {
+  const url = URL.createObjectURL(new Blob([file.blob], { type: 'application/octet-stream' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = file.fileName;
+  link.rel = 'noopener';
+  document.body.appendChild(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  }
 };
 
 /** Conserva el uso anterior para otras pantallas. */
 export const generateDailyBankReport = async (
   reportDate: string, banksData: BankReportData[], logoBase64?: string,
 ) => {
-  const { blob, fileName } = buildDailyBankReport(reportDate, banksData, logoBase64);
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  const { save, fileName } = buildDailyBankReport(reportDate, banksData, logoBase64);
+  save();
   return fileName;
 };

@@ -49,7 +49,7 @@ import { toast } from 'sonner';
 import { useBankAccounts } from '@/hooks/useBankAccounts';
 import { useBanks } from '@/hooks/useBanks';
 import { supabase } from '@/integrations/supabase/client';
-import { buildDailyBankReport } from '@/utils/generateDailyBankReport';
+import { buildDailyBankReport, downloadDailyBankReport } from '@/utils/generateDailyBankReport';
 import { generateCashFlowReport, determineGranularity } from '@/utils/generateCashFlowReport';
 import { useCashFlowEntries } from '@/hooks/useCashFlowEntries';
 import { useRecurringChargeInstances } from '@/hooks/useRecurringCharges';
@@ -71,7 +71,7 @@ interface AccountBalancePreview {
 interface PreparedReportData {
   banksData: any[];
   accountBalances: AccountBalancePreview[];
-  file: { fileName: string; blob: Blob };
+  file: ReturnType<typeof buildDailyBankReport>;
 }
 
 export default function Reports() {
@@ -88,11 +88,7 @@ export default function Reports() {
   const [logoBase64, setLogoBase64] = useState<string | undefined>(undefined);
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
   const [preparedReportData, setPreparedReportData] = useState<PreparedReportData | null>(null);
-  const [dailyDownload, setDailyDownload] = useState<{ url: string; fileName: string } | null>(null);
-  useEffect(() => {
-    if (!dailyDownload) return;
-    return () => { URL.revokeObjectURL(dailyDownload.url); };
-  }, [dailyDownload]);
+  const [dailyDownload, setDailyDownload] = useState<PreparedReportData['file'] | null>(null);
   
   const [cashFlowStartDate, setCashFlowStartDate] = useState(new Date().toISOString().split('T')[0]);
   const [cashFlowEndDate, setCashFlowEndDate] = useState(new Date().toISOString().split('T')[0]);
@@ -284,16 +280,9 @@ export default function Reports() {
     setIsGeneratingDaily(true);
     
     try {
-      const { fileName, blob } = preparedReportData.file;
-      const url = URL.createObjectURL(blob);
-      setDailyDownload({ url, fileName });
-      // Descarga directa en el clic, sin esperar la generación del PDF.
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
+      setDailyDownload(preparedReportData.file);
+      // Restaurar la descarga de jsPDF, sin esperar nada después de confirmar.
+      preparedReportData.file.save();
       toast.success('PDF listo. Si no se descargó, usa Descargar reporte de bancos.');
       
       // Notify admins about the report generation
@@ -505,16 +494,18 @@ export default function Reports() {
               {dailyDownload && (
                 <div className="mt-3 rounded-lg border border-border p-3 space-y-2">
                   <p className="text-sm text-muted-foreground break-all">{dailyDownload.fileName}</p>
-                  <Button asChild variant="outline" className="w-full">
-                    <a href={dailyDownload.url} download={dailyDownload.fileName}>
-                      <Download className="h-4 w-4 mr-2" />
-                      Descargar reporte de bancos
-                    </a>
+                  <Button variant="outline" className="w-full h-auto whitespace-normal"
+                    onClick={() => {
+                      try {
+                        downloadDailyBankReport(dailyDownload);
+                      } catch (error) {
+                        console.error('Error downloading report:', error);
+                        toast.error('No se pudo iniciar la descarga. Inténtalo nuevamente.');
+                      }
+                    }}>
+                    <Download className="h-4 w-4 mr-2 shrink-0" />
+                    Descargar reporte de bancos
                   </Button>
-                  <a href={dailyDownload.url} target="_blank" rel="noopener noreferrer"
-                    className="block text-center text-sm text-primary underline">
-                    Abrir PDF
-                  </a>
                 </div>
               )}
             </div>

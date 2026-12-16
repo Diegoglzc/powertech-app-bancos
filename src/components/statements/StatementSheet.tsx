@@ -136,7 +136,7 @@ export function StatementSheet({
             <span>Fecha</span>
             <span>Tipo</span>
             <span>Monto</span>
-            <span className="sr-only">Descripción del banco</span>
+            <span><span className="sr-only">Descripción del banco</span></span>
             <span>Categoría</span>
             <span>Cliente / Proveedor</span>
             <span>Referencia</span>

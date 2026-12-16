@@ -120,6 +120,12 @@ describe('saldo final de la cuenta al guardar un extracto', () => {
     ).toEqual({ ok: true, finalBalance: 2000 });
   });
 
+  it('una carga que mejora el saldo también se rechaza si el final sigue fuera de la regla', () => {
+    expect(
+      checkFinalBalance({ currentBalance: -12000, totalIncome: 500, totalExpense: 0, accountType: 'credit', creditLimit: 10000 }),
+    ).toEqual({ ok: false, reason: 'credit_limit', finalBalance: -11500 });
+  });
+
   it('cuenta de crédito: negativo hasta su límite', () => {
     expect(
       checkFinalBalance({ currentBalance: 0, totalIncome: 0, totalExpense: 8000, accountType: 'credit', creditLimit: 10000 }),

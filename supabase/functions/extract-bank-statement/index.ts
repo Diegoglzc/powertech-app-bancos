@@ -185,12 +185,8 @@ async function splitPdf(bytes: Uint8Array): Promise<{ pageCount: number; blocks:
 }
 
 type Movement = Statement['movements'][number]
-const sameRow = (a: Movement, b: Movement) =>
-  a.date === b.date && a.debit === b.debit && a.credit === b.credit &&
-  a.printed_balance === b.printed_balance &&
-  (a.description ?? '').trim() === (b.description ?? '').trim()
 
-/** Join the blocks in order; a row repeated across a page cut is kept once. */
+/** Join the blocks in order. Blocks hold disjoint pages, so every row is kept. */
 function mergeBlocks(parts: { statement: Statement; firstPage: number }[]) {
   const first = <K extends keyof Statement>(key: K) =>
     parts.map((p) => p.statement[key]).find((v) => v !== null && v !== undefined) ?? null
@@ -199,12 +195,9 @@ function mergeBlocks(parts: { statement: Statement; firstPage: number }[]) {
 
   const movements: Movement[] = []
   for (const part of parts) {
-    part.statement.movements.forEach((row, i) => {
-      const shifted = { ...row, page: row.page === null ? null : row.page + part.firstPage - 1 }
-      const previous = movements[movements.length - 1]
-      if (i === 0 && previous && sameRow(previous, shifted)) return
-      movements.push(shifted)
-    })
+    for (const row of part.statement.movements) {
+      movements.push({ ...row, page: row.page === null ? null : row.page + part.firstPage - 1 })
+    }
   }
 
   return {

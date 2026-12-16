@@ -368,7 +368,7 @@ export type FinalBalanceResult =
 /**
  * La carga de un extracto valida solo el saldo FINAL de la cuenta (no los
  * intermedios): una cuenta normal no puede quedar en negativo y una de crédito
- * no puede pasar de su límite. Una carga que no reduce el saldo nunca se rechaza.
+ * no puede pasar de su límite, sin importar si la carga sube o baja el saldo.
  */
 export function checkFinalBalance(input: {
   currentBalance: number;
@@ -378,7 +378,7 @@ export function checkFinalBalance(input: {
   creditLimit?: number | null;
 }): FinalBalanceResult {
   const finalBalance = round2(input.currentBalance + input.totalIncome - input.totalExpense);
-  if (finalBalance >= input.currentBalance || finalBalance >= 0) return { ok: true, finalBalance };
+  if (finalBalance >= 0) return { ok: true, finalBalance };
   if (input.accountType !== 'credit') return { ok: false, reason: 'negative_balance', finalBalance };
   if (Math.abs(finalBalance) > Number(input.creditLimit || 0)) {
     return { ok: false, reason: 'credit_limit', finalBalance };

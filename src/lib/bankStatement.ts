@@ -1,0 +1,531 @@
+// Reglas de la carga de extractos bancarios: fechas, duplicados, cuadre,
+// validación de filas, sugerencias y regla de saldo final.
+
+import { categoryRequiresReference } from './movementDescription';
+
+export type RowType = 'income' | 'expense';
+
+export interface ExtractedMovement {
+  row_index: number;
+  date: string | null;
+  description: string | null;
+  reference: string | null;
+  debit: number | null;
+  credit: number | null;
+  printed_balance: number | null;
+  page: number | null;
+}
+
+export interface ExtractedStatement {
+  bank_name: string | null;
+  account_last4: string | null;
+  currency: 'MXN' | 'USD' | 'EUR' | null;
+  period_start: string | null;
+  period_end: string | null;
+  opening_balance: number | null;
+  closing_balance: number | null;
+  total_debits: number | null;
+  total_credits: number | null;
+  movements: ExtractedMovement[];
+  page_count?: number;
+}
+
+export interface SheetRow {
+  id: string;
+  include: boolean;
+  date: string;
+  type: RowType;
+  amount: string;
+  description: string;
+  reference: string;
+  categoryId: string;
+  /** Cliente si es ingreso, proveedor si es egreso. */
+  partyId: string;
+  printedBalance: number | null;
+  page: number | null;
+  manual: boolean;
+  suggestedCategory: boolean;
+  suggestedParty: boolean;
+}
+
+export interface CategoryLite {
+  id: string;
+  name: string;
+  type: string;
+  is_active: boolean;
+  input_mode?: string | null;
+}
+
+export interface ExistingMovement {
+  id: string;
+  movement_date: string;
+  type: string;
+  amount: number;
+  description: string | null;
+  reference: string | null;
+}
+
+export interface HistoryMovement {
+  type: string;
+  description: string | null;
+  category_id: string | null;
+  client_id: string | null;
+  contact_id: string | null;
+  category_name?: string | null;
+}
+
+export const round2 = (value: number) => Math.round(value * 100) / 100;
+const cents = (value: number) => Math.round(value * 100);
+
+// ---------- Texto ----------
+
+const MONTH_WORDS = 'ENE|FEB|MAR|ABR|MAY|JUN|JUL|AGO|SEP|SET|OCT|NOV|DIC';
+
+/** Mayúsculas, sin acentos, sin fechas ni folios numéricos, espacios simples. */
+export function normalizeDescription(text: string | null | undefined): string {
+  if (!text) return '';
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(new RegExp(`\\b\\d{1,2}[\\/\\-\\s](?:${MONTH_WORDS})[A-Z]*(?:[\\/\\-\\s]\\d{2,4})?\\b`, 'g'), ' ')
+    .replace(/\b\d{1,4}[\/\-]\d{1,2}(?:[\/\-]\d{2,4})?\b/g, ' ')
+    .replace(/\b[A-Z]*\d[A-Z0-9]*\b/g, ' ')
+    .replace(/[^A-Z\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function descriptionsSimilar(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  if (a === b || a.includes(b) || b.includes(a)) return true;
+  const wordsA = new Set(a.split(' ').filter((w) => w.length > 2));
+  const wordsB = b.split(' ').filter((w) => w.length > 2);
+  if (wordsA.size === 0 || wordsB.length === 0) return false;
+  const shared = wordsB.filter((w) => wordsA.has(w)).length;
+  return shared / Math.min(wordsA.size, wordsB.length) >= 0.6;
+}
+
+// ---------- Fechas ----------
+
+const MONTHS: Record<string, number> = {
+  ENE: 1, JAN: 1, FEB: 2, MAR: 3, ABR: 4, APR: 4, MAY: 5, JUN: 6, JUL: 7,
+  AGO: 8, AUG: 8, SEP: 9, SET: 9, OCT: 10, NOV: 11, DIC: 12, DEC: 12,
+};
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+export function isValidIsoDate(value: string | null | undefined): value is string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+}
+
+const toIso = (y: number, m: number, d: number) => {
+  const iso = `${y}-${pad(m)}-${pad(d)}`;
+  return isValidIsoDate(iso) ? iso : null;
+};
+
+/**
+ * Convierte la fecha de una fila a YYYY-MM-DD. Las fechas sin año ("05/DIC",
+ * "05 DIC", "05/12") toman el año del periodo; si el extracto cruza de
+ * diciembre a enero, diciembre queda en el año inicial y enero en el siguiente.
+ * Una fecha con año que cae fuera del periodo se corrige si con el año del
+ * periodo sí cae dentro.
+ */
+export function resolveStatementDate(
+  raw: string | null | undefined,
+  periodStart: string | null | undefined,
+  periodEnd: string | null | undefined,
+): string | null {
+  if (!raw) return null;
+  const text = raw.trim().toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const start = isValidIsoDate(periodStart) ? periodStart : null;
+  const end = isValidIsoDate(periodEnd) ? periodEnd : null;
+
+  let day: number | null = null;
+  let month: number | null = null;
+  let year: number | null = null;
+
+  let m = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) {
+    year = Number(m[1]); month = Number(m[2]); day = Number(m[3]);
+  } else if ((m = text.match(/^(\d{1,2})[\/\-\s.]+([A-Z]{3})[A-Z]*\.?(?:[\/\-\s.]+(\d{2,4}))?$/))) {
+    day = Number(m[1]); month = MONTHS[m[2]] ?? null;
+    if (m[3]) year = Number(m[3]);
+  } else if ((m = text.match(/^(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?$/))) {
+    day = Number(m[1]); month = Number(m[2]);
+    if (m[3]) year = Number(m[3]);
+  }
+  if (!day || !month) return null;
+  if (year !== null && year < 100) year += 2000;
+
+  const candidates: number[] = [];
+  if (start) candidates.push(Number(start.slice(0, 4)));
+  if (end) candidates.push(Number(end.slice(0, 4)));
+  const inPeriod = (iso: string | null) => !!iso && (!start || iso >= start) && (!end || iso <= end);
+
+  if (year !== null) {
+    const direct = toIso(year, month, day);
+    if (inPeriod(direct) || candidates.length === 0) return direct;
+    for (const y of candidates) {
+      const fixed = toIso(y, month, day);
+      if (inPeriod(fixed)) return fixed;
+    }
+    return direct;
+  }
+
+  if (candidates.length === 0) return null;
+  for (const y of candidates) {
+    const iso = toIso(y, month, day);
+    if (inPeriod(iso)) return iso;
+  }
+  // Fuera del periodo: el año del mes que coincide con el inicio o el fin.
+  if (start && end && month === Number(end.slice(5, 7))) return toIso(Number(end.slice(0, 4)), month, day);
+  return toIso(candidates[0], month, day);
+}
+
+// ---------- Filas ----------
+
+export const parseAmount = (value: string | number | null | undefined): number => {
+  if (typeof value === 'number') return value;
+  if (!value) return NaN;
+  const cleaned = String(value).replace(/[$,\s]/g, '');
+  return cleaned === '' ? NaN : Number(cleaned);
+};
+
+let rowCounter = 0;
+export const newRowId = () => `r${Date.now().toString(36)}${(rowCounter++).toString(36)}`;
+
+export function buildSheetRows(statement: ExtractedStatement): SheetRow[] {
+  return statement.movements.map((mv) => {
+    const debit = mv.debit ?? 0;
+    const credit = mv.credit ?? 0;
+    const type: RowType = credit > 0 && !(debit > 0) ? 'income' : 'expense';
+    const amount = type === 'income' ? credit : debit;
+    return {
+      id: newRowId(),
+      include: true,
+      date: resolveStatementDate(mv.date, statement.period_start, statement.period_end) ?? '',
+      type,
+      amount: amount ? String(round2(Math.abs(amount))) : '',
+      description: (mv.description ?? '').trim(),
+      reference: (mv.reference ?? '').trim(),
+      categoryId: '',
+      partyId: '',
+      printedBalance: mv.printed_balance,
+      page: mv.page,
+      manual: false,
+      suggestedCategory: false,
+      suggestedParty: false,
+    };
+  });
+}
+
+export interface RowIssueContext {
+  periodStart: string | null;
+  periodEnd: string | null;
+  categoriesById: Map<string, CategoryLite>;
+}
+
+/** Motivos por los que una fila no puede guardarse; vacío si está bien. */
+export function rowErrors(row: SheetRow, ctx: RowIssueContext): string[] {
+  const errors: string[] = [];
+  if (!isValidIsoDate(row.date)) {
+    errors.push('Fecha inválida');
+  } else if (
+    (ctx.periodStart && row.date < ctx.periodStart) ||
+    (ctx.periodEnd && row.date > ctx.periodEnd)
+  ) {
+    errors.push('Fecha fuera del periodo del extracto');
+  }
+  const amount = parseAmount(row.amount);
+  if (!Number.isFinite(amount) || amount <= 0) errors.push('El monto debe ser mayor a cero');
+
+  const category = ctx.categoriesById.get(row.categoryId);
+  if (category) {
+    if (category.type !== row.type) errors.push('La categoría no corresponde al tipo');
+    if (categoryRequiresReference(category.input_mode) && !row.reference.trim()) {
+      errors.push(`La categoría "${category.name}" exige referencia`);
+    }
+    if (!categoryRequiresReference(category.input_mode) && !row.description.trim()) {
+      errors.push('Falta la descripción');
+    }
+  }
+  return errors;
+}
+
+// ---------- Duplicados ----------
+
+/**
+ * Filas que ya parecen capturadas: misma fecha, tipo y monto que un movimiento
+ * existente de la cuenta. Cada movimiento existente respalda una sola fila.
+ * Devuelve el motivo por id de fila.
+ */
+export function findDuplicates(rows: SheetRow[], existing: ExistingMovement[]): Map<string, string> {
+  const pool = new Map<string, ExistingMovement[]>();
+  for (const mv of existing) {
+    const key = `${mv.movement_date}|${mv.type}|${cents(Number(mv.amount))}`;
+    const list = pool.get(key);
+    if (list) list.push(mv);
+    else pool.set(key, [mv]);
+  }
+
+  const result = new Map<string, string>();
+  for (const row of rows) {
+    const amount = parseAmount(row.amount);
+    if (!Number.isFinite(amount)) continue;
+    const list = pool.get(`${row.date}|${row.type}|${cents(amount)}`);
+    if (!list || list.length === 0) continue;
+
+    const ref = row.reference.trim().toUpperCase();
+    const desc = normalizeDescription(row.description);
+    let index = list.findIndex((mv) => ref && (mv.reference ?? '').trim().toUpperCase() === ref);
+    let detail = 'misma referencia';
+    if (index < 0) {
+      index = list.findIndex((mv) => descriptionsSimilar(desc, normalizeDescription(mv.description)));
+      detail = 'descripción similar';
+    }
+    if (index < 0) {
+      index = 0;
+      detail = '';
+    }
+    list.splice(index, 1);
+    result.set(
+      row.id,
+      `Ya hay un movimiento con la misma fecha, tipo y monto${detail ? ` y ${detail}` : ''}`,
+    );
+  }
+  return result;
+}
+
+// ---------- Cuadre ----------
+
+export interface Reconciliation {
+  /** null cuando el extracto no trae saldo inicial o final. */
+  ok: boolean | null;
+  totalIncome: number;
+  totalExpense: number;
+  computedClosing: number | null;
+  difference: number | null;
+}
+
+/** saldo inicial + abonos − cargos = saldo final (tolerancia 0.01), con las filas incluidas. */
+export function reconcileStatement(
+  opening: number | null,
+  closing: number | null,
+  rows: Pick<SheetRow, 'include' | 'type' | 'amount'>[],
+): Reconciliation {
+  let income = 0;
+  let expense = 0;
+  for (const row of rows) {
+    if (!row.include) continue;
+    const amount = parseAmount(row.amount);
+    if (!Number.isFinite(amount)) continue;
+    if (row.type === 'income') income += cents(amount);
+    else expense += cents(amount);
+  }
+  const totalIncome = income / 100;
+  const totalExpense = expense / 100;
+  if (opening === null || closing === null) {
+    return { ok: null, totalIncome, totalExpense, computedClosing: null, difference: null };
+  }
+  const computedClosing = (cents(opening) + income - expense) / 100;
+  const difference = round2(computedClosing - closing);
+  return { ok: Math.abs(difference) <= 0.01, totalIncome, totalExpense, computedClosing, difference };
+}
+
+/**
+ * Filas del extracto donde el saldo corrido deja de coincidir con el saldo
+ * impreso. Tras cada diferencia el corrido se reajusta al impreso, para señalar
+ * solo la fila mal leída y no todas las que siguen.
+ */
+export function runningBalanceMismatches(opening: number | null, rows: SheetRow[]): Set<string> {
+  const mismatches = new Set<string>();
+  if (opening === null) return mismatches;
+  let running = cents(opening);
+  for (const row of rows) {
+    if (row.manual) continue;
+    const amount = parseAmount(row.amount);
+    if (Number.isFinite(amount)) running += row.type === 'income' ? cents(amount) : -cents(amount);
+    if (row.printedBalance === null || row.printedBalance === undefined) continue;
+    const printed = cents(row.printedBalance);
+    if (Math.abs(running - printed) > 1) {
+      mismatches.add(row.id);
+      running = printed;
+    }
+  }
+  return mismatches;
+}
+
+// ---------- Saldo final de la cuenta ----------
+
+export type FinalBalanceResult =
+  | { ok: true; finalBalance: number }
+  | { ok: false; reason: 'negative_balance' | 'credit_limit'; finalBalance: number };
+
+/**
+ * La carga de un extracto valida solo el saldo FINAL de la cuenta (no los
+ * intermedios): una cuenta normal no puede quedar en negativo y una de crédito
+ * no puede pasar de su límite. Una carga que no reduce el saldo nunca se rechaza.
+ */
+export function checkFinalBalance(input: {
+  currentBalance: number;
+  totalIncome: number;
+  totalExpense: number;
+  accountType: string;
+  creditLimit?: number | null;
+}): FinalBalanceResult {
+  const finalBalance = round2(input.currentBalance + input.totalIncome - input.totalExpense);
+  if (finalBalance >= input.currentBalance || finalBalance >= 0) return { ok: true, finalBalance };
+  if (input.accountType !== 'credit') return { ok: false, reason: 'negative_balance', finalBalance };
+  if (Math.abs(finalBalance) > Number(input.creditLimit || 0)) {
+    return { ok: false, reason: 'credit_limit', finalBalance };
+  }
+  return { ok: true, finalBalance };
+}
+
+// ---------- Cuenta del extracto ----------
+
+export function accountMismatch(
+  statement: Pick<ExtractedStatement, 'account_last4' | 'currency'>,
+  account: { account_number: string; currency: string },
+): string[] {
+  const problems: string[] = [];
+  const last4 = (statement.account_last4 ?? '').replace(/\D/g, '').slice(-4);
+  const accountDigits = account.account_number.replace(/\D/g, '');
+  if (last4 && accountDigits && !accountDigits.endsWith(last4) && !last4.endsWith(accountDigits.slice(-4))) {
+    problems.push(`El extracto es de la cuenta terminada en ${last4} y elegiste la terminada en ${accountDigits.slice(-4)}.`);
+  }
+  if (statement.currency && statement.currency !== account.currency) {
+    problems.push(`El extracto está en ${statement.currency} y la cuenta elegida es en ${account.currency}.`);
+  }
+  return problems;
+}
+
+// ---------- Sugerencias ----------
+
+const stripCategoryPrefix = (description: string | null, categoryName?: string | null) => {
+  if (!description) return '';
+  if (categoryName && description.startsWith(`${categoryName} - `)) {
+    return description.slice(categoryName.length + 3);
+  }
+  return description;
+};
+
+const mostFrequent = (values: (string | null)[]): string | null => {
+  const counts = new Map<string, number>();
+  for (const v of values) if (v) counts.set(v, (counts.get(v) ?? 0) + 1);
+  let best: string | null = null;
+  let bestCount = 0;
+  counts.forEach((count, value) => {
+    if (count > bestCount) { best = value; bestCount = count; }
+  });
+  return best;
+};
+
+const KEYWORD_RULES: { pattern: RegExp; type: RowType; category: RegExp }[] = [
+  { pattern: /\bCOMISION(ES)?\b|\bIVA\b.*\bCOM/, type: 'expense', category: /^COMISIONES BANCARIAS$/ },
+  { pattern: /\bINTERES(ES)?\b/, type: 'income', category: /INTERES/ },
+];
+
+export interface SuggestionContext {
+  history: HistoryMovement[];
+  categories: CategoryLite[];
+  /** Categorías que la cuenta permite; null = todas. */
+  allowedCategoryIds: Set<string> | null;
+  clients: { id: string; name: string }[];
+  suppliers: { id: string; name: string }[];
+}
+
+/** Propone categoría y cliente/proveedor; nunca crea registros nuevos. */
+export function suggestForRows(rows: SheetRow[], ctx: SuggestionContext): SheetRow[] {
+  const usable = (categoryId: string | null, type: RowType) => {
+    if (!categoryId) return false;
+    const category = ctx.categories.find((c) => c.id === categoryId);
+    if (!category || !category.is_active || category.type !== type) return false;
+    return !ctx.allowedCategoryIds || ctx.allowedCategoryIds.has(categoryId);
+  };
+
+  const byDescription = new Map<string, HistoryMovement[]>();
+  const byParty = new Map<string, HistoryMovement[]>();
+  for (const mv of ctx.history) {
+    const key = `${mv.type}|${normalizeDescription(stripCategoryPrefix(mv.description, mv.category_name))}`;
+    if (!key.endsWith('|')) byDescription.set(key, [...(byDescription.get(key) ?? []), mv]);
+    const party = mv.type === 'income' ? mv.client_id : mv.contact_id;
+    if (party) byParty.set(party, [...(byParty.get(party) ?? []), mv]);
+  }
+
+  const partyNames = (list: { id: string; name: string }[]) =>
+    list
+      .map((p) => ({ id: p.id, key: normalizeDescription(p.name) }))
+      .filter((p) => p.key.length >= 5)
+      .sort((a, b) => b.key.length - a.key.length);
+  const clientNames = partyNames(ctx.clients);
+  const supplierNames = partyNames(ctx.suppliers);
+  const validParty = (type: RowType, id: string | null) =>
+    !!id && (type === 'income' ? ctx.clients : ctx.suppliers).some((p) => p.id === id);
+
+  return rows.map((row) => {
+    if (row.categoryId && row.partyId) return row;
+    const normalized = normalizeDescription(row.description);
+    let categoryId = row.categoryId;
+    let partyId = row.partyId;
+    let suggestedCategory = row.suggestedCategory;
+    let suggestedParty = row.suggestedParty;
+
+    const matches = normalized ? byDescription.get(`${row.type}|${normalized}`) : undefined;
+    if (matches) {
+      if (!categoryId) {
+        const candidate = mostFrequent(matches.map((m) => m.category_id));
+        if (usable(candidate, row.type)) { categoryId = candidate!; suggestedCategory = true; }
+      }
+      if (!partyId) {
+        const candidate = mostFrequent(matches.map((m) => (row.type === 'income' ? m.client_id : m.contact_id)));
+        if (validParty(row.type, candidate)) { partyId = candidate!; suggestedParty = true; }
+      }
+    }
+
+    if (!partyId && normalized) {
+      const found = (row.type === 'income' ? clientNames : supplierNames).find((p) => normalized.includes(p.key));
+      if (found) { partyId = found.id; suggestedParty = true; }
+    }
+
+    if (!categoryId && partyId) {
+      const candidate = mostFrequent((byParty.get(partyId) ?? []).map((m) => m.category_id));
+      if (usable(candidate, row.type)) { categoryId = candidate!; suggestedCategory = true; }
+    }
+
+    if (!categoryId && normalized) {
+      for (const rule of KEYWORD_RULES) {
+        if (rule.type !== row.type || !rule.pattern.test(normalized)) continue;
+        const category = ctx.categories.find(
+          (c) => rule.category.test(normalizeDescription(c.name)) && usable(c.id, row.type),
+        );
+        if (category) { categoryId = category.id; suggestedCategory = true; break; }
+      }
+    }
+
+    return { ...row, categoryId, partyId, suggestedCategory, suggestedParty };
+  });
+}
+
+// ---------- Fuera de alcance ----------
+
+/** Aviso cuando la fila parece un traspaso entre cuentas propias o nómina. */
+export function outOfScopeNotice(description: string): string | null {
+  const text = normalizeDescription(description);
+  if (/\bTRASPASO\b|\bENTRE CUENTAS\b|\bCUENTAS PROPIAS\b|\bTRANSFERENCIA ENTRE\b/.test(text)) {
+    return 'Parece un traspaso entre cuentas propias. Esta carga lo guarda como ingreso o egreso simple; si es un traspaso, desmárcalo y captúralo en Movimientos.';
+  }
+  if (/\bNOMINA\b/.test(text)) {
+    return 'Parece un pago de nómina. El desglose por empleado no está disponible aquí; si lo necesitas, desmárcalo y captúralo en Movimientos.';
+  }
+  return null;
+}
+
+export async function sha256Hex(file: Blob): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+}

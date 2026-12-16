@@ -1,0 +1,803 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import * as XLSX from 'xlsx';
+import { toast } from 'sonner';
+import {
+  AlertTriangle, CheckCircle2, Download, FileUp, Loader2, Plus, RotateCcw, Trash2, Undo2, XCircle,
+} from 'lucide-react';
+import { MainLayout } from '@/components/layout/MainLayout';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Progress } from '@/components/ui/progress';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { ContactDropdownWithFilter } from '@/components/contacts/ContactDropdownWithFilter';
+import { StatementSheet, type RowStatus } from '@/components/statements/StatementSheet';
+import { RecentStatementImports } from '@/components/statements/RecentStatementImports';
+import { useAuth } from '@/contexts/AuthContext';
+import { useBankAccounts } from '@/hooks/useBankAccounts';
+import { useCategories } from '@/hooks/useCategories';
+import { useContacts } from '@/hooks/useContacts';
+import { useClients } from '@/hooks/useClients';
+import { useAllAccountAllowedCategories } from '@/hooks/useAccountCategories';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
+import {
+  extractStatement, fetchAccountHistory, fetchMovementsInPeriod, findImportsByHash,
+  MAX_STATEMENT_BYTES, StatementExtractionError, uploadStatementFile, useSaveStatementBatch,
+  type BatchRow, type StatementImport,
+} from '@/hooks/useBankStatements';
+import {
+  accountMismatch, buildSheetRows, checkFinalBalance, findDuplicates, isValidIsoDate, newRowId,
+  parseAmount, reconcileStatement, rowErrors, runningBalanceMismatches, sha256Hex, suggestForRows,
+  type CategoryLite, type ExistingMovement, type ExtractedStatement, type SheetRow,
+} from '@/lib/bankStatement';
+import { buildMovementDescription } from '@/lib/movementDescription';
+import { cn } from '@/lib/utils';
+
+type Step = 'select' | 'extracting' | 'review' | 'done';
+type Stage = 'uploading' | 'reading' | 'validating';
+
+const STAGE_LABEL: Record<Stage, string> = {
+  uploading: 'Subiendo',
+  reading: 'Leyendo extracto',
+  validating: 'Validando',
+};
+const AI_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
+const UNSAVED_MESSAGE = 'Tienes movimientos del extracto sin guardar. ¿Salir y perderlos?';
+
+const money = (value: number | null | undefined, currency = 'MXN') =>
+  value === null || value === undefined || !Number.isFinite(value)
+    ? '—'
+    : new Intl.NumberFormat('es-MX', { style: 'currency', currency }).format(value);
+
+const toNumberOrNull = (value: string) => {
+  const parsed = parseAmount(value);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+export default function BankStatementImport() {
+  const { user } = useAuth();
+  const { data: accounts = [] } = useBankAccounts();
+  const { data: categories = [] } = useCategories();
+  const { data: contacts = [] } = useContacts();
+  const { clients } = useClients();
+  const { data: allAccountCategories = [] } = useAllAccountAllowedCategories();
+  const saveBatch = useSaveStatementBatch();
+
+  const [step, setStep] = useState<Step>('select');
+  const [accountId, setAccountId] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [stage, setStage] = useState<Stage>('uploading');
+  const [progress, setProgress] = useState(0);
+  const [extractError, setExtractError] = useState<string | null>(null);
+
+  const [statement, setStatement] = useState<ExtractedStatement | null>(null);
+  const [storagePath, setStoragePath] = useState<string | null>(null);
+  const [fileHash, setFileHash] = useState<string | null>(null);
+  const [previousImports, setPreviousImports] = useState<StatementImport[]>([]);
+  const [existing, setExisting] = useState<ExistingMovement[]>([]);
+  const [meta, setMeta] = useState({ periodStart: '', periodEnd: '', opening: '', closing: '' });
+
+  const [rows, setRows] = useState<SheetRow[]>([]);
+  const [undoStack, setUndoStack] = useState<SheetRow[][]>([]);
+  const lastEdit = useRef<{ key: string; at: number }>({ key: '', at: 0 });
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [onlyErrors, setOnlyErrors] = useState(false);
+  const [onlyUncategorized, setOnlyUncategorized] = useState(false);
+  const [bulkCategory, setBulkCategory] = useState('');
+
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [acknowledged, setAcknowledged] = useState<Record<string, boolean>>({});
+  const [result, setResult] = useState<{ saved: number; skipped: number } | null>(null);
+
+  const activeAccounts = useMemo(() => accounts.filter((a) => a.is_active), [accounts]);
+  const account = useMemo(() => accounts.find((a) => a.id === accountId), [accounts, accountId]);
+  const currency = account?.currency ?? 'MXN';
+
+  // Mismas categorías que ofrece la captura individual para esta cuenta.
+  const allowedCategoryIds = useMemo(() => {
+    const ids = allAccountCategories.filter((ac) => ac.account_id === accountId).map((ac) => ac.category_id);
+    return ids.length > 0 ? new Set(ids) : null;
+  }, [allAccountCategories, accountId]);
+  const sheetCategories = useMemo<CategoryLite[]>(
+    () =>
+      (categories as CategoryLite[]).filter(
+        (c) => c.is_active && c.type !== 'transfer' && (!allowedCategoryIds || allowedCategoryIds.has(c.id)),
+      ),
+    [categories, allowedCategoryIds],
+  );
+  const categoriesById = useMemo(
+    () => new Map((categories as CategoryLite[]).map((c) => [c.id, c])),
+    [categories],
+  );
+  const clientOptions = useMemo(
+    () => clients.map((c) => ({ id: c.id, name: c.name, type: 'client', is_active: c.is_active, rfc: c.rfc })),
+    [clients],
+  );
+  const supplierOptions = useMemo(
+    () => contacts.filter((c) => c.type === 'supplier' && c.is_active),
+    [contacts],
+  );
+
+  useUnsavedChangesGuard(step === 'review', UNSAVED_MESSAGE);
+
+  // Avance aproximado mientras la IA lee el extracto.
+  useEffect(() => {
+    if (step !== 'extracting' || stage !== 'reading') return;
+    const timer = setInterval(() => setProgress((p) => (p < 88 ? p + 1 : p)), 900);
+    return () => clearInterval(timer);
+  }, [step, stage]);
+
+  // ---------- Paso 1 y 2: archivo y extracción ----------
+
+  const handleFile = (picked: File | null) => {
+    setExtractError(null);
+    if (!picked) return setFile(null);
+    const extension = (picked.name.split('.').pop() || '').toLowerCase();
+    if (['xlsx', 'xls', 'csv'].includes(extension)) {
+      toast.info('La carga desde Excel o CSV estará disponible próximamente. Por ahora sube el extracto en PDF o imagen.');
+      return setFile(null);
+    }
+    if (!AI_TYPES.includes(picked.type) || !['pdf', 'jpg', 'jpeg', 'png'].includes(extension)) {
+      toast.error('Formato no admitido. Sube un PDF, JPG o PNG.');
+      return setFile(null);
+    }
+    if (picked.size > MAX_STATEMENT_BYTES) {
+      toast.error('El archivo supera los 15 MB.');
+      return setFile(null);
+    }
+    setStoragePath(null);
+    setFile(picked);
+  };
+
+  const runExtraction = async () => {
+    if (!file || !account || !user) return;
+    setStep('extracting');
+    setExtractError(null);
+    try {
+      setStage('uploading');
+      setProgress(8);
+      const hash = fileHash && storagePath ? fileHash : await sha256Hex(file);
+      const path = storagePath ?? (await uploadStatementFile(file, user.id));
+      setFileHash(hash);
+      setStoragePath(path);
+
+      setStage('reading');
+      setProgress(25);
+      const extracted = await extractStatement(path, account.id);
+
+      setStage('validating');
+      setProgress(92);
+      let initialRows = buildSheetRows(extracted);
+      const dates = initialRows.map((r) => r.date).filter(isValidIsoDate).sort();
+      const start = isValidIsoDate(extracted.period_start) ? extracted.period_start : dates[0];
+      const end = isValidIsoDate(extracted.period_end) ? extracted.period_end : dates[dates.length - 1];
+
+      const [previous, inPeriod, history] = await Promise.all([
+        findImportsByHash(hash),
+        start && end ? fetchMovementsInPeriod(account.id, start, end) : Promise.resolve([]),
+        fetchAccountHistory(account.id),
+      ]);
+
+      initialRows = suggestForRows(initialRows, {
+        history,
+        categories: categories as CategoryLite[],
+        allowedCategoryIds,
+        clients,
+        suppliers: supplierOptions,
+      });
+      const duplicates = findDuplicates(initialRows, inPeriod);
+      initialRows = initialRows.map((row) => (duplicates.has(row.id) ? { ...row, include: false } : row));
+
+      setStatement(extracted);
+      setPreviousImports(previous);
+      setExisting(inPeriod);
+      setMeta({
+        periodStart: isValidIsoDate(extracted.period_start) ? extracted.period_start : '',
+        periodEnd: isValidIsoDate(extracted.period_end) ? extracted.period_end : '',
+        opening: extracted.opening_balance === null ? '' : String(extracted.opening_balance),
+        closing: extracted.closing_balance === null ? '' : String(extracted.closing_balance),
+      });
+      setRows(initialRows);
+      setUndoStack([]);
+      setSelected(new Set());
+      setOnlyErrors(false);
+      setOnlyUncategorized(false);
+      setAcknowledged({});
+      setProgress(100);
+      setStep('review');
+      if (initialRows.length === 0) toast.warning('No se encontraron movimientos en el extracto.');
+    } catch (error) {
+      const message =
+        error instanceof StatementExtractionError || error instanceof Error
+          ? error.message
+          : 'No se pudo leer el extracto. Intenta de nuevo.';
+      setExtractError(message);
+      toast.error(message);
+      setStep('select');
+    }
+  };
+
+  // ---------- Paso 3: hoja ----------
+
+  const commit = useCallback(
+    (next: SheetRow[], editKey = '') => {
+      const now = Date.now();
+      const sameEdit = editKey !== '' && lastEdit.current.key === editKey && now - lastEdit.current.at < 1500;
+      lastEdit.current = { key: editKey, at: now };
+      if (!sameEdit) setUndoStack((stack) => [...stack.slice(-49), rows]);
+      setRows(next);
+    },
+    [rows],
+  );
+
+  const handleRowChange = (id: string, patch: Partial<SheetRow>, field: string) => {
+    commit(rows.map((row) => (row.id === id ? { ...row, ...patch } : row)), `${id}:${field}`);
+  };
+
+  const undo = () => {
+    setUndoStack((stack) => {
+      if (stack.length === 0) return stack;
+      setRows(stack[stack.length - 1]);
+      lastEdit.current = { key: '', at: 0 };
+      return stack.slice(0, -1);
+    });
+  };
+
+  const addRow = () => {
+    commit([
+      ...rows,
+      {
+        id: newRowId(), include: true, date: meta.periodEnd || meta.periodStart || '', type: 'expense',
+        amount: '', description: '', reference: '', categoryId: '', partyId: '', printedBalance: null,
+        page: null, manual: true, suggestedCategory: false, suggestedParty: false,
+      },
+    ]);
+    setOnlyErrors(false);
+    setOnlyUncategorized(false);
+  };
+
+  const deleteRows = (ids: Set<string>) => {
+    commit(rows.filter((row) => !ids.has(row.id)));
+    setSelected((current) => new Set([...current].filter((id) => !ids.has(id))));
+  };
+
+  const duplicates = useMemo(() => findDuplicates(rows, existing), [rows, existing]);
+  const balanceMismatch = useMemo(
+    () => runningBalanceMismatches(toNumberOrNull(meta.opening), rows),
+    [meta.opening, rows],
+  );
+
+  const statusById = useMemo(() => {
+    const ctx = { periodStart: meta.periodStart || null, periodEnd: meta.periodEnd || null, categoriesById };
+    const map = new Map<string, RowStatus>();
+    for (const row of rows) {
+      const errors = rowErrors(row, ctx);
+      if (errors.length > 0) map.set(row.id, { kind: 'error', reasons: errors });
+      else if (duplicates.has(row.id)) map.set(row.id, { kind: 'duplicate', reasons: [duplicates.get(row.id)!] });
+      else map.set(row.id, { kind: 'new', reasons: [] });
+    }
+    return map;
+  }, [rows, meta.periodStart, meta.periodEnd, categoriesById, duplicates]);
+
+  const visibleRows = useMemo(
+    () =>
+      rows.filter((row) => {
+        if (onlyErrors && statusById.get(row.id)?.kind !== 'error') return false;
+        if (onlyUncategorized && row.categoryId) return false;
+        return true;
+      }),
+    [rows, onlyErrors, onlyUncategorized, statusById],
+  );
+
+  const included = useMemo(() => rows.filter((row) => row.include), [rows]);
+  const stats = useMemo(() => {
+    const errorCount = included.filter((row) => statusById.get(row.id)?.kind === 'error').length;
+    return {
+      total: rows.length,
+      included: included.length,
+      duplicates: rows.filter((row) => duplicates.has(row.id)).length,
+      errors: errorCount,
+      uncategorized: included.filter((row) => !row.categoryId).length,
+    };
+  }, [rows, included, statusById, duplicates]);
+
+  const opening = toNumberOrNull(meta.opening);
+  const closing = toNumberOrNull(meta.closing);
+  const reconciliation = useMemo(() => reconcileStatement(opening, closing, rows), [opening, closing, rows]);
+  const mismatchProblems = useMemo(
+    () => (statement && account ? accountMismatch(statement, account) : []),
+    [statement, account],
+  );
+
+  const warnings = useMemo(() => {
+    const list: { key: string; text: string }[] = [];
+    if (reconciliation.ok === false) {
+      list.push({
+        key: 'balance',
+        text: `El extracto no cuadra: hay una diferencia de ${money(Math.abs(reconciliation.difference ?? 0), currency)} contra el saldo final.`,
+      });
+    }
+    if (mismatchProblems.length > 0) list.push({ key: 'account', text: mismatchProblems.join(' ') });
+    if (previousImports.length > 0) {
+      const last = previousImports[0];
+      list.push({
+        key: 'file',
+        text: `Este extracto ya se cargó el ${new Date(last.created_at).toLocaleDateString('es-MX')} por ${last.created_by_name || 'otro usuario'}.`,
+      });
+    }
+    return list;
+  }, [reconciliation, mismatchProblems, previousImports, currency]);
+
+  const canSave = stats.included > 0 && stats.errors === 0 && stats.uncategorized === 0 && !saveBatch.isPending;
+
+  const applyBulkCategory = (categoryId: string) => {
+    const category = categoriesById.get(categoryId);
+    if (!category) return;
+    const targets = rows.filter((row) => selected.has(row.id) && row.type === category.type);
+    if (targets.length === 0) {
+      toast.error('Ninguna fila seleccionada es del tipo de esa categoría.');
+      return;
+    }
+    commit(rows.map((row) =>
+      selected.has(row.id) && row.type === category.type ? { ...row, categoryId, suggestedCategory: false } : row,
+    ));
+    setBulkCategory('');
+    toast.success(`Categoría aplicada a ${targets.length} fila${targets.length === 1 ? '' : 's'}.`);
+  };
+
+  const applyBulkParty = (type: SheetRow['type'], partyId: string) => {
+    const targets = rows.filter((row) => selected.has(row.id) && row.type === type);
+    if (targets.length === 0) {
+      toast.error(type === 'income' ? 'No hay ingresos seleccionados.' : 'No hay egresos seleccionados.');
+      return;
+    }
+    commit(rows.map((row) =>
+      selected.has(row.id) && row.type === type ? { ...row, partyId, suggestedParty: false } : row,
+    ));
+    toast.success(`${type === 'income' ? 'Cliente' : 'Proveedor'} aplicado a ${targets.length} fila${targets.length === 1 ? '' : 's'}.`);
+  };
+
+  const partyName = (row: SheetRow) =>
+    (row.type === 'income' ? clientOptions : supplierOptions).find((p) => p.id === row.partyId)?.name ?? '';
+
+  const downloadExcel = () => {
+    const data = rows.map((row) => ({
+      Incluir: row.include ? 'Sí' : 'No',
+      Fecha: row.date,
+      Tipo: row.type === 'income' ? 'Ingreso' : 'Egreso',
+      Monto: toNumberOrNull(row.amount),
+      'Descripción del banco': row.description,
+      Referencia: row.reference,
+      Categoría: categoriesById.get(row.categoryId)?.name ?? '',
+      'Cliente / Proveedor': partyName(row),
+      Estado: { new: 'Nuevo', duplicate: 'Posible duplicado', error: 'Error' }[statusById.get(row.id)?.kind ?? 'new'],
+      Motivo: statusById.get(row.id)?.reasons.join('. ') ?? '',
+    }));
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(data), 'Extracto');
+    XLSX.writeFile(book, `extracto-${account?.account_alias ?? 'cuenta'}-${meta.periodStart || 'sin-periodo'}.xlsx`);
+  };
+
+  // ---------- Paso 4: guardar ----------
+
+  const save = async () => {
+    if (!account || !statement) return;
+    const balance = checkFinalBalance({
+      currentBalance: Number(account.current_balance),
+      totalIncome: reconciliation.totalIncome,
+      totalExpense: reconciliation.totalExpense,
+      accountType: account.account_type,
+      creditLimit: account.credit_limit,
+    });
+    if (balance.ok === false) {
+      toast.error(
+        balance.reason === 'credit_limit'
+          ? 'El saldo final excedería el límite de crédito de la cuenta.'
+          : `El saldo final de la cuenta quedaría en negativo (${money(balance.finalBalance, currency)}). Revisa el saldo inicial de la cuenta o los movimientos incluidos.`,
+      );
+      return;
+    }
+
+    const payload: BatchRow[] = included.map((row) => {
+      const category = categoriesById.get(row.categoryId)!;
+      return {
+        movement_date: row.date,
+        type: row.type,
+        amount: parseAmount(row.amount),
+        description: buildMovementDescription({
+          categoryName: category.name,
+          inputMode: category.input_mode,
+          entityName: partyName(row),
+          reference: row.reference.trim(),
+          description: row.description.trim(),
+        }),
+        reference: row.reference.trim() || null,
+        category_id: row.categoryId,
+        client_id: row.type === 'income' ? row.partyId || null : null,
+        contact_id: row.type === 'expense' ? row.partyId || null : null,
+      };
+    });
+
+    try {
+      const saved = await saveBatch.mutateAsync({
+        accountId: account.id,
+        info: {
+          file_path: storagePath,
+          file_name: file?.name ?? null,
+          file_sha256: fileHash,
+          period_start: meta.periodStart || null,
+          period_end: meta.periodEnd || null,
+          opening_balance: opening,
+          closing_balance: closing,
+          extracted_count: statement.movements.length,
+          skipped_count: rows.length - included.length,
+        },
+        rows: payload,
+      });
+      setResult({ saved: saved.saved_count, skipped: rows.length - included.length });
+      setConfirmOpen(false);
+      setStep('done');
+      toast.success(`Se guardaron ${saved.saved_count} movimientos.`);
+    } catch (error) {
+      setConfirmOpen(false);
+      toast.error(error instanceof Error ? error.message : 'No se pudieron guardar los movimientos. No se guardó ninguno.');
+    }
+  };
+
+  const handleSaveClick = () => {
+    if (!canSave) return;
+    if (warnings.length > 0) {
+      setAcknowledged({});
+      setConfirmOpen(true);
+    } else {
+      save();
+    }
+  };
+
+  const reset = () => {
+    setStep('select');
+    setFile(null);
+    setStatement(null);
+    setStoragePath(null);
+    setFileHash(null);
+    setRows([]);
+    setUndoStack([]);
+    setSelected(new Set());
+    setExisting([]);
+    setPreviousImports([]);
+    setResult(null);
+    setExtractError(null);
+  };
+
+  const discard = () => {
+    if (window.confirm(UNSAVED_MESSAGE)) reset();
+  };
+
+  const movementsLink = `/bancos/movimientos?cuenta=${accountId}${meta.periodStart ? `&desde=${meta.periodStart}` : ''}${meta.periodEnd ? `&hasta=${meta.periodEnd}` : ''}`;
+  const selectedTypes = new Set(rows.filter((row) => selected.has(row.id)).map((row) => row.type));
+
+  return (
+    <MainLayout title="Cargar extracto" subtitle="Lee un extracto bancario y guarda sus movimientos de una vez" hideSearch>
+      <div className="space-y-6">
+        {step === 'select' && (
+          <section className="rounded-lg border border-border bg-card p-4 sm:p-6">
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="statement-account">Cuenta bancaria</Label>
+                <Select value={accountId} onValueChange={setAccountId}>
+                  <SelectTrigger id="statement-account">
+                    <SelectValue placeholder="Seleccionar cuenta" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {activeAccounts.map((a) => (
+                      <SelectItem key={a.id} value={a.id}>
+                        {a.account_alias} ({a.currency})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="statement-file">Extracto (PDF, JPG o PNG)</Label>
+                <Input
+                  id="statement-file"
+                  type="file"
+                  accept=".pdf,.jpg,.jpeg,.png,.xlsx,.csv"
+                  onChange={(e) => handleFile(e.target.files?.[0] ?? null)}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Máximo 15 MB y 40 páginas. Excel y CSV: próximamente.
+                </p>
+              </div>
+            </div>
+            {extractError && (
+              <p className="mt-4 flex items-start gap-2 text-sm text-destructive" role="alert">
+                <XCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                {extractError}
+              </p>
+            )}
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button onClick={runExtraction} disabled={!file || !accountId}>
+                {extractError ? <RotateCcw className="mr-2 h-4 w-4" /> : <FileUp className="mr-2 h-4 w-4" />}
+                {extractError ? 'Reintentar lectura' : 'Leer extracto'}
+              </Button>
+            </div>
+          </section>
+        )}
+
+        {step === 'extracting' && (
+          <section className="rounded-lg border border-border bg-card p-6" aria-live="polite">
+            <div className="mb-3 flex items-center gap-2 text-sm font-medium">
+              <Loader2 className="h-4 w-4 animate-spin text-primary" />
+              {STAGE_LABEL[stage]}…
+            </div>
+            <Progress value={progress} />
+            <div className="mt-3 flex justify-between text-xs text-muted-foreground">
+              {(Object.keys(STAGE_LABEL) as Stage[]).map((key) => (
+                <span key={key} className={cn(key === stage && 'font-semibold text-foreground')}>
+                  {STAGE_LABEL[key]}
+                </span>
+              ))}
+            </div>
+            <p className="mt-4 text-xs text-muted-foreground">
+              Un extracto largo puede tardar un par de minutos. No cierres esta pantalla.
+            </p>
+          </section>
+        )}
+
+        {step === 'review' && statement && account && (
+          <>
+            <section className="rounded-lg border border-border bg-card p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-semibold">
+                    {account.account_alias} ({account.currency})
+                    {statement.bank_name ? ` · ${statement.bank_name}` : ''}
+                  </h2>
+                  <p className="text-xs text-muted-foreground">{file?.name}</p>
+                </div>
+                <div
+                  className={cn(
+                    'flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium',
+                    reconciliation.ok === true && 'border-success/40 text-success',
+                    reconciliation.ok === false && 'border-destructive/50 text-destructive',
+                    reconciliation.ok === null && 'border-border text-muted-foreground',
+                  )}
+                  data-testid="reconciliation"
+                >
+                  {reconciliation.ok === true && <><CheckCircle2 className="h-4 w-4" /> Cuadra con el saldo final</>}
+                  {reconciliation.ok === false && (
+                    <><XCircle className="h-4 w-4" /> No cuadra: diferencia de {money(reconciliation.difference, currency)}</>
+                  )}
+                  {reconciliation.ok === null && <>Sin saldo inicial o final para cuadrar</>}
+                </div>
+              </div>
+
+              <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="space-y-1">
+                  <Label htmlFor="period-start" className="text-xs">Periodo desde</Label>
+                  <Input id="period-start" type="date" className="h-8" value={meta.periodStart}
+                    onChange={(e) => setMeta({ ...meta, periodStart: e.target.value })} />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="period-end" className="text-xs">Periodo hasta</Label>
+                  <Input id="period-end" type="date" className="h-8" value={meta.periodEnd}
+                    onChange={(e) => setMeta({ ...meta, periodEnd: e.target.value })} />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="opening" className="text-xs">Saldo inicial del extracto</Label>
+                  <Input id="opening" inputMode="decimal" className="h-8 text-right tabular-nums" value={meta.opening}
+                    onChange={(e) => setMeta({ ...meta, opening: e.target.value })} />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="closing" className="text-xs">Saldo final del extracto</Label>
+                  <Input id="closing" inputMode="decimal" className="h-8 text-right tabular-nums" value={meta.closing}
+                    onChange={(e) => setMeta({ ...meta, closing: e.target.value })} />
+                </div>
+              </div>
+
+              <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4 lg:grid-cols-8" data-testid="statement-summary">
+                {[
+                  ['Filas', stats.total],
+                  ['Incluidas', stats.included],
+                  ['Duplicados', stats.duplicates],
+                  ['Errores', stats.errors],
+                  ['Sin categoría', stats.uncategorized],
+                  ['Total ingresos', money(reconciliation.totalIncome, currency)],
+                  ['Total egresos', money(reconciliation.totalExpense, currency)],
+                  ['Saldo actual en el sistema', money(Number(account.current_balance), currency)],
+                ].map(([label, value]) => (
+                  <div key={label as string}>
+                    <dt className="text-xs text-muted-foreground">{label}</dt>
+                    <dd className="font-semibold tabular-nums">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+
+              {(warnings.length > 0 || existing.length > 0) && (
+                <ul className="mt-4 space-y-1 text-sm">
+                  {warnings.map((warning) => (
+                    <li key={warning.key} className="flex items-start gap-2 text-destructive">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                      {warning.text}
+                    </li>
+                  ))}
+                  {existing.length > 0 && (
+                    <li className="flex items-start gap-2 text-muted-foreground">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                      Ya hay {existing.length} movimiento{existing.length === 1 ? '' : 's'} capturado{existing.length === 1 ? '' : 's'} en
+                      esta cuenta dentro del periodo. Las filas que coinciden llegan desmarcadas como "Posible duplicado".
+                    </li>
+                  )}
+                </ul>
+              )}
+            </section>
+
+            <section className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="outline" size="sm" onClick={addRow}>
+                  <Plus className="mr-1 h-4 w-4" /> Agregar fila
+                </Button>
+                <Button variant="outline" size="sm" onClick={undo} disabled={undoStack.length === 0}>
+                  <Undo2 className="mr-1 h-4 w-4" /> Deshacer
+                </Button>
+                <Button variant="outline" size="sm" onClick={downloadExcel}>
+                  <Download className="mr-1 h-4 w-4" /> Descargar Excel
+                </Button>
+                <label className="ml-2 flex items-center gap-2 text-sm">
+                  <Checkbox checked={onlyErrors} onCheckedChange={(c) => setOnlyErrors(c === true)} />
+                  Solo con errores
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <Checkbox checked={onlyUncategorized} onCheckedChange={(c) => setOnlyUncategorized(c === true)} />
+                  Solo sin categoría
+                </label>
+              </div>
+
+              {selected.size > 0 && (
+                <div className="flex flex-wrap items-center gap-2 rounded-md border border-primary/40 bg-primary/5 p-2 text-sm">
+                  <span className="font-medium">{selected.size} seleccionada{selected.size === 1 ? '' : 's'}</span>
+                  <Select value={bulkCategory} onValueChange={applyBulkCategory}>
+                    <SelectTrigger className="h-8 w-56" aria-label="Aplicar categoría a la selección">
+                      <SelectValue placeholder="Aplicar categoría" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {sheetCategories
+                        .filter((c) => selectedTypes.has(c.type as SheetRow['type']))
+                        .map((c) => (
+                          <SelectItem key={c.id} value={c.id}>
+                            {c.name} ({c.type === 'income' ? 'Ingreso' : 'Egreso'})
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                  {selectedTypes.has('income') && (
+                    <div className="w-52">
+                      <ContactDropdownWithFilter contacts={clientOptions} value="" className="h-8"
+                        onChange={(id) => applyBulkParty('income', id)} placeholder="Aplicar cliente" />
+                    </div>
+                  )}
+                  {selectedTypes.has('expense') && (
+                    <div className="w-52">
+                      <ContactDropdownWithFilter contacts={supplierOptions} value="" className="h-8"
+                        onChange={(id) => applyBulkParty('expense', id)} placeholder="Aplicar proveedor" />
+                    </div>
+                  )}
+                  <Button variant="outline" size="sm"
+                    onClick={() => commit(rows.map((r) => (selected.has(r.id) ? { ...r, include: true } : r)))}>
+                    Incluir
+                  </Button>
+                  <Button variant="outline" size="sm"
+                    onClick={() => commit(rows.map((r) => (selected.has(r.id) ? { ...r, include: false } : r)))}>
+                    Excluir
+                  </Button>
+                  <Button variant="outline" size="sm" className="text-destructive" onClick={() => deleteRows(selected)}>
+                    <Trash2 className="mr-1 h-4 w-4" /> Eliminar filas
+                  </Button>
+                </div>
+              )}
+
+              <StatementSheet
+                rows={visibleRows}
+                statusById={statusById}
+                balanceMismatch={balanceMismatch}
+                categories={sheetCategories}
+                clients={clientOptions}
+                suppliers={supplierOptions}
+                selected={selected}
+                onChange={handleRowChange}
+                onToggleSelect={(id) =>
+                  setSelected((current) => {
+                    const next = new Set(current);
+                    if (next.has(id)) next.delete(id);
+                    else next.add(id);
+                    return next;
+                  })
+                }
+                onSelectAll={(checked) => setSelected(checked ? new Set(visibleRows.map((r) => r.id)) : new Set())}
+                onDelete={(id) => deleteRows(new Set([id]))}
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm text-muted-foreground">
+                  {stats.errors > 0
+                    ? `Corrige o desmarca ${stats.errors} fila${stats.errors === 1 ? '' : 's'} con error para poder guardar.`
+                    : stats.uncategorized > 0
+                      ? `Falta la categoría en ${stats.uncategorized} fila${stats.uncategorized === 1 ? '' : 's'} incluida${stats.uncategorized === 1 ? '' : 's'}.`
+                      : 'Nada se guarda hasta que presiones Guardar.'}
+                </p>
+                <div className="flex gap-2">
+                  <Button variant="outline" onClick={discard}>Descartar</Button>
+                  <Button onClick={handleSaveClick} disabled={!canSave}>
+                    {saveBatch.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    Guardar {stats.included} movimiento{stats.included === 1 ? '' : 's'}
+                  </Button>
+                </div>
+              </div>
+            </section>
+          </>
+        )}
+
+        {step === 'done' && result && (
+          <section className="rounded-lg border border-border bg-card p-6">
+            <div className="flex items-center gap-2 text-lg font-semibold text-success">
+              <CheckCircle2 className="h-5 w-5" /> Extracto guardado
+            </div>
+            <p className="mt-2 text-sm">
+              Guardados: <strong>{result.saved}</strong> · Omitidos: <strong>{result.skipped}</strong>
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button asChild>
+                <Link to={movementsLink}>Ver en Movimientos</Link>
+              </Button>
+              <Button variant="outline" onClick={reset}>Cargar otro extracto</Button>
+            </div>
+          </section>
+        )}
+
+        {step !== 'review' && step !== 'extracting' && <RecentStatementImports />}
+      </div>
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Confirma antes de guardar</AlertDialogTitle>
+            <AlertDialogDescription>
+              Marca cada aviso para confirmar que quieres guardar de todos modos.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="space-y-3">
+            {warnings.map((warning) => (
+              <label key={warning.key} className="flex items-start gap-2 text-sm">
+                <Checkbox
+                  className="mt-0.5"
+                  checked={acknowledged[warning.key] === true}
+                  onCheckedChange={(c) => setAcknowledged((a) => ({ ...a, [warning.key]: c === true }))}
+                />
+                <span>{warning.text}</span>
+              </label>
+            ))}
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={warnings.some((w) => !acknowledged[w.key]) || saveBatch.isPending}
+              onClick={(event) => {
+                event.preventDefault();
+                save();
+              }}
+            >
+              Guardar de todos modos
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </MainLayout>
+  );
+}

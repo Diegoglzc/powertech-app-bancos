@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -57,6 +58,7 @@ import { useCreatePayrollMovements } from '@/hooks/useCreatePayrollMovements';
 import { useCollaborators } from '@/hooks/useCollaborators';
 import { useAllAccountAllowedCategories } from '@/hooks/useAccountCategories';
 import { PayrollBreakdownPanel, PayrollItem, PayrollType, PaymentScheme } from '@/components/movements/PayrollBreakdownPanel';
+import { buildMovementDescription } from '@/lib/movementDescription';
 import { ContactDropdownWithFilter } from '@/components/contacts/ContactDropdownWithFilter';
 import {
   AlertDialog,
@@ -99,10 +101,12 @@ const formatCurrency = (amount: number, currency: string) => {
 export default function Movements() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [filterType, setFilterType] = useState<string>('all');
-  const [filterAccount, setFilterAccount] = useState<string>('all');
+  // La carga de extractos enlaza aquí con la cuenta y el periodo ya filtrados.
+  const [searchParams] = useSearchParams();
+  const [filterAccount, setFilterAccount] = useState<string>(searchParams.get('cuenta') || 'all');
   const [filterCategory, setFilterCategory] = useState<string>('all');
-  const [filterStartDate, setFilterStartDate] = useState<string>('');
-  const [filterEndDate, setFilterEndDate] = useState<string>('');
+  const [filterStartDate, setFilterStartDate] = useState<string>(searchParams.get('desde') || '');
+  const [filterEndDate, setFilterEndDate] = useState<string>(searchParams.get('hasta') || '');
   const [filterContactId, setFilterContactId] = useState<string>('');
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [movementToDelete, setMovementToDelete] = useState<string | null>(null);
@@ -266,15 +270,13 @@ export default function Movements() {
   // Generate automatic description for reference mode
   const generatedDescription = useMemo(() => {
     if (!requiresReference || !selectedCategory) return '';
-    
-    const parts = [selectedCategory.name];
-    if (selectedEntityName) {
-      parts.push(selectedEntityName);
-    }
-    if (formData.reference) {
-      parts.push(formData.reference);
-    }
-    return parts.join(' - ');
+
+    return buildMovementDescription({
+      categoryName: selectedCategory.name,
+      inputMode: selectedCategory.input_mode,
+      entityName: selectedEntityName,
+      reference: formData.reference,
+    });
   }, [requiresReference, selectedCategory, selectedEntityName, formData.reference]);
 
   // Get selected account info
@@ -495,7 +497,11 @@ export default function Movements() {
         } else if (requiresReference) {
           finalDescription = generatedDescription;
         } else {
-          finalDescription = selectedCategory ? `${selectedCategory.name} - ${formData.description}` : formData.description;
+          finalDescription = buildMovementDescription({
+            categoryName: selectedCategory?.name,
+            inputMode: 'description',
+            description: formData.description,
+          });
         }
         
         createMovement.mutate({

@@ -195,6 +195,7 @@ export default function Settings() {
         await supabase.from('recurring_charges').delete().neq('id', '00000000-0000-0000-0000-000000000000');
         await supabase.from('cash_flow_entries').delete().neq('id', '00000000-0000-0000-0000-000000000000');
         await supabase.from('bank_movements').delete().neq('id', '00000000-0000-0000-0000-000000000000');
+        await supabase.from('bank_statement_imports').delete().neq('id', '00000000-0000-0000-0000-000000000000');
         await supabase.from('bank_accounts').delete().neq('id', '00000000-0000-0000-0000-000000000000');
         await supabase.from('banks').delete().neq('id', '00000000-0000-0000-0000-000000000000');
         await supabase.from('contacts').delete().neq('id', '00000000-0000-0000-0000-000000000000');
@@ -215,6 +216,7 @@ export default function Settings() {
         await supabase.from('recurring_charge_instances').delete().neq('id', '00000000-0000-0000-0000-000000000000');
         await supabase.from('cash_flow_entries').delete().neq('id', '00000000-0000-0000-0000-000000000000');
         await supabase.from('bank_movements').delete().neq('id', '00000000-0000-0000-0000-000000000000');
+        await supabase.from('bank_statement_imports').delete().neq('id', '00000000-0000-0000-0000-000000000000');
         await supabase
           .from('bank_accounts')
           .update({ current_balance: 0, initial_balance: 0, initial_balance_date: null })

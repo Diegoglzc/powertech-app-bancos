@@ -26,6 +26,7 @@ interface ContactDropdownWithFilterProps {
   onAddNew?: () => void;
   addNewLabel?: string;
   disabled?: boolean;
+  className?: string;
 }
 
 const LETTER_RANGES = [
@@ -47,6 +48,7 @@ export function ContactDropdownWithFilter({
   onAddNew,
   addNewLabel = '+ Registrar nuevo',
   disabled = false,
+  className,
 }: ContactDropdownWithFilterProps) {
   const [open, setOpen] = useState(false);
   const [selectedRange, setSelectedRange] = useState<string | null>(null);
@@ -129,11 +131,12 @@ export function ContactDropdownWithFilter({
           aria-expanded={open}
           className={cn(
             "w-full justify-between font-normal",
-            !value && "text-muted-foreground"
+            !value && "text-muted-foreground",
+            className
           )}
           disabled={disabled}
         >
-          {selectedContact?.name || placeholder}
+          <span className="truncate">{selectedContact?.name || placeholder}</span>
           {open ? (
             <ChevronUp className="ml-2 h-4 w-4 shrink-0 opacity-50" />
           ) : (

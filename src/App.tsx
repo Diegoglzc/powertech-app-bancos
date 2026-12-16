@@ -12,6 +12,7 @@ import { PageLoader } from "@/components/layout/PageLoader";
 const AppSelector = lazy(() => import("./pages/AppSelector"));
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Movements = lazy(() => import("./pages/Movements"));
+const BankStatementImport = lazy(() => import("./pages/BankStatementImport"));
 const Banks = lazy(() => import("./pages/Banks"));
 const Categories = lazy(() => import("./pages/Categories"));
 const Contacts = lazy(() => import("./pages/Contacts"));
@@ -65,6 +66,7 @@ const App = () => (
               {/* Banking System Routes */}
               <Route path="/bancos/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
               <Route path="/bancos/movimientos" element={<ProtectedRoute><Movements /></ProtectedRoute>} />
+              <Route path="/bancos/carga-extractos" element={<ProtectedRoute><BankStatementImport /></ProtectedRoute>} />
               <Route path="/bancos/cuentas" element={<ProtectedRoute><Banks /></ProtectedRoute>} />
               <Route path="/bancos/categorias" element={<ProtectedRoute><Categories /></ProtectedRoute>} />
               <Route path="/bancos/contactos" element={<ProtectedRoute><Contacts /></ProtectedRoute>} />
@@ -99,6 +101,7 @@ const App = () => (
               
               {/* Legacy routes - redirect to new structure */}
               <Route path="/movimientos" element={<ProtectedRoute><Movements /></ProtectedRoute>} />
+              <Route path="/carga-extractos" element={<ProtectedRoute><BankStatementImport /></ProtectedRoute>} />
               <Route path="/bancos" element={<ProtectedRoute><Banks /></ProtectedRoute>} />
               <Route path="/categorias" element={<ProtectedRoute><Categories /></ProtectedRoute>} />
               <Route path="/contactos" element={<ProtectedRoute><Contacts /></ProtectedRoute>} />

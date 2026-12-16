@@ -154,6 +154,8 @@ export type Database = {
           is_identified: boolean
           movement_date: string
           reference: string | null
+          source: string
+          statement_import_id: string | null
           type: Database["public"]["Enums"]["movement_type"]
           updated_at: string
         }
@@ -172,6 +174,8 @@ export type Database = {
           is_identified?: boolean
           movement_date?: string
           reference?: string | null
+          source?: string
+          statement_import_id?: string | null
           type: Database["public"]["Enums"]["movement_type"]
           updated_at?: string
         }
@@ -189,6 +193,8 @@ export type Database = {
           is_identified?: boolean
           movement_date?: string
           reference?: string | null
+          source?: string
+          statement_import_id?: string | null
           type?: Database["public"]["Enums"]["movement_type"]
           updated_at?: string
         }
@@ -219,6 +225,79 @@ export type Database = {
             columns: ["contact_id"]
             isOneToOne: false
             referencedRelation: "contacts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bank_movements_statement_import_id_fkey"
+            columns: ["statement_import_id"]
+            isOneToOne: false
+            referencedRelation: "bank_statement_imports"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      bank_statement_imports: {
+        Row: {
+          account_id: string
+          closing_balance: number | null
+          created_at: string
+          created_by: string | null
+          created_by_name: string | null
+          extracted_count: number
+          file_name: string | null
+          file_path: string | null
+          file_sha256: string | null
+          id: string
+          opening_balance: number | null
+          period_end: string | null
+          period_start: string | null
+          saved_count: number
+          skipped_count: number
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          closing_balance?: number | null
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          extracted_count?: number
+          file_name?: string | null
+          file_path?: string | null
+          file_sha256?: string | null
+          id?: string
+          opening_balance?: number | null
+          period_end?: string | null
+          period_start?: string | null
+          saved_count?: number
+          skipped_count?: number
+          status?: string
+        }
+        Update: {
+          account_id?: string
+          closing_balance?: number | null
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          extracted_count?: number
+          file_name?: string | null
+          file_path?: string | null
+          file_sha256?: string | null
+          id?: string
+          opening_balance?: number | null
+          period_end?: string | null
+          period_start?: string | null
+          saved_count?: number
+          skipped_count?: number
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bank_statement_imports_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "bank_accounts"
             referencedColumns: ["id"]
           },
         ]
@@ -1546,6 +1625,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      create_bank_movements_batch: {
+        Args: { p_account_id: string; p_import: Json; p_rows: Json }
+        Returns: Json
+      }
       generate_recurring_charge_instances: {
         Args: { _charge_id?: string; _from?: string }
         Returns: number

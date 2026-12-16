@@ -30,17 +30,21 @@ function deny(status: number, error: string, corsHeaders: Record<string, string>
   })
 }
 
+export type ApprovedUser =
+  | { denied: Response }
+  | { denied: null; userId: string; supabase: ReturnType<typeof createClient> }
+
 /**
- * Returns a Response to send back when the caller is not a signed-in account
- * that is approved or admin; returns null when the request may proceed.
+ * Resolves the caller as a signed-in account that is approved or admin.
+ * `supabase` acts with the caller's own token, so row-level rules still apply.
  */
-export async function requireApprovedUser(
+export async function getApprovedUser(
   req: Request,
   corsHeaders: Record<string, string>,
-): Promise<Response | null> {
+): Promise<ApprovedUser> {
   const authHeader = req.headers.get('Authorization')
   if (!authHeader?.startsWith('Bearer ')) {
-    return deny(401, 'No autorizado', corsHeaders)
+    return { denied: deny(401, 'No autorizado', corsHeaders) }
   }
 
   const supabase = createClient(
@@ -53,7 +57,7 @@ export async function requireApprovedUser(
   const userId = data?.claims?.sub
   // The publishable key is a valid JWT too, but it carries no user.
   if (error || !userId || data?.claims?.role !== 'authenticated') {
-    return deny(401, 'No autorizado', corsHeaders)
+    return { denied: deny(401, 'No autorizado', corsHeaders) }
   }
 
   const [approved, admin] = await Promise.all([
@@ -62,11 +66,22 @@ export async function requireApprovedUser(
   ])
   if (approved.error && admin.error) {
     console.error('[user-auth] access check failed:', approved.error, admin.error)
-    return deny(500, 'No se pudo verificar el acceso', corsHeaders)
+    return { denied: deny(500, 'No se pudo verificar el acceso', corsHeaders) }
   }
   if (approved.data !== true && admin.data !== true) {
-    return deny(403, 'Tu cuenta no tiene acceso', corsHeaders)
+    return { denied: deny(403, 'Tu cuenta no tiene acceso', corsHeaders) }
   }
 
-  return null
+  return { denied: null, userId, supabase }
+}
+
+/**
+ * Returns a Response to send back when the caller is not a signed-in account
+ * that is approved or admin; returns null when the request may proceed.
+ */
+export async function requireApprovedUser(
+  req: Request,
+  corsHeaders: Record<string, string>,
+): Promise<Response | null> {
+  return (await getApprovedUser(req, corsHeaders)).denied
 }

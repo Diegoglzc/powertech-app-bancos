@@ -1,5 +1,5 @@
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, ArrowLeftRight, Building2, Tags, Users, TrendingUp, FileText, CalendarClock, LogOut, HelpCircle, UserCheck, ArrowLeft } from 'lucide-react';
+import { LayoutDashboard, ArrowLeftRight, Building2, Tags, Users, TrendingUp, FileText, CalendarClock, LogOut, HelpCircle, FileUp, UserCheck, ArrowLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
@@ -21,6 +21,11 @@ const navigation = [
     name: 'Movimientos',
     href: '/bancos/movimientos',
     icon: ArrowLeftRight
+  },
+  {
+    name: 'Cargar extracto',
+    href: '/bancos/carga-extractos',
+    icon: FileUp
   },
   {
     name: 'Bancos y Cuentas',

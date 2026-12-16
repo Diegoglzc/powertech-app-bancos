@@ -11,3 +11,6 @@ verify_jwt = true
 
 [functions.cleanup-expired-reports]
 verify_jwt = false
+
+[functions.extract-bank-statement]
+verify_jwt = true

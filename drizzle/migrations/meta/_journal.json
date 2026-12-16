@@ -57,6 +57,20 @@
       "when": 1797440121089,
       "tag": "0007_close_remaining_open_read_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797440772889,
+      "tag": "0008_bank_statement_imports",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797441386777,
+      "tag": "0009_bank_movements_batch_keep_order",
+      "breakpoints": true
     }
   ]
 }

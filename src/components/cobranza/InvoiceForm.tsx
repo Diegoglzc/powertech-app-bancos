@@ -236,18 +236,28 @@ export function InvoiceForm({ open, onOpenChange }: InvoiceFormProps) {
 
         // Step 3: Call backend function to extract data
         // Important: treat non-2xx (e.g. uuid_mismatch=400) as a normal validation response.
-        // Also: use the current user session token when available.
+        // The function only answers a signed-in, approved account: never fall back to the publishable key.
         const functionUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/extract-invoice-data`;
         const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
         const sessionRes = await supabase.auth.getSession();
         const accessToken = sessionRes.data.session?.access_token;
+
+        if (!accessToken) {
+          if (currentRequestIdRef.current !== reqId) return;
+          toast.error("Tu sesión expiró, vuelve a iniciar sesión");
+          setUploadedPdf(null);
+          setUploadedXml(null);
+          form.reset();
+          setIsProcessing(false);
+          return;
+        }
 
         const response = await fetch(functionUrl, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             apikey: publishableKey,
-            Authorization: `Bearer ${accessToken || publishableKey}`,
+            Authorization: `Bearer ${accessToken}`,
           },
           body: JSON.stringify({
             pdfBase64,
@@ -288,6 +298,8 @@ export function InvoiceForm({ open, onOpenChange }: InvoiceFormProps) {
             toast.error("Límite de solicitudes alcanzado. Intenta de nuevo en unos minutos.");
           } else if (response.status === 402 || errMessage?.includes("créditos")) {
             toast.error("Se requieren créditos. Contacta al administrador.");
+          } else if (response.status === 401) {
+            toast.error("Tu sesión expiró, vuelve a iniciar sesión");
           } else {
             toast.error(data?.message || `Error al procesar los archivos (HTTP ${response.status})`);
           }

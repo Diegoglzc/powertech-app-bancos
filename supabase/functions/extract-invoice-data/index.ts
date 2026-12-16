@@ -1,9 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { buildCorsHeaders, requireApprovedUser } from '../_shared/user-auth.ts';
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
 
 // Format invoice number with zero-padded folio (minimum 4 digits)
 function formatInvoiceNumber(serie: string | null, folio: string | null): string | null {
@@ -13,9 +10,14 @@ function formatInvoiceNumber(serie: string | null, folio: string | null): string
 }
 
 serve(async (req) => {
+  const corsHeaders = buildCorsHeaders(req);
+
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
+
+  const denied = await requireApprovedUser(req, corsHeaders);
+  if (denied) return denied;
 
   try {
     const { pdfBase64, xmlContent, pdfFileName, xmlFileName } = await req.json();

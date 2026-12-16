@@ -1,13 +1,13 @@
 project_id = "lkuugotpmdsmxibaavfw"
 
 [functions.get-exchange-rate]
-verify_jwt = false
+verify_jwt = true
 
 [functions.cleanup-inactive-records]
 verify_jwt = false
 
 [functions.extract-invoice-data]
-verify_jwt = false
+verify_jwt = true
 
 [functions.cleanup-expired-reports]
 verify_jwt = false

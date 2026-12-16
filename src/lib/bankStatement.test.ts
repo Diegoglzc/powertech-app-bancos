@@ -1,17 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildSheetRows,
   checkFinalBalance,
+  detectDocumentReference,
   findDuplicates,
   normalizeDescription,
   reconcileStatement,
   resolveStatementDate,
+  rowErrors,
+  rowRules,
   runningBalanceMismatches,
+  sortIncomeFirst,
+  type CategoryLite,
   type SheetRow,
 } from './bankStatement';
 
 const row = (over: Partial<SheetRow>): SheetRow => ({
   id: 'r1', include: true, date: '2026-12-05', type: 'expense', amount: '100', description: '',
-  reference: '', categoryId: '', partyId: '', printedBalance: null, page: 1, manual: false,
+  bankReference: '', reference: '', categoryId: '', partyId: '', printedBalance: null, page: 1, manual: false,
   suggestedCategory: false, suggestedParty: false, ...over,
 });
 
@@ -133,5 +139,78 @@ describe('saldo final de la cuenta al guardar un extracto', () => {
     expect(
       checkFinalBalance({ currentBalance: 0, totalIncome: 0, totalExpense: 12000, accountType: 'credit', creditLimit: 10000 }),
     ).toEqual({ ok: false, reason: 'credit_limit', finalBalance: -12000 });
+  });
+});
+
+describe('hoja de revisión: orden y referencia', () => {
+  it('lista siempre los ingresos antes que los egresos, sin alterar el orden dentro de cada grupo', () => {
+    const sorted = sortIncomeFirst([
+      row({ id: 'e1', type: 'expense' }),
+      row({ id: 'i1', type: 'income' }),
+      row({ id: 'e2', type: 'expense' }),
+      row({ id: 'i2', type: 'income' }),
+    ]);
+    expect(sorted.map((r) => r.id)).toEqual(['i1', 'i2', 'e1', 'e2']);
+  });
+
+  it('toma como referencia una factura, OC o cotización escrita en el texto del banco', () => {
+    expect(detectDocumentReference('Pago Interbancario PAGO FAC 2716')).toBe('FAC 2716');
+    expect(detectDocumentReference('SPEI ENVIADO PAGO FACTURA A-4292 ACME')).toBe('FAC A-4292');
+    expect(detectDocumentReference('Abono Interbancario OC 55120')).toBe('OC 55120');
+    expect(detectDocumentReference('PAGO COTIZACIÓN No. 889')).toBe('COT 889');
+  });
+
+  it('no toma como referencia el número de autorización ni otros folios del banco', () => {
+    expect(detectDocumentReference('Pago a terceros POWER TECH 883088')).toBe('');
+    expect(detectDocumentReference('Cargo global NOMINA 15 DIC')).toBe('');
+    expect(detectDocumentReference('PAGO FACIL 883088')).toBe('');
+    expect(detectDocumentReference('COTO 4410 OCASO 5521')).toBe('');
+    expect(detectDocumentReference('PAGO FAC2716')).toBe('FAC 2716');
+    const [built] = buildSheetRows({
+      bank_name: null, account_last4: null, currency: 'MXN', period_start: '2026-12-01', period_end: '2026-12-31',
+      opening_balance: null, closing_balance: null, total_debits: null, total_credits: null,
+      movements: [{ row_index: 0, date: '2026-12-15', description: 'Pago a terceros POWER TECH', reference: '883088', debit: 4222.4, credit: null, printed_balance: null, page: 1 }],
+    });
+    expect(built.reference).toBe('');
+    expect(built.bankReference).toBe('883088');
+  });
+});
+
+describe('qué es obligatorio según la categoría', () => {
+  const cat = (name: string, type: string, input_mode: string): CategoryLite => ({ id: name, name, type, is_active: true, input_mode });
+  const categories = [
+    cat('Pago de Cliente', 'income', 'reference'),
+    cat('Pago no identificado', 'income', 'description'),
+    cat('Pago de Viáticos', 'expense', 'description'),
+    cat('Caja Chica', 'expense', 'reference'),
+    cat('Otro Gasto', 'expense', 'description'),
+    cat('Comisiones Bancarias', 'expense', 'description'),
+  ];
+  const ctx = { periodStart: null, periodEnd: null, categoriesById: new Map(categories.map((c) => [c.id, c])) };
+  const errors = (over: Partial<SheetRow>) => rowErrors(row(over), ctx);
+
+  it('pago identificado: exige cliente/proveedor y referencia', () => {
+    expect(errors({ type: 'income', categoryId: 'Pago de Cliente' })).toEqual([
+      'Falta el cliente',
+      'Falta la referencia: factura / oc / cotización',
+    ]);
+    expect(errors({ type: 'income', categoryId: 'Pago de Cliente', partyId: 'c1', reference: 'FAC 10' })).toEqual([]);
+  });
+
+  it('pago no identificado: no exige cliente ni referencia', () => {
+    expect(errors({ type: 'income', categoryId: 'Pago no identificado' })).toEqual([]);
+    expect(rowRules(categories[1]).party).toBe('none');
+  });
+
+  it('viáticos y caja chica: sin proveedor, la referencia es a quién se depositó', () => {
+    expect(errors({ categoryId: 'Pago de Viáticos' })).toEqual(['Falta la referencia: a quién se depositó']);
+    expect(errors({ categoryId: 'Caja Chica' })).toEqual(['Falta la referencia: a quién se depositó']);
+    expect(errors({ categoryId: 'Caja Chica', reference: 'Juan Pérez' })).toEqual([]);
+  });
+
+  it('otro gasto: proveedor opcional y detalle obligatorio; comisiones no exigen nada', () => {
+    expect(errors({ categoryId: 'Otro Gasto' })).toEqual(['Falta la referencia: detalle']);
+    expect(errors({ categoryId: 'Otro Gasto', reference: 'Toner' })).toEqual([]);
+    expect(errors({ categoryId: 'Comisiones Bancarias' })).toEqual([]);
   });
 });

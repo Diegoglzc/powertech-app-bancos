@@ -36,7 +36,11 @@ export interface SheetRow {
   date: string;
   type: RowType;
   amount: string;
+  /** Texto del banco: solo consulta, no se edita ni se guarda en la descripción final. */
   description: string;
+  /** Folio o número de autorización del banco: solo consulta. */
+  bankReference: string;
+  /** Factura / OC / cotización, a quién se depositó o el detalle, según la categoría. */
   reference: string;
   categoryId: string;
   /** Cliente si es ingreso, proveedor si es egreso. */
@@ -63,11 +67,13 @@ export interface ExistingMovement {
   amount: number;
   description: string | null;
   reference: string | null;
+  bank_description?: string | null;
 }
 
 export interface HistoryMovement {
   type: string;
   description: string | null;
+  bank_description?: string | null;
   category_id: string | null;
   client_id: string | null;
   contact_id: string | null;
@@ -198,20 +204,52 @@ export const parseAmount = (value: string | number | null | undefined): number =
 let rowCounter = 0;
 export const newRowId = () => `r${Date.now().toString(36)}${(rowCounter++).toString(36)}`;
 
+/**
+ * Número de factura, orden de compra o cotización escrito en el texto del
+ * banco ("PAGO FAC 2716" → "FAC 2716"). Vacío si no hay uno: el folio o número
+ * de autorización del banco no sirve como referencia.
+ */
+export function detectDocumentReference(text: string | null | undefined): string {
+  if (!text) return '';
+  const clean = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+  const number = '((?:[A-Z]{1,4}[-/ ]?)?\\d{2,}(?:[-/]\\d+)*)';
+  const sep = '[\\s.:#\\-]*(?:NO?\\.?|NUM\\.?|NUMERO)?[\\s.:#\\-]*';
+  const kinds: [string, string][] = [
+    ['FAC', '(?:FACTURAS?|FACTS?|FAC|FOLIO FISCAL)'],
+    ['OC', '(?:ORDEN(?:ES)? DE COMPRA|O\\.\\s?C\\.?|OC|PEDIDO)'],
+    ['COT', '(?:COTIZACION(?:ES)?|COTIZ|COT)'],
+  ];
+  let best: { index: number; value: string } | null = null;
+  for (const [label, words] of kinds) {
+    const match = new RegExp(`(?:^|[^A-Z0-9])${words}(?![A-Z])${sep}${number}(?![A-Z])`).exec(clean);
+    if (match && (!best || match.index < best.index)) {
+      best = { index: match.index, value: `${label} ${match[1].replace(/\s+/g, '')}` };
+    }
+  }
+  return best ? best.value : '';
+}
+
+/** Ingresos primero y egresos después; dentro de cada grupo, el orden del documento. */
+export function sortIncomeFirst<T extends { type: RowType }>(rows: T[]): T[] {
+  return [...rows.filter((row) => row.type === 'income'), ...rows.filter((row) => row.type !== 'income')];
+}
+
 export function buildSheetRows(statement: ExtractedStatement): SheetRow[] {
   return statement.movements.map((mv) => {
     const debit = mv.debit ?? 0;
     const credit = mv.credit ?? 0;
     const type: RowType = credit > 0 && !(debit > 0) ? 'income' : 'expense';
     const amount = type === 'income' ? credit : debit;
+    const description = (mv.description ?? '').trim();
     return {
       id: newRowId(),
       include: true,
       date: resolveStatementDate(mv.date, statement.period_start, statement.period_end) ?? '',
       type,
       amount: amount ? String(round2(Math.abs(amount))) : '',
-      description: (mv.description ?? '').trim(),
-      reference: (mv.reference ?? '').trim(),
+      description,
+      bankReference: (mv.reference ?? '').trim(),
+      reference: detectDocumentReference(description),
       categoryId: '',
       partyId: '',
       printedBalance: mv.printed_balance,
@@ -221,6 +259,52 @@ export function buildSheetRows(statement: ExtractedStatement): SheetRow[] {
       suggestedParty: false,
     };
   });
+}
+
+// ---------- Qué es obligatorio según la categoría ----------
+
+export type PartyRule = 'required' | 'optional' | 'none';
+
+export interface RowRules {
+  /** Cliente (ingreso) o proveedor (egreso): obligatorio, opcional o no aplica. */
+  party: PartyRule;
+  referenceRequired: boolean;
+  /** Qué se escribe en la columna Referencia para esta categoría. */
+  referenceLabel: string;
+  /** La referencia es el nombre de una persona (viáticos, caja chica, préstamo). */
+  person: boolean;
+}
+
+const PERSON_CATEGORIES = ['caja chica', 'pago de viáticos', 'pago de préstamo'];
+const NO_DETAIL_CATEGORIES = ['comisiones bancarias'];
+const categoryKey = (name: string) => name.trim().toLowerCase();
+
+/**
+ * Reglas de una fila según su categoría (las mismas que valida la base al guardar):
+ * - Viáticos, Caja Chica y Pago de Préstamo: sin cliente/proveedor; la referencia es a quién se depositó.
+ * - Pago no identificado: sin cliente; referencia opcional.
+ * - Categoría de modo referencia (pago identificado): cliente/proveedor y factura/OC/cotización obligatorios.
+ * - Resto (modo descripción): cliente/proveedor opcional y detalle obligatorio, salvo Comisiones Bancarias.
+ */
+export function rowRules(category: Pick<CategoryLite, 'name' | 'input_mode'> | undefined | null): RowRules {
+  if (!category) return { party: 'optional', referenceRequired: false, referenceLabel: 'Referencia', person: false };
+  const key = categoryKey(category.name);
+  if (PERSON_CATEGORIES.includes(key)) {
+    return { party: 'none', referenceRequired: true, referenceLabel: 'A quién se depositó', person: true };
+  }
+  if (key.includes('pago no identificado')) {
+    return { party: 'none', referenceRequired: false, referenceLabel: 'Detalle (opcional)', person: false };
+  }
+  if (categoryRequiresReference(category.input_mode)) {
+    return { party: 'required', referenceRequired: true, referenceLabel: 'Factura / OC / Cotización', person: false };
+  }
+  const optional = NO_DETAIL_CATEGORIES.includes(key);
+  return {
+    party: 'optional',
+    referenceRequired: !optional,
+    referenceLabel: optional ? 'Detalle (opcional)' : 'Detalle',
+    person: false,
+  };
 }
 
 export interface RowIssueContext {
@@ -246,11 +330,12 @@ export function rowErrors(row: SheetRow, ctx: RowIssueContext): string[] {
   const category = ctx.categoriesById.get(row.categoryId);
   if (category) {
     if (category.type !== row.type) errors.push('La categoría no corresponde al tipo');
-    if (categoryRequiresReference(category.input_mode) && !row.reference.trim()) {
-      errors.push(`La categoría "${category.name}" exige referencia`);
+    const rules = rowRules(category);
+    if (rules.party === 'required' && !row.partyId) {
+      errors.push(`Falta el ${row.type === 'income' ? 'cliente' : 'proveedor'}`);
     }
-    if (!categoryRequiresReference(category.input_mode) && !row.description.trim()) {
-      errors.push('Falta la descripción');
+    if (rules.referenceRequired && !row.reference.trim()) {
+      errors.push(`Falta la referencia: ${rules.referenceLabel.toLowerCase()}`);
     }
   }
   return errors;
@@ -284,7 +369,7 @@ export function findDuplicates(rows: SheetRow[], existing: ExistingMovement[]): 
     let index = list.findIndex((mv) => ref && (mv.reference ?? '').trim().toUpperCase() === ref);
     let detail = 'misma referencia';
     if (index < 0) {
-      index = list.findIndex((mv) => descriptionsSimilar(desc, normalizeDescription(mv.description)));
+      index = list.findIndex((mv) => descriptionsSimilar(desc, normalizeDescription(mv.bank_description || mv.description)));
       detail = 'descripción similar';
     }
     if (index < 0) {
@@ -451,7 +536,8 @@ export function suggestForRows(rows: SheetRow[], ctx: SuggestionContext): SheetR
   const byDescription = new Map<string, HistoryMovement[]>();
   const byParty = new Map<string, HistoryMovement[]>();
   for (const mv of ctx.history) {
-    const key = `${mv.type}|${normalizeDescription(stripCategoryPrefix(mv.description, mv.category_name))}`;
+    const bankText = mv.bank_description || stripCategoryPrefix(mv.description, mv.category_name);
+    const key = `${mv.type}|${normalizeDescription(bankText)}`;
     if (!key.endsWith('|')) byDescription.set(key, [...(byDescription.get(key) ?? []), mv]);
     const party = mv.type === 'income' ? mv.client_id : mv.contact_id;
     if (party) byParty.set(party, [...(byParty.get(party) ?? []), mv]);
@@ -505,6 +591,12 @@ export function suggestForRows(rows: SheetRow[], ctx: SuggestionContext): SheetR
         );
         if (category) { categoryId = category.id; suggestedCategory = true; break; }
       }
+    }
+
+    // Una categoría sin cliente/proveedor (viáticos, no identificado...) no lleva sugerencia de contacto.
+    if (partyId && rowRules(ctx.categories.find((c) => c.id === categoryId)).party === 'none') {
+      partyId = '';
+      suggestedParty = false;
     }
 
     return { ...row, categoryId, partyId, suggestedCategory, suggestedParty };

@@ -144,6 +144,7 @@ export type Database = {
           account_id: string
           amount: number
           balance_after: number
+          bank_description: string | null
           category_id: string | null
           client_id: string | null
           contact_id: string | null
@@ -164,6 +165,7 @@ export type Database = {
           account_id: string
           amount: number
           balance_after: number
+          bank_description?: string | null
           category_id?: string | null
           client_id?: string | null
           contact_id?: string | null
@@ -183,6 +185,7 @@ export type Database = {
           account_id?: string
           amount?: number
           balance_after?: number
+          bank_description?: string | null
           category_id?: string | null
           client_id?: string | null
           contact_id?: string | null

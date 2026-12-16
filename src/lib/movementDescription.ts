@@ -14,6 +14,10 @@ export function categoryRequiresReference(inputMode?: string | null): boolean {
   return inputMode === 'reference';
 }
 
+/**
+ * "Categoría - Cliente/Proveedor - Detalle", sin las partes vacías. El detalle
+ * es la referencia en el modo referencia y el texto libre en el modo descripción.
+ */
 export function buildMovementDescription({
   categoryName,
   inputMode,
@@ -21,12 +25,10 @@ export function buildMovementDescription({
   reference,
   description,
 }: MovementDescriptionInput): string {
-  if (categoryRequiresReference(inputMode)) {
-    if (!categoryName) return '';
-    const parts = [categoryName];
-    if (entityName) parts.push(entityName);
-    if (reference) parts.push(reference);
-    return parts.join(' - ');
-  }
-  return categoryName ? `${categoryName} - ${description ?? ''}` : description ?? '';
+  const byReference = categoryRequiresReference(inputMode);
+  if (byReference && !categoryName) return '';
+  return [categoryName, entityName, byReference ? reference : description]
+    .map((part) => (part ?? '').trim())
+    .filter(Boolean)
+    .join(' - ');
 }

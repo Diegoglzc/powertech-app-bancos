@@ -25,11 +25,27 @@ describe('descripción final según el modo de la categoría', () => {
       buildMovementDescription({
         categoryName: 'Comisiones Bancarias',
         inputMode: 'description',
-        entityName: 'BBVA',
         reference: '99',
         description: 'COMISION SPEI',
       }),
     ).toBe('Comisiones Bancarias - COMISION SPEI');
+  });
+
+  it('modo descripción con cliente/proveedor lo pone en medio', () => {
+    expect(
+      buildMovementDescription({
+        categoryName: 'Otro Gasto',
+        inputMode: 'description',
+        entityName: 'PAPELERIA DEL NORTE',
+        description: 'Toner',
+      }),
+    ).toBe('Otro Gasto - PAPELERIA DEL NORTE - Toner');
+  });
+
+  it('sin detalle queda solo la categoría, sin guion colgando', () => {
+    expect(
+      buildMovementDescription({ categoryName: 'Comisiones Bancarias', inputMode: 'description', description: '' }),
+    ).toBe('Comisiones Bancarias');
   });
 
   it('solo el modo "reference" exige referencia', () => {

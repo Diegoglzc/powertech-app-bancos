@@ -1,15 +1,16 @@
-import { useRef, type KeyboardEvent } from 'react';
+import { useMemo, useRef, type KeyboardEvent } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { AlertTriangle, Info, Sparkles, Trash2 } from 'lucide-react';
+import { AlertTriangle, Eye, Sparkles, Trash2 } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ContactDropdownWithFilter } from '@/components/contacts/ContactDropdownWithFilter';
 import { cn } from '@/lib/utils';
-import { outOfScopeNotice, type CategoryLite, type SheetRow } from '@/lib/bankStatement';
+import { outOfScopeNotice, rowRules, type CategoryLite, type SheetRow } from '@/lib/bankStatement';
 
 export interface RowStatus {
   kind: 'new' | 'duplicate' | 'error';
@@ -31,6 +32,12 @@ interface StatementSheetProps {
   categories: CategoryLite[];
   clients: PartyOption[];
   suppliers: PartyOption[];
+  /** Nombres que se ofrecen al escribir a quién se depositó (viáticos, caja chica). */
+  personNames: string[];
+  /** Descripción que se guardará para el reporte, generada con lo capturado. */
+  reportDescription: (row: SheetRow) => string;
+  /** Alta de cliente/proveedor desde la fila; sin ella no se ofrece la opción. */
+  onAddParty?: (rowId: string, type: SheetRow['type']) => void;
   selected: Set<string>;
   onChange: (id: string, patch: Partial<SheetRow>, field: string) => void;
   onToggleSelect: (id: string) => void;
@@ -38,7 +45,8 @@ interface StatementSheetProps {
   onDelete: (id: string) => void;
 }
 
-const GRID = 'grid grid-cols-[28px_52px_142px_104px_108px_minmax(210px,1fr)_120px_184px_196px_142px_36px] items-center gap-2 px-2';
+const GRID = 'grid grid-cols-[28px_52px_132px_78px_112px_36px_180px_190px_170px_minmax(220px,1fr)_132px_36px] items-center gap-2 px-2';
+const PERSON_LIST_ID = 'statement-person-names';
 const ROW_HEIGHT = 46;
 
 const STATUS_LABEL: Record<RowStatus['kind'], string> = {
@@ -54,6 +62,9 @@ export function StatementSheet({
   categories,
   clients,
   suppliers,
+  personNames,
+  reportDescription,
+  onAddParty,
   selected,
   onChange,
   onToggleSelect,
@@ -95,6 +106,7 @@ export function StatementSheet({
     }
   };
 
+  const categoriesById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
 
   return (
@@ -105,7 +117,10 @@ export function StatementSheet({
         className="max-h-[62vh] min-h-[220px] overflow-auto scrollbar-thin"
         data-testid="statement-sheet"
       >
-        <div className="min-w-[1400px]">
+        <datalist id={PERSON_LIST_ID}>
+          {personNames.map((name) => <option key={name} value={name} />)}
+        </datalist>
+        <div className="min-w-[1480px]">
           <div
             className={cn(
               GRID,
@@ -121,10 +136,11 @@ export function StatementSheet({
             <span>Fecha</span>
             <span>Tipo</span>
             <span>Monto</span>
-            <span>Descripción del banco</span>
-            <span>Referencia</span>
+            <span className="sr-only">Descripción del banco</span>
             <span>Categoría</span>
             <span>Cliente / Proveedor</span>
+            <span>Referencia</span>
+            <span>Descripción para reporte</span>
             <span>Estado</span>
             <span />
           </div>
@@ -138,6 +154,10 @@ export function StatementSheet({
                 const status = statusById.get(row.id) ?? { kind: 'new' as const, reasons: [] };
                 const rowCategories = categories.filter((c) => c.type === row.type);
                 const missingCategory = row.include && !row.categoryId;
+                const rules = rowRules(categoriesById.get(row.categoryId));
+                const missingParty = row.include && rules.party === 'required' && !row.partyId;
+                const missingReference = row.include && rules.referenceRequired && !row.reference.trim();
+                const finalDescription = reportDescription(row);
                 const notice = outOfScopeNotice(row.description);
                 const label = `fila ${item.index + 1}`;
                 return (
@@ -170,20 +190,16 @@ export function StatementSheet({
                       onChange={(e) => onChange(row.id, { date: e.target.value }, 'date')}
                       className="h-8 px-2"
                     />
-                    <Select
-                      value={row.type}
-                      onValueChange={(value) =>
-                        onChange(row.id, { type: value as SheetRow['type'], categoryId: '', partyId: '', suggestedCategory: false, suggestedParty: false }, 'type')
-                      }
+                    <Badge
+                      variant="outline"
+                      aria-label={`Tipo ${label}`}
+                      className={cn(
+                        'w-fit cursor-default whitespace-nowrap',
+                        row.type === 'income' ? 'border-success/50 text-success' : 'border-destructive/50 text-destructive',
+                      )}
                     >
-                      <SelectTrigger className="h-8 px-2" aria-label={`Tipo ${label}`}>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="income">Ingreso</SelectItem>
-                        <SelectItem value="expense">Egreso</SelectItem>
-                      </SelectContent>
-                    </Select>
+                      {row.type === 'income' ? 'Ingreso' : 'Egreso'}
+                    </Badge>
                     <div className="flex items-center gap-1">
                       <Input
                         inputMode="decimal"
@@ -201,35 +217,36 @@ export function StatementSheet({
                           <TooltipContent className="max-w-xs">
                             A partir de esta fila el saldo corrido no coincide con el saldo impreso
                             {row.printedBalance !== null ? ` (${row.printedBalance.toLocaleString('es-MX', { minimumFractionDigits: 2 })})` : ''}.
-                            Revisa su monto o su tipo.
+                            Revisa su monto; si el tipo está mal, elimina la fila y agrégala de nuevo.
                           </TooltipContent>
                         </Tooltip>
                       )}
                     </div>
-                    <div className="flex items-center gap-1">
-                      <Input
-                        value={row.description}
-                        data-cell={`${item.index}:description`}
-                        aria-label={`Descripción ${label}`}
-                        onChange={(e) => onChange(row.id, { description: e.target.value }, 'description')}
-                        className="h-8 px-2"
-                      />
-                      {notice && (
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Info className="h-4 w-4 shrink-0 text-warning" aria-label="Aviso" />
-                          </TooltipTrigger>
-                          <TooltipContent className="max-w-xs">{notice}</TooltipContent>
-                        </Tooltip>
-                      )}
-                    </div>
-                    <Input
-                      value={row.reference}
-                      data-cell={`${item.index}:reference`}
-                      aria-label={`Referencia ${label}`}
-                      onChange={(e) => onChange(row.id, { reference: e.target.value }, 'reference')}
-                      className="h-8 px-2"
-                    />
+                    <Popover>
+                      <PopoverTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          disabled={!row.description && !row.bankReference}
+                          className={cn('h-8 w-8', notice ? 'text-warning' : 'text-muted-foreground')}
+                          aria-label={`Ver descripción del banco ${label}`}
+                        >
+                          <Eye className="h-4 w-4" />
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent align="start" className="w-96 max-w-[90vw] space-y-2 text-sm">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Descripción del banco
+                        </p>
+                        <p className="break-words" data-testid="bank-description">{row.description || '—'}</p>
+                        {row.bankReference && (
+                          <p className="text-xs text-muted-foreground">Folio o autorización del banco: {row.bankReference}</p>
+                        )}
+                        {row.page !== null && <p className="text-xs text-muted-foreground">Página {row.page} del extracto</p>}
+                        {notice && <p className="text-xs text-warning">{notice}</p>}
+                        <p className="text-xs text-muted-foreground">Solo para consulta: este texto no se guarda en el reporte.</p>
+                      </PopoverContent>
+                    </Popover>
                     <div className="flex items-center gap-1">
                       <Select
                         value={row.categoryId}
@@ -258,25 +275,48 @@ export function StatementSheet({
                         </Tooltip>
                       )}
                     </div>
-                    <div className="flex min-w-0 items-center gap-1">
-                      <div className="min-w-0 flex-1">
-                        <ContactDropdownWithFilter
-                          contacts={row.type === 'income' ? clients : suppliers}
-                          value={row.partyId}
-                          onChange={(value) => onChange(row.id, { partyId: value, suggestedParty: false }, 'partyId')}
-                          placeholder={row.type === 'income' ? 'Cliente' : 'Proveedor'}
-                          className="h-8 px-2"
-                        />
+                    {rules.party === 'none' ? (
+                      <span className="px-2 text-xs text-muted-foreground">No aplica</span>
+                    ) : (
+                      <div className="flex min-w-0 items-center gap-1">
+                        <div className="min-w-0 flex-1">
+                          <ContactDropdownWithFilter
+                            contacts={row.type === 'income' ? clients : suppliers}
+                            value={row.partyId}
+                            onChange={(value) => onChange(row.id, { partyId: value, suggestedParty: false }, 'partyId')}
+                            placeholder={`${row.type === 'income' ? 'Cliente' : 'Proveedor'}${rules.party === 'required' ? '' : ' (opcional)'}`}
+                            onAddNew={onAddParty ? () => onAddParty(row.id, row.type) : undefined}
+                            addNewLabel={row.type === 'income' ? 'Registrar nuevo cliente' : 'Registrar nuevo proveedor'}
+                            className={cn('h-8 px-2', missingParty && 'border-destructive')}
+                          />
+                        </div>
+                        {row.suggestedParty && (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Sparkles className="h-4 w-4 shrink-0 text-primary" aria-label="Contacto sugerido" />
+                            </TooltipTrigger>
+                            <TooltipContent>Sugerencia automática; puedes cambiarla.</TooltipContent>
+                          </Tooltip>
+                        )}
                       </div>
-                      {row.suggestedParty && (
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Sparkles className="h-4 w-4 shrink-0 text-primary" aria-label="Contacto sugerido" />
-                          </TooltipTrigger>
-                          <TooltipContent>Sugerencia automática; puedes cambiarla.</TooltipContent>
-                        </Tooltip>
-                      )}
-                    </div>
+                    )}
+                    <Input
+                      value={row.reference}
+                      data-cell={`${item.index}:reference`}
+                      aria-label={`Referencia ${label}`}
+                      placeholder={rules.referenceLabel}
+                      list={rules.person ? PERSON_LIST_ID : undefined}
+                      onChange={(e) => onChange(row.id, { reference: e.target.value }, 'reference')}
+                      className={cn('h-8 px-2', missingReference && 'border-destructive')}
+                    />
+                    <span
+                      className="block h-8 truncate rounded-md bg-muted/40 px-2 text-sm leading-8 text-muted-foreground"
+                      title={finalDescription}
+                      aria-label={`Descripción para reporte ${label}`}
+                      data-testid="report-description"
+                    >
+                      {finalDescription || '—'}
+                    </span>
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <span className="w-fit">

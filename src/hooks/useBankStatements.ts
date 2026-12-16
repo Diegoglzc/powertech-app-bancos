@@ -116,7 +116,7 @@ export function fetchMovementsInPeriod(accountId: string, start: string, end: st
   return fetchAll<ExistingMovement>((from, to) =>
     supabase
       .from('bank_movements')
-      .select('id, movement_date, type, amount, description, reference')
+      .select('id, movement_date, type, amount, description, reference, bank_description')
       .eq('account_id', accountId)
       .gte('movement_date', start)
       .lte('movement_date', end)
@@ -133,7 +133,7 @@ export async function fetchAccountHistory(accountId: string): Promise<HistoryMov
   const rows = await fetchAll<any>((from, to) =>
     supabase
       .from('bank_movements')
-      .select('type, description, category_id, client_id, contact_id, category:movement_categories(name)')
+      .select('type, description, bank_description, category_id, client_id, contact_id, category:movement_categories(name)')
       .eq('account_id', accountId)
       .gte('movement_date', since.toISOString().slice(0, 10))
       .order('movement_date')
@@ -143,6 +143,7 @@ export async function fetchAccountHistory(accountId: string): Promise<HistoryMov
   return rows.map((row) => ({
     type: row.type,
     description: row.description,
+    bank_description: row.bank_description,
     category_id: row.category_id,
     client_id: row.client_id,
     contact_id: row.contact_id,
@@ -156,6 +157,8 @@ export interface BatchRow {
   amount: number;
   description: string;
   reference: string | null;
+  /** Texto original del banco; solo consulta. */
+  bank_description: string | null;
   category_id: string;
   client_id: string | null;
   contact_id: string | null;

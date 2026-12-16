@@ -17,6 +17,8 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { ContactDropdownWithFilter } from '@/components/contacts/ContactDropdownWithFilter';
+import { SupplierQuickDialog } from '@/components/contacts/SupplierQuickDialog';
+import { ClientFormDialog } from '@/components/clients/ClientFormDialog';
 import { StatementSheet, type RowStatus } from '@/components/statements/StatementSheet';
 import { RecentStatementImports } from '@/components/statements/RecentStatementImports';
 import { useAuth } from '@/contexts/AuthContext';
@@ -24,6 +26,7 @@ import { useBankAccounts } from '@/hooks/useBankAccounts';
 import { useCategories } from '@/hooks/useCategories';
 import { useContacts } from '@/hooks/useContacts';
 import { useClients } from '@/hooks/useClients';
+import { useCollaborators } from '@/hooks/useCollaborators';
 import { useAllAccountAllowedCategories } from '@/hooks/useAccountCategories';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import {
@@ -33,7 +36,7 @@ import {
 } from '@/hooks/useBankStatements';
 import {
   accountMismatch, buildSheetRows, checkFinalBalance, findDuplicates, isValidIsoDate, newRowId,
-  parseAmount, reconcileStatement, rowErrors, runningBalanceMismatches, sha256Hex, suggestForRows,
+  parseAmount, reconcileStatement, rowErrors, rowRules, runningBalanceMismatches, sha256Hex, sortIncomeFirst, suggestForRows,
   type CategoryLite, type ExistingMovement, type ExtractedStatement, type SheetRow,
 } from '@/lib/bankStatement';
 import { buildMovementDescription } from '@/lib/movementDescription';
@@ -61,11 +64,12 @@ const toNumberOrNull = (value: string) => {
 };
 
 export default function BankStatementImport() {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const { data: accounts = [] } = useBankAccounts();
   const { data: categories = [] } = useCategories();
   const { data: contacts = [] } = useContacts();
   const { clients } = useClients();
+  const { data: collaborators = [] } = useCollaborators();
   const { data: allAccountCategories = [] } = useAllAccountAllowedCategories();
   const saveBatch = useSaveStatementBatch();
 
@@ -94,6 +98,8 @@ export default function BankStatementImport() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [acknowledged, setAcknowledged] = useState<Record<string, boolean>>({});
   const [result, setResult] = useState<{ saved: number; skipped: number } | null>(null);
+  // Fila desde la que se está dando de alta un cliente o proveedor.
+  const [addParty, setAddParty] = useState<{ rowId: string; type: SheetRow['type'] } | null>(null);
 
   const activeAccounts = useMemo(() => accounts.filter((a) => a.is_active), [accounts]);
   const account = useMemo(() => accounts.find((a) => a.id === accountId), [accounts, accountId]);
@@ -123,6 +129,8 @@ export default function BankStatementImport() {
     () => contacts.filter((c) => c.type === 'supplier' && c.is_active),
     [contacts],
   );
+
+  const personNames = useMemo(() => collaborators.map((c) => c.name), [collaborators]);
 
   useUnsavedChangesGuard(step === 'review', UNSAVED_MESSAGE);
 
@@ -236,8 +244,17 @@ export default function BankStatementImport() {
     [rows],
   );
 
+  // Una categoría sin cliente/proveedor (viáticos, caja chica, no identificado) lo quita de la fila.
+  const withoutPartyIfNotApplicable = (row: SheetRow): SheetRow =>
+    row.partyId && rowRules(categoriesById.get(row.categoryId)).party === 'none'
+      ? { ...row, partyId: '', suggestedParty: false }
+      : row;
+
   const handleRowChange = (id: string, patch: Partial<SheetRow>, field: string) => {
-    commit(rows.map((row) => (row.id === id ? { ...row, ...patch } : row)), `${id}:${field}`);
+    commit(
+      rows.map((row) => (row.id === id ? withoutPartyIfNotApplicable({ ...row, ...patch }) : row)),
+      `${id}:${field}`,
+    );
   };
 
   const undo = () => {
@@ -249,12 +266,12 @@ export default function BankStatementImport() {
     });
   };
 
-  const addRow = () => {
+  const addRow = (type: SheetRow['type']) => {
     commit([
       ...rows,
       {
-        id: newRowId(), include: true, date: meta.periodEnd || meta.periodStart || '', type: 'expense',
-        amount: '', description: '', reference: '', categoryId: '', partyId: '', printedBalance: null,
+        id: newRowId(), include: true, date: meta.periodEnd || meta.periodStart || '', type,
+        amount: '', description: '', bankReference: '', reference: '', categoryId: '', partyId: '', printedBalance: null,
         page: null, manual: true, suggestedCategory: false, suggestedParty: false,
       },
     ]);
@@ -285,13 +302,16 @@ export default function BankStatementImport() {
     return map;
   }, [rows, meta.periodStart, meta.periodEnd, categoriesById, duplicates]);
 
+  // La hoja lista siempre los ingresos primero; `rows` conserva el orden del documento.
   const visibleRows = useMemo(
     () =>
-      rows.filter((row) => {
-        if (onlyErrors && statusById.get(row.id)?.kind !== 'error') return false;
-        if (onlyUncategorized && row.categoryId) return false;
-        return true;
-      }),
+      sortIncomeFirst(
+        rows.filter((row) => {
+          if (onlyErrors && statusById.get(row.id)?.kind !== 'error') return false;
+          if (onlyUncategorized && row.categoryId) return false;
+          return true;
+        }),
+      ),
     [rows, onlyErrors, onlyUncategorized, statusById],
   );
 
@@ -345,37 +365,57 @@ export default function BankStatementImport() {
       return;
     }
     commit(rows.map((row) =>
-      selected.has(row.id) && row.type === category.type ? { ...row, categoryId, suggestedCategory: false } : row,
+      selected.has(row.id) && row.type === category.type
+        ? withoutPartyIfNotApplicable({ ...row, categoryId, suggestedCategory: false })
+        : row,
     ));
     setBulkCategory('');
     toast.success(`Categoría aplicada a ${targets.length} fila${targets.length === 1 ? '' : 's'}.`);
   };
 
   const applyBulkParty = (type: SheetRow['type'], partyId: string) => {
-    const targets = rows.filter((row) => selected.has(row.id) && row.type === type);
+    const applies = (row: SheetRow) =>
+      selected.has(row.id) && row.type === type && rowRules(categoriesById.get(row.categoryId)).party !== 'none';
+    const targets = rows.filter(applies);
     if (targets.length === 0) {
-      toast.error(type === 'income' ? 'No hay ingresos seleccionados.' : 'No hay egresos seleccionados.');
+      toast.error(
+        type === 'income'
+          ? 'Ningún ingreso seleccionado lleva cliente.'
+          : 'Ningún egreso seleccionado lleva proveedor.',
+      );
       return;
     }
-    commit(rows.map((row) =>
-      selected.has(row.id) && row.type === type ? { ...row, partyId, suggestedParty: false } : row,
-    ));
+    commit(rows.map((row) => (applies(row) ? { ...row, partyId, suggestedParty: false } : row)));
     toast.success(`${type === 'income' ? 'Cliente' : 'Proveedor'} aplicado a ${targets.length} fila${targets.length === 1 ? '' : 's'}.`);
   };
 
   const partyName = (row: SheetRow) =>
     (row.type === 'income' ? clientOptions : supplierOptions).find((p) => p.id === row.partyId)?.name ?? '';
 
+  // Igual que en la captura manual: Categoría - Cliente/Proveedor - Referencia.
+  const reportDescription = (row: SheetRow) => {
+    const category = categoriesById.get(row.categoryId);
+    if (!category) return '';
+    return buildMovementDescription({
+      categoryName: category.name,
+      inputMode: category.input_mode,
+      entityName: rowRules(category).party === 'none' ? '' : partyName(row),
+      reference: row.reference,
+      description: row.reference,
+    });
+  };
+
   const downloadExcel = () => {
-    const data = rows.map((row) => ({
+    const data = sortIncomeFirst(rows).map((row) => ({
       Incluir: row.include ? 'Sí' : 'No',
       Fecha: row.date,
       Tipo: row.type === 'income' ? 'Ingreso' : 'Egreso',
       Monto: toNumberOrNull(row.amount),
-      'Descripción del banco': row.description,
-      Referencia: row.reference,
       Categoría: categoriesById.get(row.categoryId)?.name ?? '',
       'Cliente / Proveedor': partyName(row),
+      Referencia: row.reference,
+      'Descripción para reporte': reportDescription(row),
+      'Descripción del banco (solo consulta)': row.description,
       Estado: { new: 'Nuevo', duplicate: 'Posible duplicado', error: 'Error' }[statusById.get(row.id)?.kind ?? 'new'],
       Motivo: statusById.get(row.id)?.reasons.join('. ') ?? '',
     }));
@@ -405,22 +445,17 @@ export default function BankStatementImport() {
     }
 
     const payload: BatchRow[] = included.map((row) => {
-      const category = categoriesById.get(row.categoryId)!;
+      const partyId = rowRules(categoriesById.get(row.categoryId)).party === 'none' ? null : row.partyId || null;
       return {
         movement_date: row.date,
         type: row.type,
         amount: parseAmount(row.amount),
-        description: buildMovementDescription({
-          categoryName: category.name,
-          inputMode: category.input_mode,
-          entityName: partyName(row),
-          reference: row.reference.trim(),
-          description: row.description.trim(),
-        }),
+        description: reportDescription(row),
         reference: row.reference.trim() || null,
+        bank_description: row.description.trim() || null,
         category_id: row.categoryId,
-        client_id: row.type === 'income' ? row.partyId || null : null,
-        contact_id: row.type === 'expense' ? row.partyId || null : null,
+        client_id: row.type === 'income' ? partyId : null,
+        contact_id: row.type === 'expense' ? partyId : null,
       };
     });
 
@@ -641,8 +676,11 @@ export default function BankStatementImport() {
 
             <section className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
-                <Button variant="outline" size="sm" onClick={addRow}>
-                  <Plus className="mr-1 h-4 w-4" /> Agregar fila
+                <Button variant="outline" size="sm" onClick={() => addRow('income')}>
+                  <Plus className="mr-1 h-4 w-4" /> Agregar ingreso
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => addRow('expense')}>
+                  <Plus className="mr-1 h-4 w-4" /> Agregar egreso
                 </Button>
                 <Button variant="outline" size="sm" onClick={undo} disabled={undoStack.length === 0}>
                   <Undo2 className="mr-1 h-4 w-4" /> Deshacer
@@ -710,6 +748,9 @@ export default function BankStatementImport() {
                 categories={sheetCategories}
                 clients={clientOptions}
                 suppliers={supplierOptions}
+                personNames={personNames}
+                reportDescription={reportDescription}
+                onAddParty={isAdmin ? (rowId, type) => setAddParty({ rowId, type }) : undefined}
                 selected={selected}
                 onChange={handleRowChange}
                 onToggleSelect={(id) =>
@@ -763,6 +804,21 @@ export default function BankStatementImport() {
 
         {step !== 'review' && step !== 'extracting' && <RecentStatementImports />}
       </div>
+
+      <ClientFormDialog
+        open={addParty?.type === 'income'}
+        onOpenChange={(open) => !open && setAddParty(null)}
+        onClientCreated={(clientId) => {
+          if (addParty) handleRowChange(addParty.rowId, { partyId: clientId, suggestedParty: false }, 'partyId');
+        }}
+      />
+      <SupplierQuickDialog
+        open={addParty?.type === 'expense'}
+        onOpenChange={(open) => !open && setAddParty(null)}
+        onCreated={(supplierId) => {
+          if (addParty) handleRowChange(addParty.rowId, { partyId: supplierId, suggestedParty: false }, 'partyId');
+        }}
+      />
 
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>

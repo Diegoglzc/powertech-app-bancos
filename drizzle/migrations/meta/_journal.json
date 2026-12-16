@@ -78,6 +78,13 @@
       "when": 1797441592656,
       "tag": "0010_bank_movements_batch_final_balance_rule",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797445290988,
+      "tag": "0011_bank_movements_batch_row_rules",
+      "breakpoints": true
     }
   ]
 }

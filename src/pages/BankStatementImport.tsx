@@ -41,6 +41,7 @@ import {
 } from '@/lib/bankStatement';
 import { buildMovementDescription } from '@/lib/movementDescription';
 import { cn } from '@/lib/utils';
+import { canCreateStatementParty } from '@/lib/catalogAccess';
 
 type Step = 'select' | 'extracting' | 'review' | 'done';
 type Stage = 'uploading' | 'reading' | 'validating';
@@ -64,7 +65,7 @@ const toNumberOrNull = (value: string) => {
 };
 
 export default function BankStatementImport() {
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, isApproved } = useAuth();
   const { data: accounts = [] } = useBankAccounts();
   const { data: categories = [] } = useCategories();
   const { data: contacts = [] } = useContacts();
@@ -750,7 +751,7 @@ export default function BankStatementImport() {
                 suppliers={supplierOptions}
                 personNames={personNames}
                 reportDescription={reportDescription}
-                onAddParty={isAdmin ? (rowId, type) => setAddParty({ rowId, type }) : undefined}
+                onAddParty={canCreateStatementParty(isAdmin, isApproved) ? (rowId, type) => setAddParty({ rowId, type }) : undefined}
                 selected={selected}
                 onChange={handleRowChange}
                 onToggleSelect={(id) =>

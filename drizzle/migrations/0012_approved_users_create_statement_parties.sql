@@ -1,0 +1,4 @@
+GRANT INSERT ON public.clients, public.contacts, public.client_contacts TO authenticated;
+CREATE POLICY "Approved users can create clients" ON public.clients FOR INSERT TO authenticated WITH CHECK ((SELECT public.is_approved_user((SELECT auth.uid()))) OR (SELECT public.has_role((SELECT auth.uid()), 'admin'::public.app_role)));
+CREATE POLICY "Approved users can create suppliers" ON public.contacts FOR INSERT TO authenticated WITH CHECK (type = 'supplier' AND ((SELECT public.is_approved_user((SELECT auth.uid()))) OR (SELECT public.has_role((SELECT auth.uid()), 'admin'::public.app_role))));
+CREATE POLICY "Approved users can create client contacts" ON public.client_contacts FOR INSERT TO authenticated WITH CHECK ((SELECT public.is_approved_user((SELECT auth.uid()))) OR (SELECT public.has_role((SELECT auth.uid()), 'admin'::public.app_role)));

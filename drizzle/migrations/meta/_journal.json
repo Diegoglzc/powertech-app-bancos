@@ -113,6 +113,13 @@
       "when": 1797450848522,
       "tag": "0015_tax_suppliers",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797460857533,
+      "tag": "0016_branches_read_approved_only",
+      "breakpoints": true
     }
   ]
 }

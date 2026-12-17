@@ -115,34 +115,70 @@ export async function uploadStatementFile(file: File, userId: string): Promise<s
   return path;
 }
 
-export async function extractStatement(storagePath: string, accountId: string): Promise<ExtractedStatement> {
+/** El navegador no logró hablar con el lector (sin conexión, corte de red o dirección no permitida). */
+const CONNECTION_MESSAGE =
+  'No se pudo conectar con el lector de extractos. Revisa tu conexión a internet e intenta de nuevo.';
+
+export async function extractStatement(
+  storagePath: string,
+  accountId: string,
+  range?: { from: string; to: string } | null,
+): Promise<ExtractedStatement> {
   const { data: sessionData } = await supabase.auth.getSession();
   const accessToken = sessionData.session?.access_token;
   if (!accessToken) throw new StatementExtractionError('Tu sesión expiró, vuelve a iniciar sesión', 401);
 
-  const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/extract-bank-statement`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ storagePath, accountId }),
-  });
+  const call = () =>
+    fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/extract-bank-statement`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ storagePath, accountId, dateFrom: range?.from ?? null, dateTo: range?.to ?? null }),
+    });
 
-  const body = await response.json().catch(() => null);
-  if (!response.ok) {
-    if (response.status === 429) {
+  // Un corte de red rechaza la llamada sin respuesta ("Load failed" en Safari): se intenta una vez más.
+  let response: Response;
+  let text: string;
+  try {
+    response = await call();
+    text = await response.text();
+  } catch (firstError) {
+    console.error('[extractStatement] sin respuesta, reintentando:', firstError);
+    try {
+      response = await call();
+      text = await response.text();
+    } catch (secondError) {
+      console.error('[extractStatement] sin respuesta:', secondError);
+      throw new StatementExtractionError(CONNECTION_MESSAGE, 0);
+    }
+  }
+
+  let body: any = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = null;
+  }
+  // La lectura llega como respuesta 200 en flujo; si falló, el cuerpo trae el error y su estado.
+  const status = response.ok && typeof body?.error === 'string' && typeof body?.status === 'number' ? body.status : response.status;
+  if (!response.ok || status !== response.status) {
+    if (status === 429) {
       throw new StatementExtractionError('Límite de solicitudes alcanzado. Intenta de nuevo en unos minutos.', 429);
     }
-    if (response.status === 402) {
+    if (status === 402) {
       throw new StatementExtractionError('Se requieren créditos. Contacta al administrador.', 402);
     }
-    if (response.status === 401) {
+    if (status === 401) {
       throw new StatementExtractionError('Tu sesión expiró, vuelve a iniciar sesión', 401);
     }
     const message = typeof body?.error === 'string' ? body.error : 'No se pudo leer el extracto. Intenta de nuevo.';
-    throw new StatementExtractionError(message, response.status);
+    throw new StatementExtractionError(message, status);
+  }
+  if (!body || !Array.isArray(body.movements)) {
+    throw new StatementExtractionError('La lectura del extracto llegó incompleta. Intenta de nuevo.', 502);
   }
   return body as ExtractedStatement;
 }

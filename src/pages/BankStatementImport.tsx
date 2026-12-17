@@ -39,10 +39,10 @@ import {
 } from '@/hooks/useBankStatements';
 import {
   accountMismatch, applyCategoryRules, buildSheetRows, CHARGE_DAY_TOLERANCE, checkFinalBalance, counterpartBalanceProblems,
-  DUPLICATE_DAY_TOLERANCE, findCounterpartDuplicates, findDuplicates,
-  isTransferRow, isValidIsoDate, linkChargeToRow, matchPendingCharges, newRowId, overlappingImports,
-  parseAmount, reconcileStatement, resolveTransfer, rowErrors, rulesForRow, runningBalanceMismatches, sha256Hex, shiftIsoDate,
-  sortIncomeFirst, suggestForRows, TRANSFER_CATEGORY_NAME,
+  dateOptions, documentDateRange, DUPLICATE_DAY_TOLERANCE, findCounterpartDuplicates, findDuplicates, isHiddenDuplicate,
+  isTransferRow, isValidIsoDate, keepRowsInRange, linkChargeToRow, matchPendingCharges, newRowId, overlappingImports,
+  parseAmount, reconcileReading, reconcileStatement, resolveTransfer, rowErrors, rowInDates, rulesForRow, runningBalanceMismatches,
+  savedPeriod, sha256Hex, shiftIsoDate, sortIncomeFirst, statementPeriod, suggestForRows, TRANSFER_CATEGORY_NAME,
   type CategoryLite, type ExistingMovement, type ExtractedStatement, type PendingCharge, type SheetRow, type TransferAccount,
 } from '@/lib/bankStatement';
 import { transferKind } from '@/lib/transfer';
@@ -52,6 +52,14 @@ import { canCreateStatementParty } from '@/lib/catalogAccess';
 
 type Step = 'select' | 'extracting' | 'review' | 'done';
 type Stage = 'uploading' | 'reading' | 'validating';
+/** Qué movimientos se piden al leer: todo el documento, un día o un rango de días. */
+type ScopeMode = 'all' | 'day' | 'range';
+type DateRange = { from: string; to: string };
+
+const rangeLabel = (range: DateRange) =>
+  range.from === range.to
+    ? `del ${range.from.split('-').reverse().join('/')}`
+    : `del ${range.from.split('-').reverse().join('/')} al ${range.to.split('-').reverse().join('/')}`;
 
 const STAGE_LABEL: Record<Stage, string> = {
   uploading: 'Subiendo',
@@ -89,6 +97,13 @@ export default function BankStatementImport() {
   const [stage, setStage] = useState<Stage>('uploading');
   const [progress, setProgress] = useState(0);
   const [extractError, setExtractError] = useState<string | null>(null);
+  const [scopeMode, setScopeMode] = useState<ScopeMode>('all');
+  const [scopeFrom, setScopeFrom] = useState('');
+  const [scopeTo, setScopeTo] = useState('');
+  // Rango con el que se leyó la hoja en revisión; null si se leyó el documento completo.
+  const [readRange, setReadRange] = useState<DateRange | null>(null);
+  // La lectura por fechas no encontró movimientos: se ofrece leer todo el documento.
+  const [emptyRange, setEmptyRange] = useState(false);
 
   const [statement, setStatement] = useState<ExtractedStatement | null>(null);
   const [storagePath, setStoragePath] = useState<string | null>(null);
@@ -105,6 +120,9 @@ export default function BankStatementImport() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [onlyErrors, setOnlyErrors] = useState(false);
   const [onlyUncategorized, setOnlyUncategorized] = useState(false);
+  // Días elegidos en la hoja: solo sus filas se muestran y se guardan. Vacío = todas las fechas.
+  const [dateFilter, setDateFilter] = useState<Set<string>>(new Set());
+  const [showDuplicates, setShowDuplicates] = useState(false);
   const [bulkCategory, setBulkCategory] = useState('');
 
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -216,10 +234,21 @@ export default function BankStatementImport() {
     setFile(picked);
   };
 
-  const runExtraction = async () => {
+  const requestedRange = useMemo<DateRange | null>(() => {
+    if (scopeMode === 'day') return isValidIsoDate(scopeFrom) ? { from: scopeFrom, to: scopeFrom } : null;
+    if (scopeMode === 'range') {
+      return isValidIsoDate(scopeFrom) && isValidIsoDate(scopeTo) && scopeFrom <= scopeTo ? { from: scopeFrom, to: scopeTo } : null;
+    }
+    return null;
+  }, [scopeMode, scopeFrom, scopeTo]);
+  const scopeReady = scopeMode === 'all' || requestedRange !== null;
+
+  const runExtraction = async (wholeDocument = false) => {
     if (!file || !account || !user) return;
+    const range = wholeDocument ? null : requestedRange;
     setStep('extracting');
     setExtractError(null);
+    setEmptyRange(false);
     try {
       setStage('uploading');
       setProgress(8);
@@ -230,14 +259,30 @@ export default function BankStatementImport() {
 
       setStage('reading');
       setProgress(25);
-      const extracted = await extractStatement(path, account.id);
+      const extracted = await extractStatement(path, account.id, range);
 
       setStage('validating');
       setProgress(92);
+      const period = statementPeriod(extracted);
       let initialRows = buildSheetRows(extracted);
+      if (range) {
+        // La lectura por fechas se recorta aquí también, por si llegó una fila de otro día.
+        initialRows = keepRowsInRange(initialRows, range.from, range.to);
+        if (initialRows.length === 0) {
+          const found = documentDateRange(extracted);
+          setEmptyRange(true);
+          setExtractError(
+            `El extracto no tiene movimientos ${rangeLabel(range)}.${
+              found ? ` Sus movimientos van ${rangeLabel({ from: found.first, to: found.last })}.` : ''
+            }`,
+          );
+          setStep('select');
+          return;
+        }
+      }
       const dates = initialRows.map((r) => r.date).filter(isValidIsoDate).sort();
-      const start = isValidIsoDate(extracted.period_start) ? extracted.period_start : dates[0];
-      const end = isValidIsoDate(extracted.period_end) ? extracted.period_end : dates[dates.length - 1];
+      const start = range?.from ?? period.start ?? dates[0];
+      const end = range?.to ?? period.end ?? dates[dates.length - 1];
 
       // Los duplicados se buscan también unos días antes y después del periodo: lo
       // capturado un viernes puede aparecer en el banco hasta el lunes.
@@ -283,8 +328,8 @@ export default function BankStatementImport() {
       setAccountImports(imports);
       setPendingCharges(charges);
       setMeta({
-        periodStart: isValidIsoDate(extracted.period_start) ? extracted.period_start : '',
-        periodEnd: isValidIsoDate(extracted.period_end) ? extracted.period_end : '',
+        periodStart: period.start ?? '',
+        periodEnd: period.end ?? '',
         opening: extracted.opening_balance === null ? '' : String(extracted.opening_balance),
         closing: extracted.closing_balance === null ? '' : String(extracted.closing_balance),
       });
@@ -293,6 +338,9 @@ export default function BankStatementImport() {
       setSelected(new Set());
       setOnlyErrors(false);
       setOnlyUncategorized(false);
+      setReadRange(range);
+      setDateFilter(new Set());
+      setShowDuplicates(false);
       setAcknowledged({});
       setProgress(100);
       setStep('review');
@@ -396,10 +444,45 @@ export default function BankStatementImport() {
   };
 
   const duplicates = useMemo(() => findDuplicates(rows, existing), [rows, existing]);
+  // Una lectura por fechas no trae el documento completo, así que no hay saldo corrido que comparar.
   const balanceMismatch = useMemo(
-    () => runningBalanceMismatches(toNumberOrNull(meta.opening), rows),
-    [meta.opening, rows],
+    () => runningBalanceMismatches(readRange ? null : toNumberOrNull(meta.opening), rows),
+    [meta.opening, rows, readRange],
   );
+
+  // Filtro por día: las fechas de la hoja con cuántas filas faltan por registrar en cada una.
+  const availableDates = useMemo(
+    () => dateOptions(rows, (id) => duplicates.has(id) && !rows.find((row) => row.id === id)?.include),
+    [rows, duplicates],
+  );
+  // Un día elegido que ya no existe en la hoja (se corrigió la fecha de sus filas) deja de filtrar.
+  const activeDates = useMemo(
+    () => new Set([...dateFilter].filter((date) => availableDates.some((option) => option.date === date))),
+    [dateFilter, availableDates],
+  );
+  const scopedRows = useMemo(() => rows.filter((row) => rowInDates(row, activeDates)), [rows, activeDates]);
+  // Las filas de los días no elegidos quedan fuera del guardado sin perder su marca.
+  const effectiveRows = useMemo(
+    () =>
+      activeDates.size === 0
+        ? rows
+        : rows.map((row) => (row.include && !rowInDates(row, activeDates) ? { ...row, include: false } : row)),
+    [rows, activeDates],
+  );
+  const hiddenDuplicates = useMemo(
+    () => scopedRows.filter((row) => duplicates.has(row.id) && !row.include).length,
+    [scopedRows, duplicates],
+  );
+  const toggleDate = (date: string | null) => {
+    setDateFilter((current) => {
+      if (date === null) return new Set();
+      const next = new Set([...current].filter((d) => activeDates.has(d)));
+      if (next.has(date)) next.delete(date);
+      else next.add(date);
+      return next;
+    });
+    setSelected(new Set());
+  };
 
   // Movimientos ya capturados en las otras cuentas de los traspasos, para no registrarlos dos veces allá.
   const counterpartIds = useMemo(
@@ -429,13 +512,13 @@ export default function BankStatementImport() {
   const counterpartDuplicates = useMemo(
     () =>
       findCounterpartDuplicates(
-        rows,
+        effectiveRows,
         ownAccount,
         transferAccountsById,
         new Map(counterpartIds.map((id, index) => [id, counterpartQueries[index]?.data ?? []])),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rows, ownAccount, transferAccountsById, counterpartIds, counterpartVersion],
+    [effectiveRows, ownAccount, transferAccountsById, counterpartIds, counterpartVersion],
   );
 
   const statusById = useMemo(() => {
@@ -458,30 +541,43 @@ export default function BankStatementImport() {
   const visibleRows = useMemo(
     () =>
       sortIncomeFirst(
-        rows.filter((row) => {
+        scopedRows.filter((row) => {
+          if (isHiddenDuplicate(row, duplicates.has(row.id), showDuplicates)) return false;
           if (onlyErrors && statusById.get(row.id)?.kind !== 'error') return false;
           if (onlyUncategorized && row.categoryId) return false;
           return true;
         }),
       ),
-    [rows, onlyErrors, onlyUncategorized, statusById],
+    [scopedRows, duplicates, showDuplicates, onlyErrors, onlyUncategorized, statusById],
   );
 
-  const included = useMemo(() => rows.filter((row) => row.include), [rows]);
+  const included = useMemo(() => effectiveRows.filter((row) => row.include), [effectiveRows]);
   const stats = useMemo(() => {
     const errorCount = included.filter((row) => statusById.get(row.id)?.kind === 'error').length;
     return {
-      total: rows.length,
+      total: scopedRows.length,
       included: included.length,
-      duplicates: rows.filter((row) => duplicates.has(row.id)).length,
+      duplicates: scopedRows.filter((row) => duplicates.has(row.id)).length,
       errors: errorCount,
       uncategorized: included.filter((row) => !row.categoryId).length,
     };
-  }, [rows, included, statusById, duplicates]);
+  }, [scopedRows, included, statusById, duplicates]);
 
   const opening = toNumberOrNull(meta.opening);
   const closing = toNumberOrNull(meta.closing);
-  const reconciliation = useMemo(() => reconcileStatement(opening, closing, rows), [opening, closing, rows]);
+  // El cuadre revisa que se leyó el documento completo: cuenta todas las filas, marcadas o no.
+  // Con una lectura por fechas no hay documento completo que comparar.
+  const reconciliation = useMemo(
+    () => (readRange ? reconcileReading(null, null, rows) : reconcileReading(opening, closing, rows)),
+    [opening, closing, rows, readRange],
+  );
+  // Totales de lo que se va a guardar.
+  const totals = useMemo(() => reconcileStatement(null, null, effectiveRows), [effectiveRows]);
+  // Periodo que cubre lo que se guarda: los días elegidos, el rango leído o el periodo del extracto.
+  const period = useMemo(
+    () => savedPeriod({ start: meta.periodStart, end: meta.periodEnd }, activeDates, readRange),
+    [meta.periodStart, meta.periodEnd, activeDates, readRange],
+  );
   const mismatchProblems = useMemo(
     () => (statement && account ? accountMismatch(statement, account) : []),
     [statement, account],
@@ -490,8 +586,8 @@ export default function BankStatementImport() {
   // Cargas anteriores de la cuenta cuyo periodo se cruza con este (otro archivo, mismas fechas).
   const overlaps = useMemo(() => {
     const sameFile = new Set(previousImports.map((imp) => imp.id));
-    return overlappingImports(accountImports, meta.periodStart, meta.periodEnd).filter((imp) => !sameFile.has(imp.id));
-  }, [accountImports, previousImports, meta.periodStart, meta.periodEnd]);
+    return overlappingImports(accountImports, period.start, period.end).filter((imp) => !sameFile.has(imp.id));
+  }, [accountImports, previousImports, period]);
 
   const linkedCharges = useMemo(
     () => new Map(rows.filter((row) => row.chargeInstanceId).map((row) => [row.chargeInstanceId, row.id])),
@@ -505,7 +601,7 @@ export default function BankStatementImport() {
     if (reconciliation.ok === false) {
       list.push({
         key: 'balance',
-        text: `El extracto no cuadra: hay una diferencia de ${money(Math.abs(reconciliation.difference ?? 0), currency)} contra el saldo final.`,
+        text: `La lectura no cuadra: el saldo inicial más todas las filas leídas difiere en ${money(Math.abs(reconciliation.difference ?? 0), currency)} del saldo final del extracto. Puede faltar o sobrar un movimiento.`,
       });
     }
     if (mismatchProblems.length > 0) list.push({ key: 'account', text: mismatchProblems.join(' ') });
@@ -608,7 +704,7 @@ export default function BankStatementImport() {
   };
 
   const downloadExcel = () => {
-    const data = sortIncomeFirst(rows).map((row) => ({
+    const data = sortIncomeFirst(scopedRows).map((row) => ({
       Incluir: row.include ? 'Sí' : 'No',
       Fecha: row.date,
       Tipo: row.type === 'income' ? 'Ingreso' : 'Egreso',
@@ -638,8 +734,8 @@ export default function BankStatementImport() {
     if (!account || !statement) return;
     const balance = checkFinalBalance({
       currentBalance: Number(account.current_balance),
-      totalIncome: reconciliation.totalIncome,
-      totalExpense: reconciliation.totalExpense,
+      totalIncome: totals.totalIncome,
+      totalExpense: totals.totalExpense,
       accountType: account.account_type,
       creditLimit: account.credit_limit,
     });
@@ -652,7 +748,7 @@ export default function BankStatementImport() {
       return;
     }
 
-    const transferProblems = counterpartBalanceProblems(rows, ownAccount, transferAccountsById);
+    const transferProblems = counterpartBalanceProblems(effectiveRows, ownAccount, transferAccountsById);
     if (transferProblems.length > 0) {
       toast.error(transferProblems[0]);
       return;
@@ -704,8 +800,8 @@ export default function BankStatementImport() {
           file_path: storagePath,
           file_name: file?.name ?? null,
           file_sha256: fileHash,
-          period_start: meta.periodStart || null,
-          period_end: meta.periodEnd || null,
+          period_start: period.start || null,
+          period_end: period.end || null,
           opening_balance: opening,
           closing_balance: closing,
           extracted_count: statement.movements.length,
@@ -753,6 +849,10 @@ export default function BankStatementImport() {
     setPreviousImports([]);
     setResult(null);
     setExtractError(null);
+    setEmptyRange(false);
+    setReadRange(null);
+    setDateFilter(new Set());
+    setShowDuplicates(false);
   };
 
   const discard = () => {
@@ -771,7 +871,7 @@ export default function BankStatementImport() {
         }
       : null;
 
-  const movementsLink = `/bancos/movimientos?cuenta=${accountId}${meta.periodStart ? `&desde=${meta.periodStart}` : ''}${meta.periodEnd ? `&hasta=${meta.periodEnd}` : ''}`;
+  const movementsLink = `/bancos/movimientos?cuenta=${accountId}${period.start ? `&desde=${period.start}` : ''}${period.end ? `&hasta=${period.end}` : ''}`;
   const selectedTypes = new Set(rows.filter((row) => selected.has(row.id)).map((row) => row.type));
 
   return (
@@ -808,6 +908,40 @@ export default function BankStatementImport() {
                 </p>
               </div>
             </div>
+            <div className="mt-4 grid gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="statement-scope">Movimientos a leer</Label>
+                <Select value={scopeMode} onValueChange={(value) => setScopeMode(value as ScopeMode)}>
+                  <SelectTrigger id="statement-scope">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Todo el documento</SelectItem>
+                    <SelectItem value="day">Solo un día</SelectItem>
+                    <SelectItem value="range">Un rango de días</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  Opcional. Si solo necesitas un día, la lectura es más rápida. También puedes leer todo y elegir el día en
+                  la hoja de revisión.
+                </p>
+              </div>
+              {scopeMode !== 'all' && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-2">
+                    <Label htmlFor="scope-from">{scopeMode === 'day' ? 'Día' : 'Desde'}</Label>
+                    <Input id="scope-from" type="date" value={scopeFrom} onChange={(e) => setScopeFrom(e.target.value)} />
+                  </div>
+                  {scopeMode === 'range' && (
+                    <div className="space-y-2">
+                      <Label htmlFor="scope-to">Hasta</Label>
+                      <Input id="scope-to" type="date" value={scopeTo} min={scopeFrom || undefined}
+                        onChange={(e) => setScopeTo(e.target.value)} />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
             {extractError && (
               <p className="mt-4 flex items-start gap-2 text-sm text-destructive" role="alert">
                 <XCircle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -815,10 +949,22 @@ export default function BankStatementImport() {
               </p>
             )}
             <div className="mt-4 flex flex-wrap gap-2">
-              <Button onClick={runExtraction} disabled={!file || !accountId}>
+              <Button onClick={() => runExtraction()} disabled={!file || !accountId || !scopeReady}>
                 {extractError ? <RotateCcw className="mr-2 h-4 w-4" /> : <FileUp className="mr-2 h-4 w-4" />}
                 {extractError ? 'Reintentar lectura' : 'Leer extracto'}
               </Button>
+              {emptyRange && (
+                <Button
+                  variant="outline"
+                  disabled={!file || !accountId}
+                  onClick={() => {
+                    setScopeMode('all');
+                    runExtraction(true);
+                  }}
+                >
+                  Leer todo el documento
+                </Button>
+              )}
             </div>
           </section>
         )}
@@ -853,6 +999,11 @@ export default function BankStatementImport() {
                     {statement.bank_name ? ` · ${statement.bank_name}` : ''}
                   </h2>
                   <p className="text-xs text-muted-foreground">{file?.name}</p>
+                  {readRange && (
+                    <p className="text-xs text-muted-foreground" data-testid="partial-reading">
+                      Lectura parcial: solo los movimientos {rangeLabel(readRange)}.
+                    </p>
+                  )}
                 </div>
                 <div
                   className={cn(
@@ -867,7 +1018,9 @@ export default function BankStatementImport() {
                   {reconciliation.ok === false && (
                     <><XCircle className="h-4 w-4" /> No cuadra: diferencia de {money(reconciliation.difference, currency)}</>
                   )}
-                  {reconciliation.ok === null && <>Sin saldo inicial o final para cuadrar</>}
+                  {reconciliation.ok === null && (
+                    <>{readRange ? 'Lectura parcial: no se compara con el saldo final' : 'Sin saldo inicial o final para cuadrar'}</>
+                  )}
                 </div>
               </div>
 
@@ -901,8 +1054,8 @@ export default function BankStatementImport() {
                   ['Duplicados', stats.duplicates],
                   ['Errores', stats.errors],
                   ['Sin categoría', stats.uncategorized],
-                  ['Total ingresos', money(reconciliation.totalIncome, currency)],
-                  ['Total egresos', money(reconciliation.totalExpense, currency)],
+                  ['Total ingresos', money(totals.totalIncome, currency)],
+                  ['Total egresos', money(totals.totalExpense, currency)],
                   ['Saldo actual en el sistema', money(Number(account.current_balance), currency)],
                 ].map(([label, value]) => (
                   <div key={label as string}>
@@ -925,7 +1078,7 @@ export default function BankStatementImport() {
                       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                       Ya hay {existing.length} movimiento{existing.length === 1 ? '' : 's'} capturado{existing.length === 1 ? '' : 's'} en
                       esta cuenta en el periodo o hasta {DUPLICATE_DAY_TOLERANCE} días antes o después. Las filas del mismo tipo y monto
-                      llegan desmarcadas como "Posible duplicado".
+                      llegan desmarcadas y ocultas como "Posible duplicado".
                     </li>
                   )}
                   {linkedIncluded > 0 && (
@@ -947,6 +1100,47 @@ export default function BankStatementImport() {
             </section>
 
             <section className="space-y-3">
+              {(availableDates.length > 1 || hiddenDuplicates > 0 || showDuplicates) && (
+                <div className="space-y-3 rounded-lg border border-border bg-card p-3" data-testid="sheet-filters">
+                  {availableDates.length > 1 && (
+                    <div className="space-y-2">
+                      <p className="text-sm">
+                        Se detectaron movimientos de <strong>{availableDates.length} fechas</strong> (
+                        {rangeLabel({ from: availableDates[availableDates.length - 1].date, to: availableDates[0].date })}).
+                        Elige el día o los días que vas a registrar: los demás se ocultan y no se guardan.
+                      </p>
+                      <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar por fecha">
+                        <Button size="sm" variant={activeDates.size === 0 ? 'default' : 'outline'}
+                          aria-pressed={activeDates.size === 0} onClick={() => toggleDate(null)}>
+                          Todas las fechas · {availableDates.reduce((sum, option) => sum + option.count, 0)}
+                        </Button>
+                        {availableDates.map((option) => (
+                          <Button key={option.date} size="sm" variant={activeDates.has(option.date) ? 'default' : 'outline'}
+                            aria-pressed={activeDates.has(option.date)} onClick={() => toggleDate(option.date)}
+                            title={`${option.count} por registrar`}>
+                            {shortDate(option.date)} · {option.count}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {(hiddenDuplicates > 0 || showDuplicates) && (
+                    <label className="flex items-center gap-2 text-sm">
+                      <Checkbox
+                        checked={showDuplicates}
+                        onCheckedChange={(c) => {
+                          setShowDuplicates(c === true);
+                          setSelected(new Set());
+                        }}
+                      />
+                      Mostrar posibles duplicados ({hiddenDuplicates})
+                      <span className="text-xs text-muted-foreground">
+                        Ya parecen registrados; están desmarcados y no se guardan.
+                      </span>
+                    </label>
+                  )}
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant="outline" size="sm" onClick={() => addRow('income')}>
                   <Plus className="mr-1 h-4 w-4" /> Agregar ingreso

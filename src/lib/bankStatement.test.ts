@@ -24,6 +24,15 @@ import {
   rowRules,
   runningBalanceMismatches,
   sortIncomeFirst,
+  dateOptions,
+  documentDateRange,
+  fixSwappedDates,
+  isHiddenDuplicate,
+  keepRowsInRange,
+  normalizePeriod,
+  reconcileReading,
+  rowInDates,
+  savedPeriod,
   type CategoryLite,
   type PendingCharge,
   type SheetRow,
@@ -430,5 +439,114 @@ describe('traspasos entre cuentas propias', () => {
     expect(counterpartBalanceProblems(
       [incoming('bbva-mxn', '900'), transfer({ type: 'expense', amount: '400', transferAccountId: 'bbva-mxn' })], own, byId,
     )).toEqual([]);
+  });
+});
+
+const movement = (date: string, credit: number | null = null, debit: number | null = 100) => ({
+  row_index: 1, date, description: 'X', reference: null, debit, credit, printed_balance: null, page: 1,
+});
+const statementOf = (over: object, dates: string[]) => ({
+  bank_name: 'BBVA', account_last4: null, currency: 'MXN' as const, period_start: null, period_end: null,
+  opening_balance: null, closing_balance: null, total_debits: null, total_credits: null,
+  movements: dates.map((d) => movement(d)), ...over,
+});
+
+describe('día primero: "01-12" es 1 de diciembre', () => {
+  it('una fecha impresa "01-12" sin año es 1 de diciembre del año de emisión', () => {
+    const rows = buildSheetRows(statementOf({ issue_date: '2026-12-16' }, ['04-12', '02-12', '01-12']), '2026-12-17');
+    expect(rows.map((r) => r.date)).toEqual(['2026-12-04', '2026-12-02', '2026-12-01']);
+  });
+
+  it('sin periodo ni emisión toma el año de hoy y nunca una fecha futura', () => {
+    expect(buildSheetRows(statementOf({}, ['01-12']), '2026-12-17')[0].date).toBe('2026-12-01');
+    expect(buildSheetRows(statementOf({}, ['28-12']), '2027-01-05')[0].date).toBe('2026-12-28');
+  });
+
+  it('una fecha ya convertida al revés se corrige contra el periodo', () => {
+    expect(resolveStatementDate('2026-01-12', '2026-12-01', '2026-12-16')).toBe('2026-12-01');
+    expect(resolveStatementDate('2026-02-12', '2026-12-01', '2026-12-16')).toBe('2026-12-02');
+    expect(resolveStatementDate('2026-12-05', '2026-12-01', '2026-12-16')).toBe('2026-12-05');
+  });
+
+  it('una fecha ya convertida al revés se corrige contra la fecha de emisión', () => {
+    const rows = buildSheetRows(statementOf({ issue_date: '2026-12-16' }, ['2026-01-12', '2026-02-12', '2026-12-15']), '2026-12-17');
+    expect(rows.map((r) => r.date)).toEqual(['2026-12-01', '2026-12-02', '2026-12-15']);
+  });
+
+  it('sin periodo ni emisión, los días mayores a 12 dicen el mes', () => {
+    const rows = buildSheetRows(statementOf({}, ['2026-12-16', '2026-12-15', '2026-02-12', '2026-01-12']), '2026-12-17');
+    expect(rows.map((r) => r.date)).toEqual(['2026-12-16', '2026-12-15', '2026-12-02', '2026-12-01']);
+  });
+
+  it('sin referencia alguna solo intercambia si todo queda en un mes y venía en tres o más', () => {
+    expect(fixSwappedDates(['2026-01-12', '2026-02-12', '2026-03-12'])).toEqual(['2026-12-01', '2026-12-02', '2026-12-03']);
+    expect(fixSwappedDates(['2026-11-05', '2026-12-05'])).toEqual(['2026-11-05', '2026-12-05']);
+    expect(fixSwappedDates(['2026-12-01', '2026-12-02'])).toEqual(['2026-12-01', '2026-12-02']);
+  });
+
+  it('un periodo leído al revés se corrige; uno normal no se toca', () => {
+    expect(normalizePeriod('2026-01-12', '2026-12-16')).toEqual({ start: '2026-12-01', end: '2026-12-16' });
+    expect(normalizePeriod('2026-12-01', '2026-12-31')).toEqual({ start: '2026-12-01', end: '2026-12-31' });
+    expect(normalizePeriod('2026-12-15', '2027-01-14')).toEqual({ start: '2026-12-15', end: '2027-01-14' });
+  });
+
+  it('el rango del documento se obtiene de su primera y última fecha impresas', () => {
+    const st = statementOf({ issue_date: '2026-12-16', document_first_date: '15-12', document_last_date: '01-12' }, []);
+    expect(documentDateRange(st, '2026-12-17')).toEqual({ first: '2026-12-01', last: '2026-12-15' });
+  });
+});
+
+describe('filtro por día y duplicados ocultos', () => {
+  const list = [
+    row({ id: 'a', date: '2026-12-16' }),
+    row({ id: 'b', date: '2026-12-16', include: false }),
+    row({ id: 'c', date: '2026-12-15' }),
+    row({ id: 'd', date: '' }),
+  ];
+
+  it('lista las fechas de la más reciente a la más antigua con lo que falta por registrar', () => {
+    expect(dateOptions(list, (id) => id === 'b')).toEqual([
+      { date: '2026-12-16', count: 1 },
+      { date: '2026-12-15', count: 1 },
+    ]);
+  });
+
+  it('al elegir un día solo quedan sus filas; sin elegir, todas', () => {
+    const day = new Set(['2026-12-16']);
+    expect(list.filter((r) => rowInDates(r, day)).map((r) => r.id)).toEqual(['a', 'b', 'd']);
+    expect(list.filter((r) => rowInDates(r, new Set())).length).toBe(4);
+  });
+
+  it('la lectura por rango descarta filas de otros días', () => {
+    expect(keepRowsInRange(list, '2026-12-15', '2026-12-15').map((r) => r.id)).toEqual(['c', 'd']);
+  });
+
+  it('un posible duplicado desmarcado se oculta hasta pedir verlo; marcado, se ve', () => {
+    expect(isHiddenDuplicate({ include: false }, true, false)).toBe(true);
+    expect(isHiddenDuplicate({ include: false }, true, true)).toBe(false);
+    expect(isHiddenDuplicate({ include: true }, true, false)).toBe(false);
+    expect(isHiddenDuplicate({ include: false }, false, false)).toBe(false);
+  });
+
+  it('el periodo guardado es el de los días elegidos, luego el rango leído, luego el del extracto', () => {
+    const period = { start: '2026-12-01', end: '2026-12-16' };
+    expect(savedPeriod(period, new Set(['2026-12-16']), null)).toEqual({ start: '2026-12-16', end: '2026-12-16' });
+    expect(savedPeriod(period, new Set(['2026-12-16', '2026-12-14']), null)).toEqual({ start: '2026-12-14', end: '2026-12-16' });
+    expect(savedPeriod(period, new Set(), { from: '2026-12-15', to: '2026-12-15' })).toEqual({ start: '2026-12-15', end: '2026-12-15' });
+    expect(savedPeriod(period, new Set(), null)).toEqual(period);
+  });
+
+  it('el cuadre de la lectura cuenta también las filas desmarcadas', () => {
+    const rows = [row({ type: 'income', amount: '500' }), row({ id: 'x', amount: '200', include: false })];
+    expect(reconcileReading(1000, 1300, rows).ok).toBe(true);
+    expect(reconcileStatement(1000, 1300, rows).ok).toBe(false);
+  });
+
+  it('un extracto que lista primero lo más reciente no marca saldos descuadrados', () => {
+    const rows = [
+      row({ id: 'n', date: '2026-12-02', type: 'expense', amount: '100', printedBalance: 1400 }),
+      row({ id: 'o', date: '2026-12-01', type: 'income', amount: '500', printedBalance: 1500 }),
+    ];
+    expect([...runningBalanceMismatches(1000, rows)]).toEqual([]);
   });
 });

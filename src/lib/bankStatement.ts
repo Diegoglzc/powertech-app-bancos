@@ -29,6 +29,11 @@ export interface ExtractedStatement {
   total_credits: number | null;
   movements: ExtractedMovement[];
   page_count?: number;
+  /** Fecha de emisión o consulta impresa en el extracto (YYYY-MM-DD). */
+  issue_date?: string | null;
+  /** Primera y última fecha de los movimientos impresos, aunque no se hayan leído todos. */
+  document_first_date?: string | null;
+  document_last_date?: string | null;
 }
 
 export interface SheetRow {
@@ -139,6 +144,13 @@ export function isValidIsoDate(value: string | null | undefined): value is strin
   return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
 }
 
+const epochDay = (iso: string) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return Math.round(Date.UTC(y, m - 1, d) / 86400000);
+};
+const daysApart = (a: string, b: string) => Math.abs(epochDay(a) - epochDay(b));
+const shiftDays = (iso: string, days: number) => new Date((epochDay(iso) + days) * 86400000).toISOString().slice(0, 10);
+
 const toIso = (y: number, m: number, d: number) => {
   const iso = `${y}-${pad(m)}-${pad(d)}`;
   return isValidIsoDate(iso) ? iso : null;
@@ -149,12 +161,16 @@ const toIso = (y: number, m: number, d: number) => {
  * "05 DIC", "05/12") toman el año del periodo; si el extracto cruza de
  * diciembre a enero, diciembre queda en el año inicial y enero en el siguiente.
  * Una fecha con año que cae fuera del periodo se corrige si con el año del
- * periodo sí cae dentro.
+ * periodo sí cae dentro, o si cae dentro al intercambiar día y mes (los bancos
+ * mexicanos escriben el día primero: "01-12" es 1 de diciembre, no 12 de enero).
+ * Sin periodo, una fecha sin año toma el de `issueDate` (emisión del extracto u
+ * hoy) y nunca queda después de esa fecha.
  */
 export function resolveStatementDate(
   raw: string | null | undefined,
   periodStart: string | null | undefined,
   periodEnd: string | null | undefined,
+  issueDate?: string | null,
 ): string | null {
   if (!raw) return null;
   const text = raw.trim().toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -190,10 +206,19 @@ export function resolveStatementDate(
       const fixed = toIso(y, month, day);
       if (inPeriod(fixed)) return fixed;
     }
+    for (const y of [year, ...candidates]) {
+      const swapped = toIso(y, day, month);
+      if (inPeriod(swapped)) return swapped;
+    }
     return direct;
   }
 
-  if (candidates.length === 0) return null;
+  if (candidates.length === 0) {
+    if (!isValidIsoDate(issueDate)) return null;
+    const issueYear = Number(issueDate.slice(0, 4));
+    const iso = toIso(issueYear, month, day);
+    return iso && iso > issueDate ? toIso(issueYear - 1, month, day) : iso;
+  }
   for (const y of candidates) {
     const iso = toIso(y, month, day);
     if (inPeriod(iso)) return iso;
@@ -201,6 +226,97 @@ export function resolveStatementDate(
   // Fuera del periodo: el año del mes que coincide con el inicio o el fin.
   if (start && end && month === Number(end.slice(5, 7))) return toIso(Number(end.slice(0, 4)), month, day);
   return toIso(candidates[0], month, day);
+}
+
+const swapDayMonth = (iso: string) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return d <= 12 && d !== m ? toIso(y, d, m) : null;
+};
+
+const MAX_PERIOD_DAYS = 45;
+/** Sin periodo impreso, los movimientos se esperan en los días previos a la emisión del extracto. */
+const ISSUE_WINDOW_DAYS = 62;
+
+/**
+ * Periodo del extracto. Si el que se leyó es imposible (termina antes de
+ * empezar) o dura más de 45 días, y con día y mes intercambiados queda un
+ * periodo normal, se toma el intercambiado.
+ */
+export function normalizePeriod(
+  start: string | null | undefined,
+  end: string | null | undefined,
+): { start: string | null; end: string | null } {
+  const s = isValidIsoDate(start) ? start : null;
+  const e = isValidIsoDate(end) ? end : null;
+  if (!s || !e) return { start: s, end: e };
+  const plausible = (a: string, b: string) => a <= b && daysApart(a, b) <= MAX_PERIOD_DAYS;
+  if (plausible(s, e)) return { start: s, end: e };
+  const options: [string | null, string | null][] = [
+    [swapDayMonth(s), e],
+    [s, swapDayMonth(e)],
+    [swapDayMonth(s), swapDayMonth(e)],
+  ];
+  for (const [a, b] of options) if (a && b && plausible(a, b)) return { start: a, end: b };
+  return { start: s, end: e };
+}
+
+/**
+ * Corrige fechas con día y mes al revés cuando no hay periodo contra el cual
+ * compararlas. Los días mayores a 12 no admiten confusión y dicen de qué meses
+ * es el extracto: una fecha fuera de esos meses que al intercambiarse cae en uno
+ * de ellos se intercambia. Sin esos días, se intercambian todas solo si así
+ * quedan en un único mes y tal como llegaron ocupaban tres o más.
+ * `canFix` limita la corrección a las fechas que no se leyeron tal como estaban impresas.
+ */
+export function fixSwappedDates(dates: string[], canFix?: boolean[]): string[] {
+  const month = (iso: string) => iso.slice(0, 7);
+  const swapped = dates.map((d, i) => (isValidIsoDate(d) && (!canFix || canFix[i]) ? swapDayMonth(d) : null));
+  const anchors = new Set(dates.filter((d) => isValidIsoDate(d) && Number(d.slice(8)) > 12).map(month));
+  if (anchors.size > 0) {
+    return dates.map((d, i) => {
+      const other = swapped[i];
+      return other && !anchors.has(month(d)) && anchors.has(month(other)) ? other : d;
+    });
+  }
+  const all = dates.map((d, i) => swapped[i] ?? d);
+  const months = (list: string[]) => new Set(list.filter(isValidIsoDate).map(month)).size;
+  return months(dates) >= 3 && months(all) === 1 ? all : dates;
+}
+
+const todayIso = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+};
+
+/** Periodo corregido del extracto y la forma de convertir sus fechas impresas. */
+function statementDates(statement: ExtractedStatement, today: string) {
+  const period = normalizePeriod(statement.period_start, statement.period_end);
+  const issued = isValidIsoDate(statement.issue_date) ? statement.issue_date : null;
+  const hasPeriod = !!(period.start || period.end);
+  const from = hasPeriod ? period.start : issued ? shiftDays(issued, -ISSUE_WINDOW_DAYS) : null;
+  const to = hasPeriod ? period.end : issued;
+  return {
+    period,
+    /** Hay un periodo o una fecha de emisión contra los cuales validar cada fecha. */
+    anchored: !!(from || to),
+    resolve: (raw: string | null | undefined) => resolveStatementDate(raw, from, to, issued ?? today),
+  };
+}
+
+/** Periodo impreso en el extracto, ya corregido si día y mes venían al revés. */
+export const statementPeriod = (statement: ExtractedStatement) =>
+  normalizePeriod(statement.period_start, statement.period_end);
+
+/** Primera y última fecha de los movimientos impresos en el documento, si se pudieron leer. */
+export function documentDateRange(
+  statement: ExtractedStatement,
+  today: string = todayIso(),
+): { first: string; last: string } | null {
+  const { resolve } = statementDates(statement, today);
+  const dates = [resolve(statement.document_first_date), resolve(statement.document_last_date)]
+    .filter(isValidIsoDate)
+    .sort();
+  return dates.length > 0 ? { first: dates[0], last: dates[dates.length - 1] } : null;
 }
 
 // ---------- Filas ----------
@@ -245,8 +361,9 @@ export function sortIncomeFirst<T extends { type: RowType }>(rows: T[]): T[] {
   return [...rows.filter((row) => row.type === 'income'), ...rows.filter((row) => row.type !== 'income')];
 }
 
-export function buildSheetRows(statement: ExtractedStatement): SheetRow[] {
-  return statement.movements.map((mv) => {
+export function buildSheetRows(statement: ExtractedStatement, today: string = todayIso()): SheetRow[] {
+  const { anchored, resolve } = statementDates(statement, today);
+  const rows = statement.movements.map((mv): SheetRow => {
     const debit = mv.debit ?? 0;
     const credit = mv.credit ?? 0;
     const type: RowType = credit > 0 && !(debit > 0) ? 'income' : 'expense';
@@ -255,7 +372,7 @@ export function buildSheetRows(statement: ExtractedStatement): SheetRow[] {
     return {
       id: newRowId(),
       include: true,
-      date: resolveStatementDate(mv.date, statement.period_start, statement.period_end) ?? '',
+      date: resolve(mv.date) ?? '',
       type,
       amount: amount ? String(round2(Math.abs(amount))) : '',
       description,
@@ -271,6 +388,66 @@ export function buildSheetRows(statement: ExtractedStatement): SheetRow[] {
       chargeInstanceId: '',
     };
   });
+  if (anchored) return rows;
+  // Sin periodo ni fecha de emisión: solo se corrigen las fechas que llegaron ya convertidas.
+  const fixed = fixSwappedDates(
+    rows.map((row) => row.date),
+    statement.movements.map((mv) => /^\s*\d{4}-/.test(mv.date ?? '')),
+  );
+  return rows.map((row, i) => (fixed[i] === row.date ? row : { ...row, date: fixed[i] }));
+}
+
+// ---------- Filtro por fecha y duplicados ocultos ----------
+
+export interface DateOption {
+  date: string;
+  /** Filas de esa fecha que faltan por registrar. */
+  count: number;
+}
+
+/** Fechas presentes en la hoja, de la más reciente a la más antigua, sin contar las filas de `skip`. */
+export function dateOptions(rows: Pick<SheetRow, 'id' | 'date'>[], skip?: (id: string) => boolean): DateOption[] {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    if (!isValidIsoDate(row.date)) continue;
+    counts.set(row.date, (counts.get(row.date) ?? 0) + (skip?.(row.id) ? 0 : 1));
+  }
+  return [...counts.entries()].map(([date, count]) => ({ date, count })).sort((a, b) => (a.date < b.date ? 1 : -1));
+}
+
+/**
+ * Con días elegidos, solo sus filas se muestran y se guardan. Una fila sin fecha
+ * válida sigue a la vista para poder corregirla. Sin días elegidos entran todas.
+ */
+export function rowInDates(row: Pick<SheetRow, 'date'>, dates: ReadonlySet<string>): boolean {
+  return dates.size === 0 || !isValidIsoDate(row.date) || dates.has(row.date);
+}
+
+/** Filas dentro del rango pedido al leer; las de fecha ilegible se conservan para corregirlas. */
+export function keepRowsInRange<T extends Pick<SheetRow, 'date'>>(rows: T[], from: string, to: string): T[] {
+  return rows.filter((row) => !isValidIsoDate(row.date) || (row.date >= from && row.date <= to));
+}
+
+/**
+ * Periodo que queda registrado en la carga: los días elegidos en la hoja, si no
+ * el rango pedido al leer, si no el periodo del extracto. Así una carga de un
+ * solo día no se cruza con la del día siguiente.
+ */
+export function savedPeriod(
+  period: { start: string; end: string },
+  dates: ReadonlySet<string>,
+  range: { from: string; to: string } | null,
+): { start: string; end: string } {
+  if (dates.size > 0) {
+    const sorted = [...dates].sort();
+    return { start: sorted[0], end: sorted[sorted.length - 1] };
+  }
+  return range ? { start: range.from, end: range.to } : period;
+}
+
+/** Un posible duplicado que sigue desmarcado se oculta hasta que el usuario pida verlo. */
+export function isHiddenDuplicate(row: Pick<SheetRow, 'include'>, duplicate: boolean, showDuplicates: boolean): boolean {
+  return duplicate && !row.include && !showDuplicates;
 }
 
 // ---------- Qué es obligatorio según la categoría ----------
@@ -681,15 +858,31 @@ export function reconcileStatement(
 }
 
 /**
+ * Cuadre de la lectura: saldo inicial más TODAS las filas de la hoja, marcadas o
+ * no, contra el saldo final del extracto. Dice si se leyó el documento completo;
+ * dejar fuera duplicados u otros días no lo descuadra.
+ */
+export function reconcileReading(
+  opening: number | null,
+  closing: number | null,
+  rows: Pick<SheetRow, 'type' | 'amount'>[],
+): Reconciliation {
+  return reconcileStatement(opening, closing, rows.map((row) => ({ ...row, include: true })));
+}
+
+/**
  * Filas del extracto donde el saldo corrido deja de coincidir con el saldo
  * impreso. Tras cada diferencia el corrido se reajusta al impreso, para señalar
- * solo la fila mal leída y no todas las que siguen.
+ * solo la fila mal leída y no todas las que siguen. Un extracto que lista
+ * primero lo más reciente se recorre de abajo hacia arriba.
  */
 export function runningBalanceMismatches(opening: number | null, rows: SheetRow[]): Set<string> {
   const mismatches = new Set<string>();
   if (opening === null) return mismatches;
   let running = cents(opening);
-  for (const row of rows) {
+  const dated = rows.filter((row) => !row.manual && isValidIsoDate(row.date));
+  const newestFirst = dated.length > 1 && dated[0].date > dated[dated.length - 1].date;
+  for (const row of newestFirst ? [...rows].reverse() : rows) {
     if (row.manual) continue;
     const amount = parseAmount(row.amount);
     if (Number.isFinite(amount)) running += row.type === 'income' ? cents(amount) : -cents(amount);

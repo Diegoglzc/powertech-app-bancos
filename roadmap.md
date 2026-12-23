@@ -14,3 +14,7 @@
 ## Catálogos de Bancos
 - [x] Proveedores marcados para pago de impuestos y filtro por categoría en Movimientos, extracto y cargos recurrentes
 - [x] Tipos de Movimiento: solo consulta para cuentas regulares
+
+## Modo embebido (Odoo)
+- [x] `?embed=1`: solo Sistema Bancario, sin selector de apps ni registro de cuentas
+- [ ] Probar dentro del iframe real de Odoo en Safari (descargas y apertura de extractos), una vez publicado

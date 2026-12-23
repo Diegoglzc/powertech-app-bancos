@@ -3,12 +3,15 @@ import { Link } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { isEmbedMode } from "@/lib/embedMode";
 
 interface BackToAppSelectorButtonProps {
   className?: string;
 }
 
 export function BackToAppSelectorButton({ className }: BackToAppSelectorButtonProps) {
+  if (isEmbedMode()) return null;
+
   return (
     <Button
       asChild

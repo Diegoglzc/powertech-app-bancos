@@ -3,10 +3,11 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { PageLoader } from "@/components/layout/PageLoader";
+import { embedRedirectFor, isEmbedMode } from "@/lib/embedMode";
 
 // Lazy load pages for better performance
 const AppSelector = lazy(() => import("./pages/AppSelector"));
@@ -49,6 +50,13 @@ const ImportarDatos = lazy(() => import("./pages/desempeno/ImportarDatos"));
 
 const queryClient = new QueryClient();
 
+// En modo embebido (Odoo) solo existe Sistema Bancario: el inicio y los demás módulos llevan a Bancos.
+const EmbedGuard = ({ children }: { children: React.ReactNode }) => {
+  const { pathname } = useLocation();
+  const target = isEmbedMode() ? embedRedirectFor(pathname) : null;
+  return target ? <Navigate to={target} replace /> : <>{children}</>;
+};
+
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
@@ -57,6 +65,7 @@ const App = () => (
       <BrowserRouter>
         <AuthProvider>
           <Suspense fallback={<PageLoader />}>
+            <EmbedGuard>
             <Routes>
               <Route path="/auth" element={<Auth />} />
               
@@ -115,6 +124,7 @@ const App = () => (
               
               <Route path="*" element={<NotFound />} />
             </Routes>
+            </EmbedGuard>
           </Suspense>
         </AuthProvider>
       </BrowserRouter>

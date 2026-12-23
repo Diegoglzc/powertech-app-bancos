@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
 import { useCompanySettings } from '@/hooks/useCompanySettings';
+import { isEmbedMode } from '@/lib/embedMode';
 
 interface SidebarProps {
   isAdmin?: boolean;
@@ -147,13 +148,15 @@ export function Sidebar({ isAdmin = false, mobile = false, onNavigate }: Sidebar
 
         {/* Footer */}
         <div className="border-t border-sidebar-border p-3 space-y-1">
-          <button
-            onClick={handleBackToSelector}
-            className="sidebar-link w-full text-left"
-          >
-            <ArrowLeft className="h-5 w-5" />
-            <span>Cambiar aplicación</span>
-          </button>
+          {!isEmbedMode() && (
+            <button
+              onClick={handleBackToSelector}
+              className="sidebar-link w-full text-left"
+            >
+              <ArrowLeft className="h-5 w-5" />
+              <span>Cambiar aplicación</span>
+            </button>
+          )}
           <button
             onClick={handleSignOut}
             className="sidebar-link w-full text-left hover:text-destructive"

@@ -12,6 +12,7 @@ import logo from '@/assets/logo-power-tech.png';
 import { PasswordStrengthIndicator } from '@/components/auth/PasswordStrengthIndicator';
 import { ForgotPasswordForm } from '@/components/auth/ForgotPasswordForm';
 import { ResetPasswordForm } from '@/components/auth/ResetPasswordForm';
+import { isEmbedMode } from '@/lib/embedMode';
 
 const loginSchema = z.object({
   email: z.string().email('Email inválido'),
@@ -74,6 +75,8 @@ export default function Auth() {
   const [searchParams] = useSearchParams();
   const { user, signIn, signUp, loading } = useAuth();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Dentro de Odoo no se ofrece crear cuenta: solo iniciar sesión y recuperar contraseña.
+  const allowSignup = !isEmbedMode();
   const [activeTab, setActiveTab] = useState('login');
   const [showForgotPassword, setShowForgotPassword] = useState(false);
   const [showResetPassword, setShowResetPassword] = useState(false);
@@ -229,11 +232,13 @@ export default function Auth() {
               </Button>
             </div>
           ) : (
-            <Tabs value={activeTab} onValueChange={setActiveTab}>
-              <TabsList className="grid w-full grid-cols-2 mb-6">
-                <TabsTrigger value="login">Iniciar Sesión</TabsTrigger>
-                <TabsTrigger value="signup">Registrarse</TabsTrigger>
-              </TabsList>
+            <Tabs value={allowSignup ? activeTab : 'login'} onValueChange={setActiveTab}>
+              {allowSignup && (
+                <TabsList className="grid w-full grid-cols-2 mb-6">
+                  <TabsTrigger value="login">Iniciar Sesión</TabsTrigger>
+                  <TabsTrigger value="signup">Registrarse</TabsTrigger>
+                </TabsList>
+              )}
 
               <TabsContent value="login">
                 <form onSubmit={handleLogin} className="space-y-4">
@@ -279,6 +284,7 @@ export default function Auth() {
                 </form>
               </TabsContent>
 
+              {allowSignup && (
               <TabsContent value="signup">
                 <form onSubmit={handleSignup} className="space-y-4">
                   <div className="space-y-2">
@@ -327,6 +333,7 @@ export default function Auth() {
                   </Button>
                 </form>
               </TabsContent>
+              )}
             </Tabs>
           )}
         </CardContent>
